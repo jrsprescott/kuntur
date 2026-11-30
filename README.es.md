@@ -57,7 +57,7 @@ valle desde lo alto, ves de un vistazo todas tus sesiones y lo que hace cada age
 - **Árbol de archivos como el Explorer de VS Code**, con su menú de clic derecho (nuevo archivo/carpeta, cambiar
   nombre, eliminar a la Papelera, cortar/copiar/pegar entre local y remoto, copiar ruta, mostrar en el Explorador,
   agregar al chat…).
-- **Configuración** (Ctrl+,): temas, tamaño de letra, idioma (español / inglés), notificaciones que no molestan
+- **Configuración** (Ctrl+,): temas, fuente de la terminal y de la interfaz (con una muestra en vivo), tamaño de letra, idioma (español / inglés), notificaciones que no molestan
   (por tipo, como mucho una por sesión cada pocos minutos y solo en segundo plano) y búsqueda de actualizaciones.
 - **IA local:** detecta LM Studio y Ollama (y Jan, llama.cpp), muestra sus modelos y abre **OpenCode con un modelo
   local** con un clic: un agente que corre 100 % en tu PC, sin nube y sin costo.
@@ -84,7 +84,9 @@ instalador, y el actualizador de la app lo verifica antes de instalar. El proces
 haya un certificado; ver [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) (política de firma y de privacidad).
 
 Requisitos: Windows 11 x64 (probado; Windows 10 1809+ debería funcionar porque tiene ConPTY), GPU con DirectX 11/12.
-Fuente recomendada: Cascadia Mono (viene con Windows 11). La vista previa de PDF/HTML usa WebView2, que trae Windows.
+No hace falta instalar fuentes: Kuntur trae las suyas (JetBrains Mono, Cascadia Mono, Fira Code, Hack, IBM Plex Mono,
+Geist Mono, Inter e IBM Plex Sans; ver [`assets/fonts`](assets/fonts)), así se ve igual en Windows Server o en un
+Windows 10 sin nada extra. La vista previa de PDF/HTML usa WebView2, que trae Windows.
 
 ## Compilar desde el código
 

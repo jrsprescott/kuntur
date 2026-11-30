@@ -87,7 +87,9 @@ try {
     $version = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages |
         Where-Object { $_.name -eq 'kuntur-app' } | ForEach-Object { $_.version }
     $out = Join-Path $root "target\wix\kuntur-$version-x86_64.msi"
-    cargo wix -p kuntur-app --no-build --nocapture --output $out
+    # ICE60 (ajustes v0.2.5): los .ttf tienen versión pero no van a la tabla Font (Kuntur los carga solo
+    # para sí; no se registran en Windows). MajorUpgrade quita la versión anterior antes de copiar.
+    cargo wix -p kuntur-app --no-build --nocapture --output $out -L '-sice:ICE60'
     if ($LASTEXITCODE -ne 0) { throw 'cargo wix falló' }
     if ($Sign) { Invoke-Sign @($out) }
 } finally {

@@ -130,6 +130,12 @@ pub struct Settings {
     pub theme: String,
     pub sidebar: SidebarMode,
     pub font_size: f32,
+    /// Fuente de la terminal elegida en Configuración (ajustes v0.2.5); `None` = la del tema.
+    #[serde(rename = "fuente_terminal", skip_serializing_if = "Option::is_none")]
+    pub terminal_font: Option<String>,
+    /// Fuente de la interfaz elegida en Configuración (ajustes v0.2.5); `None` = la del tema.
+    #[serde(rename = "fuente_interfaz", skip_serializing_if = "Option::is_none")]
+    pub ui_font: Option<String>,
     /// Alertas (§12): insignia en la pestaña y notificación de Windows cuando un agente de una
     /// pestaña no visible queda esperando o termina. `false` apaga la notificación (la insignia queda).
     #[serde(rename = "alertas")]
@@ -178,6 +184,8 @@ impl Default for Settings {
             theme: "dark".into(),
             sidebar: SidebarMode::Icons,
             font_size: 14.0,
+            terminal_font: None,
+            ui_font: None,
             alerts: true,
             autocompletado: true,
             marquesina: true,
@@ -257,6 +265,7 @@ mod tests {
             theme: "blue".into(),
             sidebar: SidebarMode::Full,
             font_size: 15.0,
+            terminal_font: Some("Hack".into()),
             alerts: false,
             agents: vec![AgentConfig {
                 name: "Aider".into(),

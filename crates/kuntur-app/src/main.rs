@@ -9,6 +9,7 @@ mod command_palette;
 mod connections;
 mod dock;
 mod file_menu;
+mod fonts;
 mod i18n;
 mod idle;
 mod image_paste;

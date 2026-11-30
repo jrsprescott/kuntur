@@ -2,14 +2,9 @@
 
 use gpui_kit::component::{Theme as KitTheme, ThemeMode};
 // Importes explícitos: el glob de gpui_kit trae su propia macro `test` y rompe `#[test]`.
-use gpui_kit::{App, Background, Hsla, Rgba, SharedString, linear_color_stop, linear_gradient, solid_background};
+use gpui_kit::{App, Background, Hsla, Rgba, linear_color_stop, linear_gradient, solid_background};
 use kuntur_config::{Rgba8, Theme};
 use kuntur_term::{Palette, Rgb8};
-
-/// Fuente de la terminal si la del tema no está instalada.
-pub const FALLBACK_MONO: &str = "Cascadia Mono";
-/// Fuente de la interfaz si la del tema no está instalada.
-pub const FALLBACK_UI: &str = "Segoe UI";
 
 /// Color del tema → color de GPUI, respetando el alfa.
 pub fn to_hsla(c: Rgba8) -> Hsla {
@@ -109,15 +104,6 @@ impl UiColors {
             terminal: to_hsla(ui.terminal_bg),
         }
     }
-}
-
-/// Elige `wanted` si está instalada; si no, `fallback`.
-pub fn pick_font(installed: &[String], wanted: &str, fallback: &str) -> SharedString {
-    let name = installed
-        .iter()
-        .find(|f| f.eq_ignore_ascii_case(wanted))
-        .map_or(fallback, String::as_str);
-    SharedString::from(name.to_string())
 }
 
 /// Ajusta el tema de gpui-kit (modo claro/oscuro y colores base) para que sus componentes
@@ -260,15 +246,5 @@ mod tests {
         );
         // La selección queda entre el fondo y el acento.
         assert!(p.selection_bg.g > p.bg.g && p.selection_bg.g < 0xd3);
-    }
-
-    #[test]
-    fn elige_la_fuente_instalada_o_la_de_respaldo() {
-        let installed = vec!["Cascadia Mono".to_string(), "Fira Code".to_string()];
-        assert_eq!(pick_font(&installed, "fira code", FALLBACK_MONO).as_ref(), "Fira Code");
-        assert_eq!(
-            pick_font(&installed, "JetBrains Mono", FALLBACK_MONO).as_ref(),
-            FALLBACK_MONO
-        );
     }
 }
