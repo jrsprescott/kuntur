@@ -11,6 +11,7 @@
   Qué instala (por máquina, en Program Files\Kuntur):
   - kuntur.exe y kuntur-hook.exe (los ganchos de Claude Code apuntan al que está junto a kuntur.exe),
     el ícono y las dos licencias.
+  - fonts\<Familia>\: las fuentes incluidas y sus licencias (ajustes v0.2.5).
   - Acceso en el menú Inicio con el AppUserModelID Kuntur.Kuntur, y ese AUMID registrado en
     HKLM\Software\Classes\AppUserModelId (nombre e ícono): las notificaciones dicen "Kuntur".
   Desinstalar quita todo lo anterior. No toca la configuración ni los datos del usuario
@@ -85,6 +86,140 @@
                     <Component Id='LicenseLobeIconsTxt' Guid='*'>
                         <File Id='LicenseLobeIcons' Name='LICENSE-lobe-icons.txt' DiskId='1' Source='$(var.Root)\crates\kuntur-app\assets\agents\LICENSE-lobe-icons.txt' KeyPath='yes'/>
                     </Component>
+                    <!-- Ajustes v0.2.5: fuentes incluidas (OFL 1.1 / MIT). Kuntur las carga solo para sí mismo
+                         desde aquí; no se registran en Windows (eso es opcional, desde Configuración). -->
+                    <Directory Id='FontsDir' Name='fonts'>
+                        <Directory Id='FontsCascadiaMono' Name='CascadiaMono'>
+                            <Component Id='FontCascadiaMonoCascadiaMonoBoldTTF' Guid='*'>
+                                <File Id='FontCascadiaMonoCascadiaMonoBoldTTFFile' Name='CascadiaMono-Bold.ttf' DiskId='1' Source='$(var.Assets)\fonts\CascadiaMono\CascadiaMono-Bold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontCascadiaMonoCascadiaMonoBoldItalicTTF' Guid='*'>
+                                <File Id='FontCascadiaMonoCascadiaMonoBoldItalicTTFFile' Name='CascadiaMono-BoldItalic.ttf' DiskId='1' Source='$(var.Assets)\fonts\CascadiaMono\CascadiaMono-BoldItalic.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontCascadiaMonoCascadiaMonoItalicTTF' Guid='*'>
+                                <File Id='FontCascadiaMonoCascadiaMonoItalicTTFFile' Name='CascadiaMono-Italic.ttf' DiskId='1' Source='$(var.Assets)\fonts\CascadiaMono\CascadiaMono-Italic.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontCascadiaMonoCascadiaMonoRegularTTF' Guid='*'>
+                                <File Id='FontCascadiaMonoCascadiaMonoRegularTTFFile' Name='CascadiaMono-Regular.ttf' DiskId='1' Source='$(var.Assets)\fonts\CascadiaMono\CascadiaMono-Regular.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontCascadiaMonoOFLTXT' Guid='*'>
+                                <File Id='FontCascadiaMonoOFLTXTFile' Name='OFL.txt' DiskId='1' Source='$(var.Assets)\fonts\CascadiaMono\OFL.txt' KeyPath='yes'/>
+                            </Component>
+                        </Directory>
+                        <Directory Id='FontsFiraCode' Name='FiraCode'>
+                            <Component Id='FontFiraCodeFiraCodeBoldTTF' Guid='*'>
+                                <File Id='FontFiraCodeFiraCodeBoldTTFFile' Name='FiraCode-Bold.ttf' DiskId='1' Source='$(var.Assets)\fonts\FiraCode\FiraCode-Bold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontFiraCodeFiraCodeRegularTTF' Guid='*'>
+                                <File Id='FontFiraCodeFiraCodeRegularTTFFile' Name='FiraCode-Regular.ttf' DiskId='1' Source='$(var.Assets)\fonts\FiraCode\FiraCode-Regular.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontFiraCodeOFLTXT' Guid='*'>
+                                <File Id='FontFiraCodeOFLTXTFile' Name='OFL.txt' DiskId='1' Source='$(var.Assets)\fonts\FiraCode\OFL.txt' KeyPath='yes'/>
+                            </Component>
+                        </Directory>
+                        <Directory Id='FontsGeistMono' Name='GeistMono'>
+                            <Component Id='FontGeistMonoGeistMonoBoldTTF' Guid='*'>
+                                <File Id='FontGeistMonoGeistMonoBoldTTFFile' Name='GeistMono-Bold.ttf' DiskId='1' Source='$(var.Assets)\fonts\GeistMono\GeistMono-Bold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontGeistMonoGeistMonoBoldItalicTTF' Guid='*'>
+                                <File Id='FontGeistMonoGeistMonoBoldItalicTTFFile' Name='GeistMono-BoldItalic.ttf' DiskId='1' Source='$(var.Assets)\fonts\GeistMono\GeistMono-BoldItalic.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontGeistMonoGeistMonoItalicTTF' Guid='*'>
+                                <File Id='FontGeistMonoGeistMonoItalicTTFFile' Name='GeistMono-Italic.ttf' DiskId='1' Source='$(var.Assets)\fonts\GeistMono\GeistMono-Italic.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontGeistMonoGeistMonoRegularTTF' Guid='*'>
+                                <File Id='FontGeistMonoGeistMonoRegularTTFFile' Name='GeistMono-Regular.ttf' DiskId='1' Source='$(var.Assets)\fonts\GeistMono\GeistMono-Regular.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontGeistMonoOFLTXT' Guid='*'>
+                                <File Id='FontGeistMonoOFLTXTFile' Name='OFL.txt' DiskId='1' Source='$(var.Assets)\fonts\GeistMono\OFL.txt' KeyPath='yes'/>
+                            </Component>
+                        </Directory>
+                        <Directory Id='FontsHack' Name='Hack'>
+                            <Component Id='FontHackHackBoldTTF' Guid='*'>
+                                <File Id='FontHackHackBoldTTFFile' Name='Hack-Bold.ttf' DiskId='1' Source='$(var.Assets)\fonts\Hack\Hack-Bold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontHackHackBoldItalicTTF' Guid='*'>
+                                <File Id='FontHackHackBoldItalicTTFFile' Name='Hack-BoldItalic.ttf' DiskId='1' Source='$(var.Assets)\fonts\Hack\Hack-BoldItalic.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontHackHackItalicTTF' Guid='*'>
+                                <File Id='FontHackHackItalicTTFFile' Name='Hack-Italic.ttf' DiskId='1' Source='$(var.Assets)\fonts\Hack\Hack-Italic.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontHackHackRegularTTF' Guid='*'>
+                                <File Id='FontHackHackRegularTTFFile' Name='Hack-Regular.ttf' DiskId='1' Source='$(var.Assets)\fonts\Hack\Hack-Regular.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontHackLICENSETXT' Guid='*'>
+                                <File Id='FontHackLICENSETXTFile' Name='LICENSE.txt' DiskId='1' Source='$(var.Assets)\fonts\Hack\LICENSE.txt' KeyPath='yes'/>
+                            </Component>
+                        </Directory>
+                        <Directory Id='FontsIBMPlexMono' Name='IBMPlexMono'>
+                            <Component Id='FontIBMPlexMonoIBMPlexMonoBoldTTF' Guid='*'>
+                                <File Id='FontIBMPlexMonoIBMPlexMonoBoldTTFFile' Name='IBMPlexMono-Bold.ttf' DiskId='1' Source='$(var.Assets)\fonts\IBMPlexMono\IBMPlexMono-Bold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontIBMPlexMonoIBMPlexMonoBoldItalicTTF' Guid='*'>
+                                <File Id='FontIBMPlexMonoIBMPlexMonoBoldItalicTTFFile' Name='IBMPlexMono-BoldItalic.ttf' DiskId='1' Source='$(var.Assets)\fonts\IBMPlexMono\IBMPlexMono-BoldItalic.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontIBMPlexMonoIBMPlexMonoItalicTTF' Guid='*'>
+                                <File Id='FontIBMPlexMonoIBMPlexMonoItalicTTFFile' Name='IBMPlexMono-Italic.ttf' DiskId='1' Source='$(var.Assets)\fonts\IBMPlexMono\IBMPlexMono-Italic.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontIBMPlexMonoIBMPlexMonoRegularTTF' Guid='*'>
+                                <File Id='FontIBMPlexMonoIBMPlexMonoRegularTTFFile' Name='IBMPlexMono-Regular.ttf' DiskId='1' Source='$(var.Assets)\fonts\IBMPlexMono\IBMPlexMono-Regular.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontIBMPlexMonoOFLTXT' Guid='*'>
+                                <File Id='FontIBMPlexMonoOFLTXTFile' Name='OFL.txt' DiskId='1' Source='$(var.Assets)\fonts\IBMPlexMono\OFL.txt' KeyPath='yes'/>
+                            </Component>
+                        </Directory>
+                        <Directory Id='FontsIBMPlexSans' Name='IBMPlexSans'>
+                            <Component Id='FontIBMPlexSansIBMPlexSansBoldTTF' Guid='*'>
+                                <File Id='FontIBMPlexSansIBMPlexSansBoldTTFFile' Name='IBMPlexSans-Bold.ttf' DiskId='1' Source='$(var.Assets)\fonts\IBMPlexSans\IBMPlexSans-Bold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontIBMPlexSansIBMPlexSansMediumTTF' Guid='*'>
+                                <File Id='FontIBMPlexSansIBMPlexSansMediumTTFFile' Name='IBMPlexSans-Medium.ttf' DiskId='1' Source='$(var.Assets)\fonts\IBMPlexSans\IBMPlexSans-Medium.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontIBMPlexSansIBMPlexSansRegularTTF' Guid='*'>
+                                <File Id='FontIBMPlexSansIBMPlexSansRegularTTFFile' Name='IBMPlexSans-Regular.ttf' DiskId='1' Source='$(var.Assets)\fonts\IBMPlexSans\IBMPlexSans-Regular.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontIBMPlexSansIBMPlexSansSemiBoldTTF' Guid='*'>
+                                <File Id='FontIBMPlexSansIBMPlexSansSemiBoldTTFFile' Name='IBMPlexSans-SemiBold.ttf' DiskId='1' Source='$(var.Assets)\fonts\IBMPlexSans\IBMPlexSans-SemiBold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontIBMPlexSansOFLTXT' Guid='*'>
+                                <File Id='FontIBMPlexSansOFLTXTFile' Name='OFL.txt' DiskId='1' Source='$(var.Assets)\fonts\IBMPlexSans\OFL.txt' KeyPath='yes'/>
+                            </Component>
+                        </Directory>
+                        <Directory Id='FontsInter' Name='Inter'>
+                            <Component Id='FontInterInterBoldTTF' Guid='*'>
+                                <File Id='FontInterInterBoldTTFFile' Name='Inter-Bold.ttf' DiskId='1' Source='$(var.Assets)\fonts\Inter\Inter-Bold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontInterInterMediumTTF' Guid='*'>
+                                <File Id='FontInterInterMediumTTFFile' Name='Inter-Medium.ttf' DiskId='1' Source='$(var.Assets)\fonts\Inter\Inter-Medium.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontInterInterRegularTTF' Guid='*'>
+                                <File Id='FontInterInterRegularTTFFile' Name='Inter-Regular.ttf' DiskId='1' Source='$(var.Assets)\fonts\Inter\Inter-Regular.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontInterInterSemiBoldTTF' Guid='*'>
+                                <File Id='FontInterInterSemiBoldTTFFile' Name='Inter-SemiBold.ttf' DiskId='1' Source='$(var.Assets)\fonts\Inter\Inter-SemiBold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontInterOFLTXT' Guid='*'>
+                                <File Id='FontInterOFLTXTFile' Name='OFL.txt' DiskId='1' Source='$(var.Assets)\fonts\Inter\OFL.txt' KeyPath='yes'/>
+                            </Component>
+                        </Directory>
+                        <Directory Id='FontsJetBrainsMono' Name='JetBrainsMono'>
+                            <Component Id='FontJetBrainsMonoJetBrainsMonoBoldTTF' Guid='*'>
+                                <File Id='FontJetBrainsMonoJetBrainsMonoBoldTTFFile' Name='JetBrainsMono-Bold.ttf' DiskId='1' Source='$(var.Assets)\fonts\JetBrainsMono\JetBrainsMono-Bold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontJetBrainsMonoJetBrainsMonoBoldItalicTTF' Guid='*'>
+                                <File Id='FontJetBrainsMonoJetBrainsMonoBoldItalicTTFFile' Name='JetBrainsMono-BoldItalic.ttf' DiskId='1' Source='$(var.Assets)\fonts\JetBrainsMono\JetBrainsMono-BoldItalic.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontJetBrainsMonoJetBrainsMonoItalicTTF' Guid='*'>
+                                <File Id='FontJetBrainsMonoJetBrainsMonoItalicTTFFile' Name='JetBrainsMono-Italic.ttf' DiskId='1' Source='$(var.Assets)\fonts\JetBrainsMono\JetBrainsMono-Italic.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontJetBrainsMonoJetBrainsMonoRegularTTF' Guid='*'>
+                                <File Id='FontJetBrainsMonoJetBrainsMonoRegularTTFFile' Name='JetBrainsMono-Regular.ttf' DiskId='1' Source='$(var.Assets)\fonts\JetBrainsMono\JetBrainsMono-Regular.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontJetBrainsMonoOFLTXT' Guid='*'>
+                                <File Id='FontJetBrainsMonoOFLTXTFile' Name='OFL.txt' DiskId='1' Source='$(var.Assets)\fonts\JetBrainsMono\OFL.txt' KeyPath='yes'/>
+                            </Component>
+                        </Directory>
+                    </Directory>
                     <!-- AUMID registrado: nombre e ícono de las notificaciones de Windows. -->
                     <Component Id='AppUserModelId' Guid='DB0E26C2-42C7-45A0-BB12-349687963779'>
                         <RegistryKey Root='HKLM' Key='Software\Classes\AppUserModelId\Kuntur.Kuntur' ForceDeleteOnUninstall='yes'>
@@ -134,7 +269,7 @@
         <Feature
             Id='Binaries'
             Title='Kuntur'
-            Description='Kuntur, kuntur-hook and the Start menu and desktop shortcuts.'
+            Description='Kuntur, kuntur-hook, the bundled fonts and the Start menu and desktop shortcuts.'
             Level='1'
             ConfigurableDirectory='APPLICATIONFOLDER'
             AllowAdvertise='no'
@@ -146,6 +281,44 @@
             <ComponentRef Id='LicenseApacheTxt'/>
             <ComponentRef Id='LicenseLobeIconsTxt'/>
             <ComponentRef Id='AppUserModelId'/>
+            <ComponentRef Id='FontCascadiaMonoCascadiaMonoBoldTTF'/>
+            <ComponentRef Id='FontCascadiaMonoCascadiaMonoBoldItalicTTF'/>
+            <ComponentRef Id='FontCascadiaMonoCascadiaMonoItalicTTF'/>
+            <ComponentRef Id='FontCascadiaMonoCascadiaMonoRegularTTF'/>
+            <ComponentRef Id='FontCascadiaMonoOFLTXT'/>
+            <ComponentRef Id='FontFiraCodeFiraCodeBoldTTF'/>
+            <ComponentRef Id='FontFiraCodeFiraCodeRegularTTF'/>
+            <ComponentRef Id='FontFiraCodeOFLTXT'/>
+            <ComponentRef Id='FontGeistMonoGeistMonoBoldTTF'/>
+            <ComponentRef Id='FontGeistMonoGeistMonoBoldItalicTTF'/>
+            <ComponentRef Id='FontGeistMonoGeistMonoItalicTTF'/>
+            <ComponentRef Id='FontGeistMonoGeistMonoRegularTTF'/>
+            <ComponentRef Id='FontGeistMonoOFLTXT'/>
+            <ComponentRef Id='FontHackHackBoldTTF'/>
+            <ComponentRef Id='FontHackHackBoldItalicTTF'/>
+            <ComponentRef Id='FontHackHackItalicTTF'/>
+            <ComponentRef Id='FontHackHackRegularTTF'/>
+            <ComponentRef Id='FontHackLICENSETXT'/>
+            <ComponentRef Id='FontIBMPlexMonoIBMPlexMonoBoldTTF'/>
+            <ComponentRef Id='FontIBMPlexMonoIBMPlexMonoBoldItalicTTF'/>
+            <ComponentRef Id='FontIBMPlexMonoIBMPlexMonoItalicTTF'/>
+            <ComponentRef Id='FontIBMPlexMonoIBMPlexMonoRegularTTF'/>
+            <ComponentRef Id='FontIBMPlexMonoOFLTXT'/>
+            <ComponentRef Id='FontIBMPlexSansIBMPlexSansBoldTTF'/>
+            <ComponentRef Id='FontIBMPlexSansIBMPlexSansMediumTTF'/>
+            <ComponentRef Id='FontIBMPlexSansIBMPlexSansRegularTTF'/>
+            <ComponentRef Id='FontIBMPlexSansIBMPlexSansSemiBoldTTF'/>
+            <ComponentRef Id='FontIBMPlexSansOFLTXT'/>
+            <ComponentRef Id='FontInterInterBoldTTF'/>
+            <ComponentRef Id='FontInterInterMediumTTF'/>
+            <ComponentRef Id='FontInterInterRegularTTF'/>
+            <ComponentRef Id='FontInterInterSemiBoldTTF'/>
+            <ComponentRef Id='FontInterOFLTXT'/>
+            <ComponentRef Id='FontJetBrainsMonoJetBrainsMonoBoldTTF'/>
+            <ComponentRef Id='FontJetBrainsMonoJetBrainsMonoBoldItalicTTF'/>
+            <ComponentRef Id='FontJetBrainsMonoJetBrainsMonoItalicTTF'/>
+            <ComponentRef Id='FontJetBrainsMonoJetBrainsMonoRegularTTF'/>
+            <ComponentRef Id='FontJetBrainsMonoOFLTXT'/>
             <ComponentRef Id='StartMenuShortcut'/>
             <ComponentRef Id='DesktopShortcut'/>
         </Feature>

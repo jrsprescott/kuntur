@@ -43,7 +43,7 @@ use crate::dock::{DockState, is_toggle_key};
 use crate::monitor::{Sample, Sampler, ShellRef, SlowSample, home_dir, slow_sample};
 use crate::sessions::{SessionList, next_default_name, short_title};
 use crate::terminal_view::{TerminalEvent, TerminalView};
-use crate::theme_bridge::{FALLBACK_MONO, FALLBACK_UI, UiColors, apply_to_kit, palette_from, pick_font};
+use crate::theme_bridge::{UiColors, apply_to_kit, palette_from};
 use agents_exact::ExactAgents;
 use audit_view::AuditState;
 use connections_view::{ConnectionsState, RemoteTab};
@@ -190,15 +190,16 @@ impl Workspace {
         ));
         let theme_id = ThemeId::from_key(&settings.theme).unwrap_or(ThemeId::Dark);
         let theme = builtin(theme_id);
-        let installed = window.text_system().all_font_names();
+        let mono_font = crate::fonts::resolve_mono(settings.terminal_font.as_deref(), &theme.fonts.mono, cx);
+        let ui_font = crate::fonts::resolve_ui(settings.ui_font.as_deref(), &theme.fonts.ui, cx);
         let catalog = Arc::new(catalog_from(&settings));
         let mut this = Self {
             sessions: SessionList::new(),
             config_path,
             theme_id,
             colors: UiColors::from_theme(&theme),
-            mono_font: pick_font(&installed, &theme.fonts.mono, FALLBACK_MONO),
-            ui_font: pick_font(&installed, &theme.fonts.ui, FALLBACK_UI),
+            mono_font,
+            ui_font,
             theme,
             settings,
             palette: None,
@@ -915,24 +916,46 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Vuelve a elegir las fuentes (la del usuario, la del tema o la de respaldo; carga la
+    /// incluida si hace falta) y las aplica a todas las terminales.
+    fn apply_fonts(&mut self, cx: &mut Context<Self>) {
+        self.mono_font = crate::fonts::resolve_mono(self.settings.terminal_font.as_deref(), &self.theme.fonts.mono, cx);
+        self.ui_font = crate::fonts::resolve_ui(self.settings.ui_font.as_deref(), &self.theme.fonts.ui, cx);
+        for view in self.all_terminals() {
+            view.update(cx, |v, cx| {
+                v.set_font(self.mono_font.clone(), self.settings.font_size, cx)
+            });
+        }
+        cx.notify();
+    }
+
+    /// Fuente de la terminal (`None` = la del tema); se guarda.
+    pub(super) fn set_terminal_font(&mut self, name: Option<SharedString>, cx: &mut Context<Self>) {
+        self.settings.terminal_font = name.map(|n| n.to_string());
+        self.apply_fonts(cx);
+        self.persist();
+    }
+
+    /// Fuente de la interfaz (`None` = la del tema); se guarda.
+    pub(super) fn set_ui_font(&mut self, name: Option<SharedString>, cx: &mut Context<Self>) {
+        self.settings.ui_font = name.map(|n| n.to_string());
+        self.apply_fonts(cx);
+        self.persist();
+    }
+
     // ── Tema ────────────────────────────────────────────────────────────────
 
     /// Cambia el tema en vivo: ventana, barra, riel y todas las terminales.
-    fn set_theme(&mut self, id: ThemeId, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_theme(&mut self, id: ThemeId, _window: &mut Window, cx: &mut Context<Self>) {
         let theme = builtin(id);
-        let installed = window.text_system().all_font_names();
-        self.mono_font = pick_font(&installed, &theme.fonts.mono, FALLBACK_MONO);
-        self.ui_font = pick_font(&installed, &theme.fonts.ui, FALLBACK_UI);
         self.colors = UiColors::from_theme(&theme);
         let palette = palette_from(&theme);
         for view in self.all_terminals() {
-            view.update(cx, |v, cx| {
-                v.set_palette(palette.clone(), self.colors.terminal, cx);
-                v.set_font(self.mono_font.clone(), self.settings.font_size, cx);
-            });
+            view.update(cx, |v, cx| v.set_palette(palette.clone(), self.colors.terminal, cx));
         }
         apply_to_kit(&theme, cx);
         self.theme = theme;
+        self.apply_fonts(cx);
         self.theme_id = id;
         self.settings.theme = id.key().into();
         self.persist();

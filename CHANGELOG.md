@@ -6,6 +6,27 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+### Added
+- **Kuntur ships its own fonts** and picks them in Settings: "Terminal font" and "Interface font" (‹ › or ←/→,
+  "From theme" returns to the theme's), with a live sample of the terminal font that includes the symbols agents
+  draw (⏺ ✻ ⎿ ✔ ⠋) and look-alike characters (0O 1lI). Bundled: JetBrains Mono (WezTerm and Ghostty default),
+  Cascadia Mono (Windows Terminal), Fira Code (ligatures), Hack (Warp; same roots as Menlo), IBM Plex Mono, Geist Mono
+  (close to SF Mono), Inter and IBM Plex Sans — all OFL 1.1 except Hack (MIT + Bitstream Vera); licenses next to each
+  font. Fonts the system already has (Consolas, Cascadia Code, Menlo, SF Mono, DejaVu Sans Mono…) are offered too.
+  Apple's SF Mono, Menlo and Monaco cannot be redistributed, so Hack and Geist Mono stand in for them.
+- The installer copies the fonts to `Program Files\Kuntur\fonts` and Kuntur loads them **only for itself** (like
+  WezTerm, Ghostty, Zed and Warp): nothing is registered in Windows and no existing font is replaced or removed. Only
+  the chosen families are loaded, and only when the system does not have them. The MSI grows by about 3 MB.
+- **Settings → Fonts in Windows → Install** (optional): copies the bundled fonts the user does not have yet to their
+  own Windows fonts (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`, no administrator rights), to use them in other apps.
+  It skips families already installed and never overwrites a file.
+
+### Fixed
+- **Letters spread apart in the terminal on Windows Server and older Windows 10.** When the theme's font (Fira Code,
+  JetBrains Mono, IBM Plex Mono) and the fallback (Cascadia Mono) were missing, GPUI fell back to a proportional font
+  (Segoe UI) and each letter sat alone in its cell. The fallback chain now only has monospaced fonts (bundled
+  JetBrains Mono first, then Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, Courier New).
+
 ## [0.2.4] — Pestañas reordenables y la ñ de cualquier teclado
 
 ### Added

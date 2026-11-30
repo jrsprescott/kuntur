@@ -1,5 +1,6 @@
 //! Panel "Configuración" (ajustes v0.2; botón ⚙, Ctrl+, o la paleta): apariencia (temas como
-//! círculos con sus colores y el nombre debajo, tamaño de letra, panel lateral, idioma) y
+//! círculos con sus colores y el nombre debajo, fuente de la terminal y de la interfaz con una
+//! muestra, tamaño de letra, instalar las fuentes en Windows, panel lateral, idioma) y
 //! notificaciones (cuáles, cada cuánto y solo en segundo plano). Cada cambio se guarda al instante.
 //!
 //! Teclado: ↑/↓ (o Tab) eligen la fila, ←/→ cambian el valor, Enter o Espacio alternan, Esc cierra.
@@ -20,7 +21,10 @@ const SWATCH: f32 = 44.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Row {
     Theme,
+    TerminalFont,
     FontSize,
+    UiFont,
+    InstallFonts,
     Sidebar,
     Marquee,
     Language,
@@ -35,9 +39,12 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 13] = [
+    const ALL: [Row; 16] = [
         Row::Theme,
+        Row::TerminalFont,
         Row::FontSize,
+        Row::UiFont,
+        Row::InstallFonts,
         Row::Sidebar,
         Row::Marquee,
         Row::Language,
@@ -74,6 +81,16 @@ struct Swatch {
     edge: Hsla,
 }
 
+/// "Instalar en Windows" (fuentes incluidas, solo para el usuario actual).
+#[derive(Clone, Debug, Default)]
+pub(super) enum FontInstall {
+    #[default]
+    Idle,
+    Running,
+    Done(crate::fonts::InstallReport),
+    Failed(String),
+}
+
 #[derive(Default)]
 pub(super) struct SettingsPanel {
     pub(super) open: bool,
@@ -81,6 +98,34 @@ pub(super) struct SettingsPanel {
     /// Se usó el teclado: la fila elegida se marca.
     keyboard: bool,
     swatches: Vec<Swatch>,
+    /// Fuentes que se pueden elegir (incluidas + las del sistema), al abrir el panel.
+    mono_options: Vec<SharedString>,
+    ui_options: Vec<SharedString>,
+    font_install: FontInstall,
+    _font_install_task: Option<Task<()>>,
+}
+
+/// Muestra en la fuente de la terminal: letras parecidas, recuadros y los símbolos que dibujan los
+/// agentes (Claude Code, Codex, Gemini).
+const FONT_SAMPLE: &str = "claude ⏺ ✻ ⎿ ✔ ⠋  0O 1lI {}[] => ─│┌┐└┘";
+
+/// Siguiente / anterior opción de fuente: `None` (la del tema) y después la lista.
+fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) -> Option<SharedString> {
+    let all: Vec<Option<&SharedString>> = std::iter::once(None).chain(options.iter().map(Some)).collect();
+    let pos = all
+        .iter()
+        .position(|o| match (o, current) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            _ => false,
+        })
+        .unwrap_or(0);
+    let next = if forward {
+        (pos + 1) % all.len()
+    } else {
+        (pos + all.len() - 1) % all.len()
+    };
+    all[next].cloned()
 }
 
 /// Siguiente / anterior intervalo de la lista (un valor escrito a mano salta al vecino de la lista).
@@ -136,6 +181,8 @@ impl Workspace {
         p.open = true;
         p.keyboard = false;
         p.selected = row.unwrap_or(Row::Theme).index();
+        p.mono_options = crate::fonts::options(crate::fonts::Kind::Mono, cx);
+        p.ui_options = crate::fonts::options(crate::fonts::Kind::Ui, cx);
         if p.swatches.is_empty() {
             p.swatches = ThemeId::ALL
                 .iter()
@@ -173,10 +220,27 @@ impl Workspace {
                 let id = crate::keynav::cycle(&ThemeId::ALL, self.theme_id, forward);
                 self.set_theme(id, window, cx);
             }
+            Row::TerminalFont => {
+                let next = cycle_font(
+                    &self.settings_panel.mono_options,
+                    self.settings.terminal_font.as_deref(),
+                    forward,
+                );
+                self.set_terminal_font(next, cx);
+            }
             Row::FontSize => {
                 let step = if forward { FONT_STEP } else { -FONT_STEP };
                 self.set_font_size(self.settings.font_size + step, cx);
             }
+            Row::UiFont => {
+                let next = cycle_font(
+                    &self.settings_panel.ui_options,
+                    self.settings.ui_font.as_deref(),
+                    forward,
+                );
+                self.set_ui_font(next, cx);
+            }
+            Row::InstallFonts => self.install_fonts(cx),
             Row::Sidebar => self.toggle_sidebar(cx),
             Row::Marquee => {
                 self.settings.marquesina = !self.settings.marquesina;
@@ -313,7 +377,17 @@ impl Workspace {
             .gap(px(2.))
             .child(section_title(t(T::Appearance), &c))
             .child(self.render_themes(cx))
+            .child(self.setting_row(
+                Row::TerminalFont,
+                t(T::TerminalFont),
+                None,
+                self.font_picker(Row::TerminalFont, cx),
+                cx,
+            ))
+            .child(self.font_sample())
             .child(self.setting_row(Row::FontSize, t(T::FontSize), None, self.font_control(cx), cx))
+            .child(self.setting_row(Row::UiFont, t(T::UiFont), None, self.font_picker(Row::UiFont, cx), cx))
+            .child(self.install_fonts_row(cx))
             .child(self.setting_row(
                 Row::Sidebar,
                 t(T::SidePanel),
@@ -632,6 +706,156 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// `‹ nombre ›`: las flechas (o ←/→) pasan a la fuente anterior / siguiente. "Del tema (X)"
+    /// vuelve a la que trae el tema.
+    fn font_picker(&self, row: Row, cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
+        let hover = c.hover;
+        let (user, theme) = if row == Row::TerminalFont {
+            (self.settings.terminal_font.as_deref(), self.theme.fonts.mono.as_str())
+        } else {
+            (self.settings.ui_font.as_deref(), self.theme.fonts.ui.as_str())
+        };
+        let label: SharedString = match user {
+            Some(name) => name.to_string().into(),
+            None => format!("{} ({theme})", t(T::FontFromTheme)).into(),
+        };
+        let arrow = |id: &'static str, icon: IconName, forward: bool, cx: &mut Context<Self>| {
+            div()
+                .id(SharedString::from(format!("{id}-{}", row.index())))
+                .size(px(22.))
+                .flex_shrink_0()
+                .rounded(px(5.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_color(c.muted)
+                .hover(move |s| s.bg(hover))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.settings_panel.selected = row.index();
+                    this.change_setting(row, forward, window, cx);
+                }))
+                .child(Icon::new(icon).size(px(13.)))
+        };
+        h_flex()
+            .flex_shrink_0()
+            .gap(px(2.))
+            .items_center()
+            .child(arrow("font-prev", IconName::ChevronLeft, false, cx))
+            .child(
+                div()
+                    .w(px(150.))
+                    .text_center()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_size(px(12.))
+                    .child(label),
+            )
+            .child(arrow("font-next", IconName::ChevronRight, true, cx))
+            .into_any_element()
+    }
+
+    /// Muestra de la fuente de la terminal, con el tamaño elegido y el fondo de la terminal.
+    fn font_sample(&self) -> AnyElement {
+        let c = &self.colors;
+        div()
+            .flex_shrink_0()
+            .mx(px(8.))
+            .mb(px(4.))
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(px(6.))
+            .bg(c.terminal)
+            .border_1()
+            .border_color(c.border)
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .font_family(self.mono_font.clone())
+            .text_size(px(self.settings.font_size))
+            .child(FONT_SAMPLE)
+            .into_any_element()
+    }
+
+    /// Fila "Fuentes en Windows": copia las incluidas que falten a las fuentes del usuario actual
+    /// (para usarlas en otros programas). Kuntur no lo necesita: ya las carga solo.
+    fn install_fonts_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
+        let hover = c.hover;
+        let status: SharedString = match &self.settings_panel.font_install {
+            FontInstall::Idle => SharedString::default(),
+            FontInstall::Running => t(T::FontsInstalling).into(),
+            FontInstall::Done(r) if r.installed == 0 => t(T::FontsAlready).into(),
+            FontInstall::Done(r) => format!("{} {}", r.installed, t(T::FontsInstalledN)).into(),
+            FontInstall::Failed(e) => e.clone().into(),
+        };
+        let failed = matches!(self.settings_panel.font_install, FontInstall::Failed(_));
+        let control = h_flex()
+            .flex_shrink_0()
+            .gap(px(8.))
+            .items_center()
+            .child(
+                div()
+                    .max_w(px(150.))
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_size(px(11.))
+                    .text_color(if failed { c.error } else { c.muted })
+                    .child(status),
+            )
+            .child(
+                div()
+                    .id("install-fonts")
+                    .px(px(8.))
+                    .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(5.))
+                    .bg(c.surface_2)
+                    .text_size(px(11.5))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.settings_panel.selected = Row::InstallFonts.index();
+                        this.change_setting(Row::InstallFonts, true, window, cx);
+                    }))
+                    .child(t(T::FontsInstall)),
+            )
+            .into_any_element();
+        self.setting_row(
+            Row::InstallFonts,
+            t(T::FontsWindows),
+            Some(t(T::FontsWindowsHint)),
+            control,
+            cx,
+        )
+    }
+
+    /// Copia y registra las fuentes en segundo plano (archivos y registro de Windows).
+    fn install_fonts(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.settings_panel.font_install, FontInstall::Running) {
+            return;
+        }
+        self.settings_panel.font_install = FontInstall::Running;
+        self.settings_panel._font_install_task = Some(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async { crate::fonts::install_for_user() })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                w.settings_panel.font_install = match result {
+                    Ok(report) => FontInstall::Done(report),
+                    Err(e) => FontInstall::Failed(e),
+                };
+                w.settings_panel._font_install_task = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
     /// Temas como círculos con sus colores (fondo + acento) y el nombre debajo; el actual con anillo.
     fn render_themes(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
@@ -753,7 +977,17 @@ fn section_title(label: &'static str, c: &UiColors) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::step_interval;
+    use super::{SharedString, cycle_font, step_interval};
+
+    #[test]
+    fn la_fuente_pasa_por_la_del_tema_y_la_lista() {
+        let opts: Vec<SharedString> = vec!["JetBrains Mono".into(), "Hack".into()];
+        assert_eq!(cycle_font(&opts, None, true).as_deref(), Some("JetBrains Mono"));
+        assert_eq!(cycle_font(&opts, Some("hack"), true), None);
+        assert_eq!(cycle_font(&opts, None, false).as_deref(), Some("Hack"));
+        // Una fuente escrita a mano que no está en la lista vuelve a empezar.
+        assert_eq!(cycle_font(&opts, Some("Otra"), true).as_deref(), Some("JetBrains Mono"));
+    }
 
     #[test]
     fn intervalo_avanza_y_retrocede_por_la_lista() {

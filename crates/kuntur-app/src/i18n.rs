@@ -97,6 +97,16 @@ texts! {
     FontSize => "Tamaño de letra", "Font size";
     FontSmaller => "Más chica", "Smaller";
     FontBigger => "Más grande", "Bigger";
+    // Ajustes v0.2.5: fuentes incluidas.
+    TerminalFont => "Fuente de la terminal", "Terminal font";
+    UiFont => "Fuente de la interfaz", "Interface font";
+    FontFromTheme => "Del tema", "From theme";
+    FontsWindows => "Fuentes en Windows", "Fonts in Windows";
+    FontsWindowsHint => "Kuntur ya trae sus fuentes; esto las instala para tu usuario y otros programas", "Kuntur already ships its fonts; this installs them for your user and other apps";
+    FontsInstall => "Instalar", "Install";
+    FontsInstalling => "Instalando…", "Installing…";
+    FontsAlready => "Ya estaban instaladas", "Already installed";
+    FontsInstalledN => "archivos instalados", "files installed";
     SidePanel => "Panel lateral", "Side panel";
     SidePanelFull => "Completo", "Full";
     SidePanelIcons => "Íconos", "Icons";

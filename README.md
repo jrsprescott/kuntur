@@ -51,7 +51,7 @@ valley from above, you see every session at a glance and what each agent is doin
   conversation) replaces "PowerShell"; long titles scroll on the active tab and stop on hover.
 - **File tree like VS Code's Explorer** with its right-click menu (new file/folder, rename, delete to the Recycle
   Bin, cut/copy/paste between local and remote, copy path, reveal in File Explorer, add to chat…).
-- **Settings** (Ctrl+,): themes, font size, language (Spanish / English), notifications that do not nag (per type,
+- **Settings** (Ctrl+,): themes, terminal and interface font (with a live sample), font size, language (Spanish / English), notifications that do not nag (per type,
   at most one per session every few minutes, only in the background) and update checks.
 - **Local AI:** detects LM Studio and Ollama (and Jan, llama.cpp), lists their models and opens **OpenCode with a
   local model** in one click — an agent that runs 100 % on your machine, no cloud and no cost.
@@ -77,8 +77,9 @@ Run anyway*). Each release note lists the installer's SHA-256, and the in-app up
 The signing pipeline is ready for when a certificate is available; see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)
 (signing and privacy policy).
 
-Requirements: Windows 11 x64 (tested; Windows 10 1809+ should work, since it has ConPTY), a GPU with DirectX 11/12. Recommended font: Cascadia Mono
-(ships with Windows 11). The PDF/HTML preview uses the WebView2 runtime that comes with Windows.
+Requirements: Windows 11 x64 (tested; Windows 10 1809+ should work, since it has ConPTY), a GPU with DirectX 11/12. No fonts to install: Kuntur
+ships its own (JetBrains Mono, Cascadia Mono, Fira Code, Hack, IBM Plex Mono, Geist Mono, Inter and IBM Plex Sans; see
+[`assets/fonts`](assets/fonts)), so it looks the same on Windows Server or a bare Windows 10. The PDF/HTML preview uses the WebView2 runtime that comes with Windows.
 
 ## Build from source
 
