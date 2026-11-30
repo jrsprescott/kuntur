@@ -6,6 +6,8 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.2.5] — Fuentes incluidas: la terminal se ve igual en cualquier equipo
+
 ### Added
 - **Kuntur ships its own fonts** and picks them in Settings: "Terminal font" and "Interface font" (‹ › or ←/→,
   "From theme" returns to the theme's), with a live sample of the terminal font that includes the symbols agents
