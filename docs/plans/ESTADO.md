@@ -1,8 +1,8 @@
 # Estado del proyecto — nota de traspaso
 
-> Última actualización: 2026-11-25. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
+> Última actualización: 2026-11-30. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
 
-## Para retomar (2026-11-25)
+## Para retomar (2026-11-30)
 - **Publicadas:** 0.2.0, 0.2.1 y **0.2.2** (Releases de GitHub, preliminares). El actualizador de la app avisa de
   las versiones nuevas. La 0.2.2 salió del merge del PR #4 (`5f49edd`); MSI SHA-256
   `8FB8703C995B625015A6BB6775A78AA7E1FDEA0C27443779C84945F398E34BE3`.
@@ -19,6 +19,16 @@
   (`VK_PACKET` → `WM_CHAR`), teclas muertas, AltGr, Alt+código e IME. Probado a mano: la ñ con AutoHotkey y el
   teclado en inglés. Pendiente: que la paleta y el buscador también acepten texto inyectado (hoy solo leen
   pulsaciones). Desde la 0.2.3 las versiones se publican **estables y Latest**.
+- **0.2.5** (PR #11 integrado + PR de versión `release/v0.2.5`): fuentes incluidas en `assets/fonts` (JetBrains
+  Mono, Cascadia Mono, Fira Code, Hack, IBM Plex Mono, Geist Mono, Inter, IBM Plex Sans; OFL/MIT con sus
+  licencias). Corrige las letras separadas en Windows Server (la fuente del tema faltaba y GPUI caía en Segoe UI,
+  proporcional). El MSI las copia a `Program Files\Kuntur\fonts` y `crates/kuntur-app/src/fonts.rs` carga solo la
+  familia elegida, solo para Kuntur (no se registran en Windows). Configuración: fuente de la terminal y de la
+  interfaz (`fuente_terminal` / `fuente_interfaz` en config.toml), muestra en vivo y "Fuentes en Windows →
+  Instalar" (HKCU, sin administrador). El MSI pasa de 15,0 a 18,2 MB; `msi.ps1` suprime ICE60. Sin WiX instalado:
+  bajar `wix314-binaries.zip` a una carpeta temporal y apuntar `$env:WIX` ahí. Pendiente: probar a mano el botón
+  "Instalar" y la app en el servidor donde se vio el problema. Agregar una fuente: copiarla a
+  `assets/fonts/<Carpeta>/` con su licencia, sumarla a `BUNDLED` en `fonts.rs` y a `main.wxs` (una prueba lo exige).
 - **Firma:** SignPath Foundation **rechazó** la solicitud (2026-11-25): el programa pide visibilidad pública
   (estrellas, forks, colaboradores, menciones externas); se puede volver a postular cuando el proyecto la tenga.
   Mientras tanto las versiones salen **sin firma** (SmartScreen: "Editor desconocido"; el actualizador igual
