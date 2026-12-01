@@ -855,6 +855,28 @@ fn paint_screen(
 ) {
     let font_size = style.size;
     let cursor = style.cursor;
+    // Las cuatro variantes de la fuente, una vez por cuadro (no una por celda).
+    let fonts = {
+        let base = font(style.family.clone());
+        let mut bold = base.clone();
+        bold.weight = FontWeight::BOLD;
+        let mut italic = base.clone();
+        italic.style = FontStyle::Italic;
+        let mut bold_italic = bold.clone();
+        bold_italic.style = FontStyle::Italic;
+        [base, bold, italic, bold_italic]
+    };
+    // Contraste mínimo: casi todas las celdas repiten el mismo par (texto, fondo), así que se
+    // recuerda el último resultado en vez de recalcular la luminancia (6 `powf`) en cada celda.
+    let mut last_contrast: Option<((Rgb8, Rgb8), Hsla)> = None;
+    let mut text_color = |fg: Rgb8, bg: Rgb8| match last_contrast {
+        Some((pair, color)) if pair == (fg, bg) => color,
+        _ => {
+            let color = to_color(fg.with_min_contrast(bg, MIN_CONTRAST));
+            last_contrast = Some(((fg, bg), color));
+            color
+        }
+    };
     for row in 0..screen.rows {
         let y = bounds.origin.y + m.line_h * row as f32;
         // 1) Fondos: un rectángulo por cada tramo del mismo color.
@@ -876,35 +898,34 @@ fn paint_screen(
         // 2) Texto: una línea por fila con un "run" por tramo de mismo estilo; ancho fijo por celda.
         let mut text = String::with_capacity(screen.cols);
         let mut runs: Vec<TextRun> = Vec::new();
+        // Variante de fuente del último tramo (índice en `fonts`).
+        let mut run_font = 0;
         for c in 0..screen.cols {
             let cell = screen.cell(c, row);
             let ch = if cell.ch == '\0' { ' ' } else { cell.ch };
             let before = text.len();
             text.push(ch);
             let len = text.len() - before;
-            let mut f = font(style.family.clone());
-            if cell.bold {
-                f.weight = FontWeight::BOLD;
-            }
-            if cell.italic {
-                f.style = FontStyle::Italic;
-            }
-            let color = to_color(cell.fg.with_min_contrast(cell.bg, MIN_CONTRAST));
+            let fi = usize::from(cell.bold) | (usize::from(cell.italic) << 1);
+            let color = text_color(cell.fg, cell.bg);
             let underline = cell.underline.then(|| UnderlineStyle {
                 thickness: px(1.0),
                 color: Some(color),
                 wavy: false,
             });
             match runs.last_mut() {
-                Some(r) if r.font == f && r.color == color && r.underline == underline => r.len += len,
-                _ => runs.push(TextRun {
-                    len,
-                    font: f,
-                    color,
-                    background_color: None,
-                    underline,
-                    strikethrough: None,
-                }),
+                Some(r) if run_font == fi && r.color == color && r.underline == underline => r.len += len,
+                _ => {
+                    run_font = fi;
+                    runs.push(TextRun {
+                        len,
+                        font: fonts[fi].clone(),
+                        color,
+                        background_color: None,
+                        underline,
+                        strikethrough: None,
+                    });
+                }
             }
         }
         if text.trim_end().is_empty() {

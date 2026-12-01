@@ -238,7 +238,7 @@ impl Workspace {
             .flex_1()
             .min_h_0()
             .on_any_mouse_down(cx.listener(move |this, _, _, _| this.remember_focus(id, Slot::Main)))
-            .child(entry.value.view.clone());
+            .child(cached_terminal(entry.value.view.clone()));
         let dock = entry
             .value
             .dock
@@ -356,8 +356,16 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .on_any_mouse_down(cx.listener(move |this, _, _, _| this.remember_focus(id, Slot::Dock)))
-                    .child(dock),
+                    .child(cached_terminal(dock)),
             )
             .into_any_element()
     }
+}
+
+/// La terminal se dibuja desde su caché salvo que ella misma haya avisado un cambio (salida nueva,
+/// tecla, ratón, tema o fuente: todos llaman a `cx.notify()` en la vista) o cambie su tamaño o el
+/// foco. Así un redibujo del resto de la ventana (marquesina, panel de agentes, RAM) no vuelve a
+/// capturar y pintar toda la grilla.
+fn cached_terminal(view: Entity<TerminalView>) -> impl IntoElement {
+    view.cached(StyleRefinement::default().size_full())
 }

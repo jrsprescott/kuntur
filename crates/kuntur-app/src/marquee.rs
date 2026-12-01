@@ -37,7 +37,14 @@ impl Marquee {
     }
 
     /// Un paso. `overflow` = ancho del texto menos el ancho visible (≤ 0: entra y no se mueve).
-    pub fn tick(&mut self, overflow: f32) {
+    /// Devuelve `true` si el texto se movió: en las pausas no hace falta redibujar.
+    pub fn tick(&mut self, overflow: f32) -> bool {
+        let before = self.offset;
+        self.step(overflow);
+        self.offset != before
+    }
+
+    fn step(&mut self, overflow: f32) {
         if overflow <= 0.0 {
             self.reset();
             return;
@@ -117,5 +124,14 @@ mod tests {
         assert!(m.offset() > 0.0);
         m.tick(-1.0);
         assert_eq!(m.offset(), 0.0);
+    }
+
+    #[test]
+    fn en_las_pausas_no_pide_redibujar() {
+        let mut m = Marquee::default();
+        for _ in 0..HOLD {
+            assert!(!m.tick(6.0), "pausa inicial: el texto no se mueve");
+        }
+        assert!(m.tick(6.0), "arranca: se mueve");
     }
 }
