@@ -54,13 +54,16 @@ impl LocalPty {
 
 impl Transport for LocalPty {
     fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
-        let mut w = self.writer.lock().unwrap();
+        let mut w = self.writer.lock().expect("mutex envenenado: otro hilo entró en pánico");
         w.write_all(bytes)?;
         w.flush()
     }
 
     fn resize(&self, size: GridSize) -> anyhow::Result<()> {
-        self.master.lock().unwrap().resize(size.into())?;
+        self.master
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .resize(size.into())?;
         Ok(())
     }
 
@@ -69,10 +72,20 @@ impl Transport for LocalPty {
     }
 
     fn has_exited(&self) -> bool {
-        self.child.lock().unwrap().try_wait().ok().flatten().is_some()
+        self.child
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .try_wait()
+            .ok()
+            .flatten()
+            .is_some()
     }
 
     fn kill(&self) {
-        let _ = self.child.lock().unwrap().kill();
+        let _ = self
+            .child
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .kill();
     }
 }

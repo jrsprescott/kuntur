@@ -66,16 +66,26 @@ impl MemorySecrets {
 
 impl SecretStore for MemorySecrets {
     fn get(&self, account: &str) -> Option<String> {
-        self.map.lock().unwrap().get(account).cloned()
+        self.map
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .get(account)
+            .cloned()
     }
 
     fn set(&self, account: &str, secret: &str) -> anyhow::Result<()> {
-        self.map.lock().unwrap().insert(account.into(), secret.into());
+        self.map
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .insert(account.into(), secret.into());
         Ok(())
     }
 
     fn delete(&self, account: &str) {
-        self.map.lock().unwrap().remove(account);
+        self.map
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .remove(account);
     }
 }
 

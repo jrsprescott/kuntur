@@ -2,6 +2,10 @@
 //! efímero, llaves generadas en la prueba) con un shell simulado (eco), un `exec` y un subsistema
 //! SFTP sobre una carpeta temporal (F7). Las pruebas usan una carpeta temporal como "home": nunca
 //! leen el `~/.ssh` real ni el Administrador de credenciales (los secretos van a `MemorySecrets`).
+#![expect(
+    clippy::unwrap_used,
+    reason = "archivo de pruebas: un unwrap que falla es la aserción"
+)]
 
 mod sftp_servidor;
 
@@ -90,8 +94,15 @@ impl server::Handler for TestServer {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         self.seen.channels.fetch_add(1, Ordering::SeqCst);
-        self.channels.lock().unwrap().insert(channel.id(), channel);
-        self.seen.handles.lock().unwrap().push(session.handle());
+        self.channels
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .insert(channel.id(), channel);
+        self.seen
+            .handles
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .push(session.handle());
         reply.accept().await;
         Ok(())
     }
@@ -107,7 +118,11 @@ impl server::Handler for TestServer {
         _: &[(russh::Pty, u32)],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        self.seen.pty.lock().unwrap().push((term.to_string(), cols, rows));
+        self.seen
+            .pty
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .push((term.to_string(), cols, rows));
         session.channel_success(channel)?;
         Ok(())
     }
@@ -118,11 +133,18 @@ impl server::Handler for TestServer {
         name: &str,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        let stream = self.channels.lock().unwrap().remove(&channel);
+        let stream = self
+            .channels
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .remove(&channel);
         match (name, &self.sftp_root, stream) {
             ("sftp", Some(root), Some(ch)) => {
                 self.seen.sftp.fetch_add(1, Ordering::SeqCst);
-                self.sftp_channels.lock().unwrap().push(channel);
+                self.sftp_channels
+                    .lock()
+                    .expect("mutex envenenado: otro hilo entró en pánico")
+                    .push(channel);
                 session.channel_success(channel)?;
                 russh_sftp::server::run(ch.into_stream(), sftp_servidor::SftpServer::new(root.clone())).await;
             }
@@ -133,7 +155,10 @@ impl server::Handler for TestServer {
 
     async fn shell_request(&mut self, channel: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
         // Shell simulado: se maneja con `data`, sin el objeto del canal.
-        self.channels.lock().unwrap().remove(&channel);
+        self.channels
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .remove(&channel);
         session.channel_success(channel)?;
         Self::prompt(session, channel, "bienvenido\r\n$ ");
         Ok(())
@@ -146,8 +171,15 @@ impl server::Handler for TestServer {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         let cmd = String::from_utf8_lossy(data).into_owned();
-        self.channels.lock().unwrap().remove(&channel);
-        self.seen.execs.lock().unwrap().push(cmd.clone());
+        self.channels
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .remove(&channel);
+        self.seen
+            .execs
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .push(cmd.clone());
         session.channel_success(channel)?;
         if cmd.contains("kuntur-agente") {
             Self::prompt(
@@ -175,12 +207,21 @@ impl server::Handler for TestServer {
         _: u32,
         _: &mut Session,
     ) -> Result<(), Self::Error> {
-        self.seen.resizes.lock().unwrap().push((cols, rows));
+        self.seen
+            .resizes
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .push((cols, rows));
         Ok(())
     }
 
     async fn data(&mut self, channel: ChannelId, data: &[u8], session: &mut Session) -> Result<(), Self::Error> {
-        if self.sftp_channels.lock().unwrap().contains(&channel) {
+        if self
+            .sftp_channels
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .contains(&channel)
+        {
             return Ok(());
         }
         if data.starts_with(b"exit") {
@@ -337,7 +378,13 @@ fn contrasena_huella_nueva_shell_y_segundo_canal_sin_reautenticar() {
     wait_text(&pane, "bienvenido");
     assert!(!screen(&pane).contains(PASSWORD), "la contraseña no se ve");
     wait("conectado", || term.state() == LinkState::Connected);
-    assert_eq!(srv.seen.pty.lock().unwrap()[0], ("xterm-256color".to_string(), 80, 24));
+    assert_eq!(
+        srv.seen
+            .pty
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")[0],
+        ("xterm-256color".to_string(), 80, 24)
+    );
 
     // Eco, OSC 7 remoto y redimensionar.
     pane.write(b"cd /var/www\r").unwrap();
@@ -346,7 +393,11 @@ fn contrasena_huella_nueva_shell_y_segundo_canal_sin_reautenticar() {
     wait("carpeta en el panel", || pane.cwd() == Some(PathBuf::from("/var/www")));
     pane.resize(GridSize::new(100, 30)).unwrap();
     wait("redimensionar", || {
-        srv.seen.resizes.lock().unwrap().contains(&(100, 30))
+        srv.seen
+            .resizes
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .contains(&(100, 30))
     });
 
     // Recordada (marcó "recordar") y huella guardada en el known_hosts propio.
@@ -466,7 +517,12 @@ fn conexion_caida_avisa_y_enter_reconecta_en_la_misma_carpeta() {
     });
 
     // El servidor corta la conexión.
-    let handle = srv.seen.handles.lock().unwrap()[0].clone();
+    let handle = srv
+        .seen
+        .handles
+        .lock()
+        .expect("mutex envenenado: otro hilo entró en pánico")[0]
+        .clone();
     runtime()
         .block_on(handle.disconnect(russh::Disconnect::ByApplication, "corte".into(), "es".into()))
         .unwrap();

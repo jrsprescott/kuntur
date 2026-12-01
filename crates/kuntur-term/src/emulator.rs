@@ -29,13 +29,16 @@ pub struct EventSink(Arc<Mutex<Vec<Event>>>);
 
 impl EventListener for EventSink {
     fn send_event(&self, event: Event) {
-        self.0.lock().unwrap().push(event);
+        self.0
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .push(event);
     }
 }
 
 impl EventSink {
     pub fn drain(&self) -> Vec<Event> {
-        std::mem::take(&mut *self.0.lock().unwrap())
+        std::mem::take(&mut *self.0.lock().expect("mutex envenenado: otro hilo entró en pánico"))
     }
 }
 

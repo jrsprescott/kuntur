@@ -65,6 +65,7 @@ panic_in_result_fn = "warn"              # a fn returning Result shouldn't also 
 missing_panics_doc = "allow"             # [lib] apagado en Kuntur (aplicación)
 missing_errors_doc = "allow"             # [lib] apagado en Kuntur (aplicación)
 missing_assert_message = "warn"          # assert! says what went wrong (quiet inside #[test])
+assert_is_empty = "allow"                # Kuntur: `assert!(x.is_empty())` se lee mejor que `assert_eq!(x, [] as [T; 0])`
 
 # Suppressions must explain themselves and expire when no longer needed.
 allow_attributes = "warn"                # prefer #[expect] over #[allow] (needs rust-version 1.81+)
@@ -95,7 +96,8 @@ print_stdout = "warn"                    # [lib] libraries log, they don't print
 print_stderr = "warn"                    # [lib] libraries log, they don't print
 
 # Casts that silently lose information.
-as_conversions = "warn"                  # prefer From / TryFrom
+as_conversions = "allow"                 # Kuntur: se corrigen solo los `as` que pierden datos (cast_* de abajo)
+cast_precision_loss = "allow"            # Kuntur: usize/u64 → f32 para dibujar en píxeles; la precisión sobra
 cast_possible_truncation = "warn"
 cast_sign_loss = "warn"
 

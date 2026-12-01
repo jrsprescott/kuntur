@@ -140,16 +140,19 @@ pub fn is_batch(command: &str) -> bool {
 
 fn spawn_command(command: &str, args: &[String]) -> Command {
     let program = find_program(command);
-    let batch = program
-        .as_ref()
-        .and_then(|p| p.extension().map(std::ffi::OsStr::to_ascii_lowercase))
-        .is_some_and(|e| e == "cmd" || e == "bat");
-    let mut cmd = if batch {
-        let mut c = Command::new("cmd.exe");
-        c.arg("/d").arg("/c").arg(program.as_ref().unwrap());
-        c
-    } else {
-        Command::new(program.unwrap_or_else(|| PathBuf::from(command)))
+    let is_batch = |p: &PathBuf| {
+        p.extension()
+            .map(std::ffi::OsStr::to_ascii_lowercase)
+            .is_some_and(|e| e == "cmd" || e == "bat")
+    };
+    let mut cmd = match program {
+        Some(p) if is_batch(&p) => {
+            let mut c = Command::new("cmd.exe");
+            c.arg("/d").arg("/c").arg(p);
+            c
+        }
+        Some(p) => Command::new(p),
+        None => Command::new(command),
     };
     cmd.args(args);
     #[cfg(windows)]
@@ -229,7 +232,7 @@ fn talk_stdio(child: &mut Child, timeout: Duration) -> Result<String, String> {
     let tail = Arc::clone(&err_tail);
     std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            let mut t = tail.lock().unwrap();
+            let mut t = tail.lock().expect("mutex envenenado: otro hilo entró en pánico");
             if !line.trim().is_empty() {
                 t.push(line.trim().to_string());
             }
@@ -267,7 +270,10 @@ fn talk_stdio(child: &mut Child, timeout: Duration) -> Result<String, String> {
                 // Un momento para que stderr termine de llegar.
                 std::thread::sleep(Duration::from_millis(150));
                 let code = child.try_wait().ok().flatten().and_then(|s| s.code());
-                let tail = err_tail.lock().unwrap().join(" · ");
+                let tail = err_tail
+                    .lock()
+                    .expect("mutex envenenado: otro hilo entró en pánico")
+                    .join(" · ");
                 let mut text = match code {
                     Some(c) => format!("el proceso terminó (código {c})"),
                     None => "el proceso cerró su salida".to_string(),

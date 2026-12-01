@@ -70,7 +70,13 @@ impl Console {
 
     /// Bytes del servidor (tal cual).
     pub(crate) fn output(&self, bytes: Vec<u8>) {
-        if let Some(tx) = self.inner.out.lock().unwrap().as_ref() {
+        if let Some(tx) = self
+            .inner
+            .out
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .as_ref()
+        {
             let _ = tx.send(bytes);
         }
     }
@@ -82,11 +88,22 @@ impl Console {
 
     /// Fin de la salida: el emulador ve el fin del flujo y la pestaña se cierra.
     pub(crate) fn close_output(&self) {
-        self.inner.out.lock().unwrap().take();
+        self.inner
+            .out
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .take();
     }
 
     pub(crate) fn set_input(&self, input: Input) {
-        let old = std::mem::replace(&mut *self.inner.input.lock().unwrap(), input);
+        let old = std::mem::replace(
+            &mut *self
+                .inner
+                .input
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico"),
+            input,
+        );
         // Una pregunta pendiente que se reemplaza queda sin respuesta.
         if let Input::Prompt { reply: Some(tx), .. } = old {
             let _ = tx.send(None);
@@ -94,20 +111,46 @@ impl Console {
     }
 
     pub(crate) fn is_disconnected(&self) -> bool {
-        matches!(*self.inner.input.lock().unwrap(), Input::Disconnected)
+        matches!(
+            *self
+                .inner
+                .input
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico"),
+            Input::Disconnected
+        )
     }
 
     pub(crate) fn is_connected(&self) -> bool {
-        matches!(*self.inner.input.lock().unwrap(), Input::Channel(_))
+        matches!(
+            *self
+                .inner
+                .input
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico"),
+            Input::Channel(_)
+        )
     }
 
     pub(crate) fn is_prompting(&self) -> bool {
-        matches!(*self.inner.input.lock().unwrap(), Input::Prompt { .. })
+        matches!(
+            *self
+                .inner
+                .input
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico"),
+            Input::Prompt { .. }
+        )
     }
 
     /// Envía una orden al canal si está conectado.
     pub(crate) fn send(&self, cmd: ChannelCmd) -> bool {
-        match &*self.inner.input.lock().unwrap() {
+        match &*self
+            .inner
+            .input
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+        {
             Input::Channel(tx) => tx.send(cmd).is_ok(),
             _ => false,
         }
@@ -130,7 +173,11 @@ impl Console {
     pub(crate) fn route(&self, bytes: &[u8]) -> Routed {
         let mut echo = Vec::new();
         let routed = {
-            let mut input = self.inner.input.lock().unwrap();
+            let mut input = self
+                .inner
+                .input
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico");
             match &mut *input {
                 Input::Idle => Routed::Nothing,
                 Input::Channel(tx) => {

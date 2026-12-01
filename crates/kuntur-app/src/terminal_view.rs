@@ -26,6 +26,11 @@ pub fn notifier(tx: smol::channel::Sender<()>) -> impl Fn() + Send + 'static {
         let _ = tx.try_send(());
     }
 }
+/// Número de una tecla de función por su nombre en GPUI ("f1" → 1, "f12" → 12).
+fn function_key(name: &str) -> Option<u8> {
+    name.strip_prefix('f').filter(|n| !n.is_empty())?.parse().ok()
+}
+
 /// Fuente de respaldo para los símbolos que ninguna fuente monoespaciada trae (`⏺ ✻ ⎿ ✔`, los que
 /// usa Claude Code). Sin ella, Windows los toma de Segoe UI Emoji y salen como emojis a color; Segoe
 /// UI Symbol los dibuja monocromos, del color del texto. Después siguen los respaldos del sistema.
@@ -472,7 +477,9 @@ impl TerminalView {
             "delete" => Key::Delete,
             "insert" => Key::Insert,
             "space" => Key::Char(' '),
-            f if f.len() >= 2 && f.starts_with('f') && f[1..].parse::<u8>().is_ok() => Key::F(f[1..].parse().unwrap()),
+            f if function_key(f).is_some() => {
+                Key::F(function_key(f).expect("la guarda comprobó que es una tecla de función"))
+            }
             // Ctrl/Alt + tecla: la letra de la tecla (Ctrl+C → 0x03, Alt+B → ESC b).
             _ => {
                 let mut chars = key.chars();

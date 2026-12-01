@@ -141,7 +141,10 @@ impl client::Handler for ClientHandler {
         let key = match server_key {
             PublicKeyOrCertificate::PublicKey { key, .. } => key,
             PublicKeyOrCertificate::Certificate(_) => {
-                *self.verdict.lock().unwrap() =
+                *self
+                    .verdict
+                    .lock()
+                    .expect("mutex envenenado: otro hilo entró en pánico") =
                     Some("el servidor presentó un certificado de host (todavía no soportado)".into());
                 return Ok(false);
             }
@@ -170,7 +173,11 @@ impl client::Handler for ClientHandler {
                     }
                     Ok(true)
                 } else {
-                    *self.verdict.lock().unwrap() = Some("no se confió en la huella del servidor".into());
+                    *self
+                        .verdict
+                        .lock()
+                        .expect("mutex envenenado: otro hilo entró en pánico") =
+                        Some("no se confió en la huella del servidor".into());
                     Ok(false)
                 }
             }
@@ -181,7 +188,11 @@ impl client::Handler for ClientHandler {
                     fingerprint(key),
                     file.display()
                 ));
-                *self.verdict.lock().unwrap() = Some("la huella del servidor cambió".into());
+                *self
+                    .verdict
+                    .lock()
+                    .expect("mutex envenenado: otro hilo entró en pánico") =
+                    Some("la huella del servidor cambió".into());
                 Ok(false)
             }
         }
@@ -238,7 +249,13 @@ pub(crate) async fn connect(target: &SshTarget, ctx: &SshContext, console: &Cons
     let handshake = client::connect_stream(config, stream, handler);
     let mut handle = match tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake).await {
         Err(_) => anyhow::bail!("tiempo de espera agotado"),
-        Ok(Err(e)) => anyhow::bail!(friendly(&e, verdict.lock().unwrap().take())),
+        Ok(Err(e)) => anyhow::bail!(friendly(
+            &e,
+            verdict
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .take()
+        )),
         Ok(Ok(h)) => h,
     };
 

@@ -45,9 +45,12 @@ fn main() {
     let base = VIVO.load(Ordering::Relaxed);
     PICO.store(base, Ordering::Relaxed);
     let t = Instant::now();
-    let mut store = kuntur_usage::store::UsageStore::open(&appdata.join("Kuntur").join("usage.db")).unwrap();
-    store.import(&kuntur_usage::store::Sources::under_home(&home)).unwrap();
-    let records = store.records_since(since).unwrap();
+    let mut store =
+        kuntur_usage::store::UsageStore::open(&appdata.join("Kuntur").join("usage.db")).expect("abrir usage.db");
+    store
+        .import(&kuntur_usage::store::Sources::under_home(&home))
+        .expect("importar el historial");
+    let records = store.records_since(since).expect("leer los registros");
     drop(store);
     println!(
         "Uso: {} registros · retenido {} · pico {} · {} ms",

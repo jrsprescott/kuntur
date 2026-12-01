@@ -1,5 +1,9 @@
 //! Subsistema SFTP del servidor de prueba: sirve una carpeta temporal como si fuera la raÃ­z `/`
 //! del servidor. Solo para las pruebas (en proceso, sin red real).
+#![expect(
+    clippy::unused_async_trait_impl,
+    reason = "la API de russh-sftp pide `async fn` aunque el servidor de prueba responda al instante"
+)]
 
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};

@@ -49,13 +49,16 @@ impl MemoryFs {
         if let Some(parent) = posix_parent(path) {
             let _ = self.create_dir_all(&parent);
         }
-        self.nodes.lock().unwrap().insert(
-            normalize(path),
-            Node::File {
-                data: data.to_vec(),
-                modified,
-            },
-        );
+        self.nodes
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .insert(
+                normalize(path),
+                Node::File {
+                    data: data.to_vec(),
+                    modified,
+                },
+            );
     }
 
     fn entry(path: &str, node: &Node) -> FileEntry {
@@ -80,7 +83,12 @@ impl MemoryFs {
 
     fn require_parent_dir(&self, path: &str) -> io::Result<()> {
         let parent = posix_parent(path).ok_or_else(|| not_found(path))?;
-        match self.nodes.lock().unwrap().get(&parent) {
+        match self
+            .nodes
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .get(&parent)
+        {
             Some(Node::Dir) => Ok(()),
             _ => Err(not_found(&parent)),
         }
@@ -95,7 +103,11 @@ struct MemWriter {
 
 impl Write for MemWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let mut nodes = self.fs.nodes.lock().unwrap();
+        let mut nodes = self
+            .fs
+            .nodes
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico");
         match nodes.get_mut(&self.path) {
             Some(Node::File { data, .. }) => data.extend_from_slice(buf),
             _ => return Err(not_found(&self.path)),
@@ -123,7 +135,7 @@ impl FileSystem for MemoryFs {
 
     fn list(&self, dir: &str) -> io::Result<Listing> {
         let dir = normalize(dir);
-        let nodes = self.nodes.lock().unwrap();
+        let nodes = self.nodes.lock().expect("mutex envenenado: otro hilo entró en pánico");
         match nodes.get(&dir) {
             Some(Node::Dir) => {}
             Some(_) => return Err(io::Error::other("no es una carpeta")),
@@ -146,11 +158,21 @@ impl FileSystem for MemoryFs {
 
     fn stat(&self, path: &str) -> io::Result<Option<FileEntry>> {
         let path = normalize(path);
-        Ok(self.nodes.lock().unwrap().get(&path).map(|n| Self::entry(&path, n)))
+        Ok(self
+            .nodes
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .get(&path)
+            .map(|n| Self::entry(&path, n)))
     }
 
     fn open_read(&self, path: &str) -> io::Result<Box<dyn Read + Send>> {
-        match self.nodes.lock().unwrap().get(&normalize(path)) {
+        match self
+            .nodes
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .get(&normalize(path))
+        {
             Some(Node::File { data, .. }) => Ok(Box::new(Cursor::new(data.clone()))),
             Some(Node::Dir) => Err(io::Error::other("es una carpeta")),
             None => Err(not_found(path)),
@@ -160,7 +182,7 @@ impl FileSystem for MemoryFs {
     fn create(&self, path: &str) -> io::Result<Box<dyn Write + Send>> {
         let path = normalize(path);
         self.require_parent_dir(&path)?;
-        let mut nodes = self.nodes.lock().unwrap();
+        let mut nodes = self.nodes.lock().expect("mutex envenenado: otro hilo entró en pánico");
         if let Some(Node::Dir) = nodes.get(&path) {
             return Err(io::Error::other("es una carpeta"));
         }
@@ -179,7 +201,7 @@ impl FileSystem for MemoryFs {
         if path != "/" {
             self.require_parent_dir(&path)?;
         }
-        let mut nodes = self.nodes.lock().unwrap();
+        let mut nodes = self.nodes.lock().expect("mutex envenenado: otro hilo entró en pánico");
         if nodes.contains_key(&path) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "ya existe"));
         }
@@ -190,7 +212,7 @@ impl FileSystem for MemoryFs {
     fn rename(&self, from: &str, to: &str) -> io::Result<()> {
         let (from, to) = (normalize(from), normalize(to));
         self.require_parent_dir(&to)?;
-        let mut nodes = self.nodes.lock().unwrap();
+        let mut nodes = self.nodes.lock().expect("mutex envenenado: otro hilo entró en pánico");
         if !nodes.contains_key(&from) {
             return Err(not_found(&from));
         }
@@ -201,15 +223,16 @@ impl FileSystem for MemoryFs {
             .cloned()
             .collect();
         for key in moved {
-            let node = nodes.remove(&key).unwrap();
-            nodes.insert(format!("{to}{}", &key[from.len()..]), node);
+            if let Some(node) = nodes.remove(&key) {
+                nodes.insert(format!("{to}{}", &key[from.len()..]), node);
+            }
         }
         Ok(())
     }
 
     fn remove_file(&self, path: &str) -> io::Result<()> {
         let path = normalize(path);
-        let mut nodes = self.nodes.lock().unwrap();
+        let mut nodes = self.nodes.lock().expect("mutex envenenado: otro hilo entró en pánico");
         match nodes.get(&path) {
             Some(Node::File { .. }) => {
                 nodes.remove(&path);
@@ -222,7 +245,7 @@ impl FileSystem for MemoryFs {
 
     fn remove_dir(&self, path: &str) -> io::Result<()> {
         let path = normalize(path);
-        let mut nodes = self.nodes.lock().unwrap();
+        let mut nodes = self.nodes.lock().expect("mutex envenenado: otro hilo entró en pánico");
         let prefix = format!("{path}/");
         if nodes.keys().any(|k| k.starts_with(&prefix)) {
             return Err(io::Error::other("la carpeta no está vacía"));

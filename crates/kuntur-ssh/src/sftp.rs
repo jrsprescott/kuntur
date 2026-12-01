@@ -93,11 +93,16 @@ impl FileSystem for SftpFs {
     }
 
     fn home(&self) -> io::Result<String> {
-        if let Some(h) = self.home.lock().unwrap().clone() {
+        if let Some(h) = self
+            .home
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .clone()
+        {
             return Ok(h);
         }
         let home = block(self.sftp.canonicalize(".")).map_err(io_err)?;
-        *self.home.lock().unwrap() = Some(home.clone());
+        *self.home.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(home.clone());
         Ok(home)
     }
 

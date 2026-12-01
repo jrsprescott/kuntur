@@ -55,7 +55,10 @@ impl RemoteSession {
 
     /// Agentes de IA encontrados en el servidor (`None` hasta la primera conexión).
     pub fn agents(&self) -> Option<Vec<String>> {
-        self.agents.lock().unwrap().clone()
+        self.agents
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .clone()
     }
 
     /// ¿Hay una conexión viva?
@@ -76,7 +79,7 @@ impl RemoteSession {
         let Some(conn) = conn else {
             anyhow::bail!("sin conexión con el servidor");
         };
-        let mut cached = self.sftp.0.lock().unwrap();
+        let mut cached = self.sftp.0.lock().expect("mutex envenenado: otro hilo entró en pánico");
         if let Some((c, fs)) = cached.as_ref()
             && c.same(&conn)
         {
@@ -118,7 +121,7 @@ impl RemoteSession {
         runtime().spawn(async move {
             let agents = probe.detect_agents().await;
             if let Some(me) = weak.upgrade() {
-                *me.agents.lock().unwrap() = Some(agents);
+                *me.agents.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(agents);
             }
         });
         Ok(conn)
@@ -177,12 +180,18 @@ impl RemoteTerminal {
 
     /// Último error de conexión (se borra al conectar).
     pub fn last_error(&self) -> Option<String> {
-        self.last_error.lock().unwrap().clone()
+        self.last_error
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .clone()
     }
 
     /// Última carpeta conocida del shell remoto.
     pub fn cwd(&self) -> Option<String> {
-        self.cwd.lock().unwrap().clone()
+        self.cwd
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .clone()
     }
 
     /// Vuelve a conectar (botón "Reconectar", Ctrl+Shift+R). Solo si está desconectada.
@@ -203,7 +212,10 @@ impl RemoteTerminal {
         if self.killed.load(Ordering::SeqCst) {
             return;
         }
-        *self.last_error.lock().unwrap() = Some(err.to_string());
+        *self
+            .last_error
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico") = Some(err.to_string());
         // Ajustes v0.2.2: si se cortó con un programa a pantalla completa abierto, el aviso y el
         // historial vuelven a la pantalla principal, con el mouse apagado.
         self.console.output(kuntur_term::MODES_RESET.to_vec());
@@ -225,7 +237,7 @@ impl RemoteTerminal {
             Ok(c) => c,
             Err(e) => return self.fail("No se pudo conectar", &e.to_string()),
         };
-        let size = *self.size.lock().unwrap();
+        let size = *self.size.lock().expect("mutex envenenado: otro hilo entró en pánico");
         let command = self.cwd().map(|d| shell_in_dir(&d));
         let channel = match conn
             .open_terminal(u32::from(size.cols), u32::from(size.rows), command.as_deref())
@@ -238,11 +250,14 @@ impl RemoteTerminal {
             let _ = channel.close().await;
             return;
         }
-        *self.last_error.lock().unwrap() = None;
+        *self
+            .last_error
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico") = None;
         let (tx, rx) = mpsc::unbounded_channel();
         self.console.set_input(Input::Channel(tx));
         // Por si el tamaño cambió mientras se conectaba.
-        let now = *self.size.lock().unwrap();
+        let now = *self.size.lock().expect("mutex envenenado: otro hilo entró en pánico");
         if now != size {
             self.console
                 .send(ChannelCmd::Resize(u32::from(now.cols), u32::from(now.rows)));
@@ -278,7 +293,7 @@ impl RemoteTerminal {
                 msg = read.wait() => match msg {
                     Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => {
                         if let Some(dir) = scanner.feed(&data) {
-                            *self.cwd.lock().unwrap() = Some(dir);
+                            *self.cwd.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(dir);
                         }
                         self.console.output(data.to_vec());
                     }
@@ -324,7 +339,7 @@ impl Transport for RemoteTerminal {
     }
 
     fn resize(&self, size: GridSize) -> anyhow::Result<()> {
-        *self.size.lock().unwrap() = size;
+        *self.size.lock().expect("mutex envenenado: otro hilo entró en pánico") = size;
         self.console
             .send(ChannelCmd::Resize(u32::from(size.cols), u32::from(size.rows)));
         Ok(())

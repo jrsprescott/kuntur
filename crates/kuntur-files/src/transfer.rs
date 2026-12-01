@@ -300,7 +300,7 @@ impl Queue {
         state: JobState,
     ) {
         let id = self.push(direction, name, name, dest_dir);
-        let j = self.get_mut(id).unwrap();
+        let j = self.get_mut(id).expect("el trabajo recién agregado está en la cola");
         j.total = total;
         j.done = done;
         j.state = state;
@@ -353,54 +353,102 @@ impl Transfers {
             .inner
             .queue
             .lock()
-            .unwrap()
+            .expect("mutex envenenado: otro hilo entró en pánico")
             .push(direction, source, &name, dest_dir);
-        self.inner.ends.lock().unwrap().insert(id, (src, dst));
+        self.inner
+            .ends
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .insert(id, (src, dst));
         self.kick();
         id
     }
 
     pub fn resolve(&self, id: JobId, choice: Conflict, for_all: bool) {
-        self.inner.queue.lock().unwrap().resolve(id, choice, for_all);
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .resolve(id, choice, for_all);
         self.kick();
     }
 
     pub fn cancel(&self, id: JobId) {
-        self.inner.queue.lock().unwrap().cancel(id);
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .cancel(id);
     }
 
     pub fn clear_finished(&self) {
-        let mut q = self.inner.queue.lock().unwrap();
+        let mut q = self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico");
         q.clear_finished();
         let alive: Vec<JobId> = q.jobs().iter().map(|j| j.id).collect();
-        self.inner.ends.lock().unwrap().retain(|id, _| alive.contains(id));
+        self.inner
+            .ends
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .retain(|id, _| alive.contains(id));
     }
 
     /// Copia de los trabajos para dibujar.
     pub fn snapshot(&self) -> Vec<Job> {
-        self.inner.queue.lock().unwrap().jobs().to_vec()
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .jobs()
+            .to_vec()
     }
 
     pub fn summary(&self) -> Summary {
-        self.inner.queue.lock().unwrap().summary()
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .summary()
     }
 
     pub fn job(&self, id: JobId) -> Option<Job> {
-        self.inner.queue.lock().unwrap().get(id).cloned()
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .get(id)
+            .cloned()
     }
 
     pub fn is_busy(&self) -> bool {
-        self.inner.queue.lock().unwrap().is_busy()
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .is_busy()
     }
 
     /// Acceso directo a la cola (pruebas de humo con datos sintéticos).
     pub fn with_queue<R>(&self, f: impl FnOnce(&mut Queue) -> R) -> R {
-        f(&mut self.inner.queue.lock().unwrap())
+        f(&mut self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico"))
     }
 
     /// Arranca el hilo trabajador si no está corriendo.
     fn kick(&self) {
-        if !self.inner.queue.lock().unwrap().has_queued() {
+        if !self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .has_queued()
+        {
             return;
         }
         if self
@@ -422,13 +470,23 @@ impl Transfers {
 
     fn work(&self) {
         loop {
-            let next = self.inner.queue.lock().unwrap().take_next();
+            let next = self
+                .inner
+                .queue
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .take_next();
             if let Some(id) = next {
                 self.run(id)
             } else {
                 self.inner.worker.store(false, Ordering::SeqCst);
                 // Por si llegó algo entre "no hay nada" y soltar la marca.
-                let again = self.inner.queue.lock().unwrap().has_queued();
+                let again = self
+                    .inner
+                    .queue
+                    .lock()
+                    .expect("mutex envenenado: otro hilo entró en pánico")
+                    .has_queued();
                 if !again
                     || self
                         .inner
@@ -443,14 +501,36 @@ impl Transfers {
     }
 
     fn run(&self, id: JobId) {
-        let ends = self.inner.ends.lock().unwrap().get(&id).cloned();
-        let job = self.inner.queue.lock().unwrap().get(id).cloned();
+        let ends = self
+            .inner
+            .ends
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .get(&id)
+            .cloned();
+        let job = self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .get(id)
+            .cloned();
         let (Some((src, dst)), Some(job)) = (ends, job) else {
             return;
         };
-        let cancel = self.inner.queue.lock().unwrap().cancel_flag(id).unwrap_or_default();
+        let cancel = self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .cancel_flag(id)
+            .unwrap_or_default();
         let result = self.run_job(&job, src.as_ref(), dst.as_ref(), &cancel);
-        let mut q = self.inner.queue.lock().unwrap();
+        let mut q = self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico");
         match result {
             Ok(Step::Copied) => q.finish(id, Ok(())),
             Ok(Step::Asking) => {}
@@ -469,7 +549,11 @@ impl Transfers {
         } else {
             origin.size
         };
-        self.inner.queue.lock().unwrap().set_total(id, total);
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .set_total(id, total);
 
         if dst.stat(&job.dest_dir)?.is_none() {
             dst.create_dir_all(&job.dest_dir)?;
@@ -480,14 +564,23 @@ impl Transfers {
             return Err(io::Error::other("no se puede copiar una carpeta dentro de sí misma"));
         }
         if let Some(existing) = dst.stat(&dest)? {
-            let choice = self.inner.queue.lock().unwrap().on_conflict(id);
+            let choice = self
+                .inner
+                .queue
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .on_conflict(id);
             match choice {
                 None => return Ok(Step::Asking),
                 Some(Conflict::Skip) => return Ok(Step::Skipped),
                 Some(Conflict::Rename) => {
                     name = conflict_name(&name, |n| dst.exists(&dst.join(&job.dest_dir, n)).unwrap_or(true));
                     dest = dst.join(&job.dest_dir, &name);
-                    self.inner.queue.lock().unwrap().rename_to(id, &name);
+                    self.inner
+                        .queue
+                        .lock()
+                        .expect("mutex envenenado: otro hilo entró en pánico")
+                        .rename_to(id, &name);
                 }
                 Some(Conflict::Overwrite) => {
                     if same_path(&dest, &job.source) && job.direction == Direction::Copy {
@@ -504,7 +597,11 @@ impl Transfers {
         let mut copied = 0u64;
         let mut report = |n: u64| {
             copied += n;
-            self.inner.queue.lock().unwrap().progress(id, copied);
+            self.inner
+                .queue
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .progress(id, copied);
         };
         copy_tree(src, &job.source, origin.is_dir, dst, &dest, &mut report, cancel)?;
         Ok(Step::Copied)
