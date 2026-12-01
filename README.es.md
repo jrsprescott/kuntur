@@ -57,7 +57,7 @@ valle desde lo alto, ves de un vistazo todas tus sesiones y lo que hace cada age
 - **Árbol de archivos como el Explorer de VS Code**, con su menú de clic derecho (nuevo archivo/carpeta, cambiar
   nombre, eliminar a la Papelera, cortar/copiar/pegar entre local y remoto, copiar ruta, mostrar en el Explorador,
   agregar al chat…).
-- **Configuración** (Ctrl+,): temas, fuente de la terminal y de la interfaz (con una muestra en vivo), tamaño de letra, idioma (español / inglés), notificaciones que no molestan
+- **Configuración** (Ctrl+,): temas, fuente de la terminal y de la interfaz, tamaño de letra, idioma (español / inglés), notificaciones que no molestan
   (por tipo, como mucho una por sesión cada pocos minutos y solo en segundo plano) y búsqueda de actualizaciones.
 - **IA local:** detecta LM Studio y Ollama (y Jan, llama.cpp), muestra sus modelos y abre **OpenCode con un modelo
   local** con un clic: un agente que corre 100 % en tu PC, sin nube y sin costo.
@@ -140,7 +140,7 @@ kuntur/
 | Ctrl+Shift+R | Reconectar una pestaña remota |
 | Ctrl+= / Ctrl+− / Ctrl+0 | Tamaño de letra |
 | Ctrl+clic / clic derecho sobre un enlace | Abrir / menú del enlace |
-| Tab o → | Aceptar la sugerencia en gris |
+| Tab | Aceptar la sugerencia en gris |
 | Esc | Cierra lo que esté encima (paleta, panel, menú); si no hay nada, va al shell |
 
 ## Privacidad

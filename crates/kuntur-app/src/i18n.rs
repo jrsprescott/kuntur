@@ -91,7 +91,6 @@ texts! {
     // ── Configuración ──
     Settings => "Configuración", "Settings";
     SettingsTip => "Configuración (Ctrl+,)", "Settings (Ctrl+,)";
-    ThemeTip => "Tema y apariencia", "Theme and appearance";
     Appearance => "Apariencia", "Appearance";
     Theme => "Tema", "Theme";
     FontSize => "Tamaño de letra", "Font size";

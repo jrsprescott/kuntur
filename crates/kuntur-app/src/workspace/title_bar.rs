@@ -87,7 +87,7 @@ impl Workspace {
     pub(super) fn panel_width(&self) -> f32 {
         match self.settings.sidebar {
             SidebarMode::Icons => PANEL_COMPACT,
-            SidebarMode::Full => PANEL_FULL,
+            SidebarMode::Full => super::side_panel::full_panel_width(self.settings.panel_width),
         }
     }
 
@@ -243,10 +243,6 @@ impl Workspace {
                                     this.bg(c.surface_2).text_color(c.text)
                                 })
                                 .on_click(cx.listener(|this, _, window, cx| this.toggle_dock(window, cx))),
-                            )
-                            .child(
-                                icon_button("theme", IconName::Palette, c, crate::i18n::t(crate::i18n::T::ThemeTip))
-                                    .on_click(cx.listener(|this, _, window, cx| this.toggle_theme_menu(window, cx))),
                             )
                             .child(
                                 icon_button(

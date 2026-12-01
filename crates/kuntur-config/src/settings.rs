@@ -136,11 +136,19 @@ pub struct Settings {
     /// Fuente de la interfaz elegida en Configuración (ajustes v0.2.5); `None` = la del tema.
     #[serde(rename = "fuente_interfaz", skip_serializing_if = "Option::is_none")]
     pub ui_font: Option<String>,
+    /// Ancho del panel izquierdo completo en píxeles, ajustado arrastrando su borde (`None` = el de
+    /// siempre).
+    #[serde(rename = "ancho_panel", skip_serializing_if = "Option::is_none")]
+    pub panel_width: Option<f32>,
+    /// Parte del área central que ocupa la vista previa, de 0 a 1, ajustada arrastrando su borde
+    /// (`None` = la de siempre).
+    #[serde(rename = "ancho_vista_previa", skip_serializing_if = "Option::is_none")]
+    pub preview_ratio: Option<f32>,
     /// Alertas (§12): insignia en la pestaña y notificación de Windows cuando un agente de una
     /// pestaña no visible queda esperando o termina. `false` apaga la notificación (la insignia queda).
     #[serde(rename = "alertas")]
     pub alerts: bool,
-    /// Sugerencias en gris mientras se escribe en el prompt (Tab o → aceptan).
+    /// Sugerencias en gris mientras se escribe en el prompt (Tab acepta).
     pub autocompletado: bool,
     /// El título de la pestaña activa se desplaza si no entra (ajustes v0.2).
     pub marquesina: bool,
@@ -186,6 +194,8 @@ impl Default for Settings {
             font_size: 14.0,
             terminal_font: None,
             ui_font: None,
+            panel_width: None,
+            preview_ratio: None,
             alerts: true,
             autocompletado: true,
             marquesina: true,
