@@ -1,7 +1,8 @@
 //! Modelo común a todos los lectores de historial.
 
 /// Agentes de código que Kuntur conoce.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AgentKind {
     ClaudeCode,
     Codex,

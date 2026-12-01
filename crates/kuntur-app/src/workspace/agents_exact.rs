@@ -188,7 +188,9 @@ impl Workspace {
         for ev in events {
             if ev.kind == EventKind::StatusLine {
                 if let Some(l) = &ev.limits {
-                    self.exact.claude_limits = Some(limits_from(l));
+                    let limits = limits_from(l);
+                    self.record_claude_limits(&limits);
+                    self.exact.claude_limits = Some(limits);
                     changed = true;
                 }
                 continue;

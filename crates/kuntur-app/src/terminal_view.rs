@@ -26,6 +26,19 @@ pub fn notifier(tx: smol::channel::Sender<()>) -> impl Fn() + Send + 'static {
         let _ = tx.try_send(());
     }
 }
+/// Fuente de respaldo para los símbolos que ninguna fuente monoespaciada trae (`⏺ ✻ ⎿ ✔`, los que
+/// usa Claude Code). Sin ella, Windows los toma de Segoe UI Emoji y salen como emojis a color; Segoe
+/// UI Symbol los dibuja monocromos, del color del texto. Después siguen los respaldos del sistema.
+const SYMBOL_FALLBACK: &str = "Segoe UI Symbol";
+
+/// Fuente de la terminal con [`SYMBOL_FALLBACK`] como respaldo.
+pub(crate) fn terminal_font(family: SharedString) -> Font {
+    Font {
+        fallbacks: Some(FontFallbacks::from_fonts(vec![SYMBOL_FALLBACK.to_string()])),
+        ..font(family)
+    }
+}
+
 /// Contraste mínimo del texto contra su fondo (WCAG 3:1): ningún color de programa queda invisible.
 const MIN_CONTRAST: f32 = 3.0;
 /// Opacidad del texto fantasma del autocompletado (sobre el color del texto).
@@ -406,7 +419,7 @@ impl TerminalView {
             _ => {}
         }
 
-        // Autocompletado: Tab/→ aceptan la sugerencia en gris, Esc la oculta, Enter la registra.
+        // Autocompletado: Tab acepta la sugerencia en gris, Esc la oculta, Enter la registra.
         if !m.control && !m.alt && !m.shift && self.ghost.on_key(key, &self.pane) == ghost::KeyOutcome::Handled {
             cx.notify();
             cx.stop_propagation();
@@ -860,7 +873,7 @@ fn paint_screen(
     let cursor = style.cursor;
     // Las cuatro variantes de la fuente, una vez por cuadro (no una por celda).
     let fonts = {
-        let base = font(style.family.clone());
+        let base = terminal_font(style.family.clone());
         let mut bold = base.clone();
         bold.weight = FontWeight::BOLD;
         let mut italic = base.clone();

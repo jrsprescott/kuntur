@@ -13,11 +13,13 @@ mod image_paste_view;
 mod local_ai_view;
 mod mcp_view;
 mod preview_view;
+mod sash;
 mod settings_view;
 mod side_panel;
 mod title_bar;
 mod transfers_view;
 mod update_view;
+mod usage_card;
 mod usage_view;
 
 use std::collections::{HashMap, HashSet};
@@ -130,6 +132,8 @@ pub struct Workspace {
     /// La ventana tiene el foco (si no, ninguna pestaña se está viendo).
     window_active: bool,
     codex_limits: Option<Limits>,
+    /// Historial de los límites (Claude Code y Codex): anillo desde el arranque y gráfico semanal.
+    limits_log: kuntur_usage::LimitsLog,
     /// Memoria de trabajo de Kuntur (bytes).
     ram: Option<u64>,
     /// Lo último que el monitor dibujó: si una lectura no cambia nada visible, no se redibuja.
@@ -221,6 +225,7 @@ impl Workspace {
             update: UpdateState::default(),
             window_active: window.is_window_active(),
             codex_limits: None,
+            limits_log: open_limits_log(),
             ram: None,
             visible: crate::idle::VisibleTracker::default(),
             files: FilesState::new(cx),
@@ -240,6 +245,10 @@ impl Workspace {
             }),
         };
         apply_to_kit(&this.theme, cx);
+        this.preview.restore_ratio(this.settings.preview_ratio);
+        // El último dato guardado: el anillo se ve desde el arranque, antes de la primera lectura.
+        this.codex_limits = this.limits_log.latest(AgentKind::Codex).cloned();
+        this.exact.claude_limits = this.limits_log.latest(AgentKind::ClaudeCode).cloned();
         this.start_exact(window, cx);
 
         // Prueba de humo: n sesiones sin tocar la configuración guardada.
@@ -462,7 +471,7 @@ impl Workspace {
         if let Some(slow) = slow {
             self.installed = slow.installed;
             self.apply_local_ai(slow.local);
-            self.codex_limits = slow.codex_limits;
+            self.set_codex_limits(slow.codex_limits);
         }
         self.check_alerts(cx);
         self.sync_files(false, cx);
@@ -672,7 +681,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.installed = slow.installed;
-                w.codex_limits = slow.codex_limits;
+                w.set_codex_limits(slow.codex_limits);
                 cx.notify();
             });
         })
@@ -972,6 +981,20 @@ impl Workspace {
 
     /// Guarda la configuración (tema, riel, fuente y sesiones con nombre, shell y alto acoplado). En las pruebas
     /// de humo `config_path` es `None` y no se toca nada.
+    /// Límites de Codex leídos de sus registros; sin dato nuevo queda el anterior (o el guardado).
+    fn set_codex_limits(&mut self, limits: Option<Limits>) {
+        let Some(limits) = limits else {
+            return;
+        };
+        let _ = self.limits_log.record(AgentKind::Codex, &limits);
+        self.codex_limits = Some(limits);
+    }
+
+    /// Guarda la lectura de límites de Claude Code (línea de estado) en el historial.
+    pub(super) fn record_claude_limits(&mut self, limits: &Limits) {
+        let _ = self.limits_log.record(AgentKind::ClaudeCode, limits);
+    }
+
     fn persist(&mut self) {
         self.settings.sessions = self
             .sessions
@@ -1102,13 +1125,6 @@ impl Workspace {
             PaletteAction::Reconnect => self.reconnect_active(cx),
             PaletteAction::RenameSession => {}
         }
-    }
-
-    /// Botón de tema (§4 de la especificación): abre la paleta filtrada en los temas, con el actual
-    /// marcado; volver a pulsarlo la cierra. Elegir uno lo aplica y lo guarda.
-    fn toggle_theme_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Ajustes v0.2: abre Configuración en los temas (círculos con sus colores).
-        self.toggle_settings(Some(settings_view::Row::Theme), window, cx);
     }
 
     /// ¿La acción describe el estado actual? (tema y panel en uso: se marcan con ✓).
@@ -1599,7 +1615,7 @@ impl Render for Workspace {
         let link_menu = self.render_link_menu(cx);
         let local_menu = self.render_local_menu(cx);
         let tab_menu = self.render_tab_menu(cx);
-        self.sync_web_visibility();
+        self.sync_web_visibility(cx);
         // Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
         let keyboard_taken =
             self.palette.is_some() || self.connections.open || self.mcp.open || self.settings_panel.open;
@@ -1621,12 +1637,30 @@ impl Render for Workspace {
                 this.persist();
                 cx.notify();
             }))
+            // Soltar el borde del panel izquierdo o de la vista previa: se guarda su ancho.
+            .on_drop(cx.listener(|this, _: &side_panel::PanelDrag, _, cx| {
+                this.persist();
+                cx.notify();
+            }))
+            .on_drop(cx.listener(|this, _: &preview_view::PreviewDrag, _, cx| {
+                this.settings.preview_ratio = this.preview.ratio_to_save();
+                this.persist();
+                cx.notify();
+            }))
             .child(self.render_title_bar(cx))
             .child(
                 h_flex()
+                    .id("main-row")
                     .w_full()
                     .flex_1()
                     .min_h_0()
+                    .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<side_panel::PanelDrag>, _, cx| {
+                        this.settings.panel_width = Some(side_panel::panel_width_for_pointer(
+                            f32::from(ev.bounds.origin.x),
+                            f32::from(ev.event.position.x),
+                        ));
+                        cx.notify();
+                    }))
                     .child(self.render_side_panel(window, cx))
                     .child(
                         v_flex()
@@ -1656,4 +1690,22 @@ impl Render for Workspace {
             .children(local_menu)
             .children(tab_menu)
     }
+}
+
+/// Historial de límites en la carpeta de datos local; en las pruebas de humo, uno aparte para no
+/// mezclar sus datos con los reales.
+fn open_limits_log() -> kuntur_usage::LimitsLog {
+    let dir = if crate::monitor::in_smoke_test() {
+        std::env::temp_dir().join("kuntur-smoke")
+    } else {
+        kuntur_config::dirs::local_dir()
+    };
+    kuntur_usage::LimitsLog::open(dir.join("limites.jsonl"), now_secs_i64())
+}
+
+/// Ahora en segundos Unix (como los de los límites).
+pub(super) fn now_secs_i64() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
