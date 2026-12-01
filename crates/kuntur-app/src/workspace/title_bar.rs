@@ -148,8 +148,10 @@ impl Workspace {
                                 return false;
                             }
                             let overflow = w.tab_marquee.overflow;
-                            w.tab_marquee.clock.tick(overflow);
-                            cx.notify();
+                            // En las pausas de cada extremo el texto no se mueve: no se redibuja.
+                            if w.tab_marquee.clock.tick(overflow) {
+                                cx.notify();
+                            }
                             true
                         })
                         .unwrap_or(false);
