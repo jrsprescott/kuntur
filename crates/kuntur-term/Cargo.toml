@@ -10,3 +10,6 @@ license.workspace = true
 alacritty_terminal = { workspace = true }
 portable-pty = { workspace = true }
 anyhow = { workspace = true }
+
+[lints]
+workspace = true

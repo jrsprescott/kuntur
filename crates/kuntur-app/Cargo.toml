@@ -58,3 +58,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 [build-dependencies]
 # F11: ícono de la app incrustado en kuntur.exe (recurso 1: GPUI lo usa para la ventana).
 embed-resource = "3"
+
+[lints]
+workspace = true
