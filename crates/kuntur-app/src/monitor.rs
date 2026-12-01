@@ -87,7 +87,7 @@ impl Sampler {
                 .values()
                 .map(|p| ProcInfo {
                     pid: p.pid().as_u32(),
-                    parent: p.parent().map(|pp| pp.as_u32()),
+                    parent: p.parent().map(sysinfo::Pid::as_u32),
                     name: p.name().to_string_lossy().into_owned(),
                     cmd: p.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect(),
                     start_time: p.start_time(),
@@ -124,7 +124,7 @@ impl Sampler {
         Sample {
             agents,
             busy,
-            ram: sys.process(self.own).map(|p| p.memory()),
+            ram: sys.process(self.own).map(sysinfo::Process::memory),
         }
     }
 }

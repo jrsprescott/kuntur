@@ -2,6 +2,14 @@
 //! efímero, llaves generadas en la prueba) con un shell simulado (eco), un `exec` y un subsistema
 //! SFTP sobre una carpeta temporal (F7). Las pruebas usan una carpeta temporal como "home": nunca
 //! leen el `~/.ssh` real ni el Administrador de credenciales (los secretos van a `MemorySecrets`).
+#![expect(
+    clippy::unused_async_trait_impl,
+    reason = "la API de russh pide `async fn` aunque el servidor de prueba responda al instante"
+)]
+#![expect(
+    clippy::unwrap_used,
+    reason = "archivo de pruebas: un unwrap que falla es la aserción"
+)]
 
 mod sftp_servidor;
 
@@ -90,8 +98,15 @@ impl server::Handler for TestServer {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         self.seen.channels.fetch_add(1, Ordering::SeqCst);
-        self.channels.lock().unwrap().insert(channel.id(), channel);
-        self.seen.handles.lock().unwrap().push(session.handle());
+        self.channels
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .insert(channel.id(), channel);
+        self.seen
+            .handles
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .push(session.handle());
         reply.accept().await;
         Ok(())
     }
@@ -107,7 +122,11 @@ impl server::Handler for TestServer {
         _: &[(russh::Pty, u32)],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        self.seen.pty.lock().unwrap().push((term.to_string(), cols, rows));
+        self.seen
+            .pty
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .push((term.to_string(), cols, rows));
         session.channel_success(channel)?;
         Ok(())
     }
@@ -118,11 +137,18 @@ impl server::Handler for TestServer {
         name: &str,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        let stream = self.channels.lock().unwrap().remove(&channel);
+        let stream = self
+            .channels
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .remove(&channel);
         match (name, &self.sftp_root, stream) {
             ("sftp", Some(root), Some(ch)) => {
                 self.seen.sftp.fetch_add(1, Ordering::SeqCst);
-                self.sftp_channels.lock().unwrap().push(channel);
+                self.sftp_channels
+                    .lock()
+                    .expect("mutex envenenado: otro hilo entró en pánico")
+                    .push(channel);
                 session.channel_success(channel)?;
                 russh_sftp::server::run(ch.into_stream(), sftp_servidor::SftpServer::new(root.clone())).await;
             }
@@ -133,7 +159,10 @@ impl server::Handler for TestServer {
 
     async fn shell_request(&mut self, channel: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
         // Shell simulado: se maneja con `data`, sin el objeto del canal.
-        self.channels.lock().unwrap().remove(&channel);
+        self.channels
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .remove(&channel);
         session.channel_success(channel)?;
         Self::prompt(session, channel, "bienvenido\r\n$ ");
         Ok(())
@@ -146,8 +175,15 @@ impl server::Handler for TestServer {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         let cmd = String::from_utf8_lossy(data).into_owned();
-        self.channels.lock().unwrap().remove(&channel);
-        self.seen.execs.lock().unwrap().push(cmd.clone());
+        self.channels
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .remove(&channel);
+        self.seen
+            .execs
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .push(cmd.clone());
         session.channel_success(channel)?;
         if cmd.contains("kuntur-agente") {
             Self::prompt(
@@ -175,12 +211,21 @@ impl server::Handler for TestServer {
         _: u32,
         _: &mut Session,
     ) -> Result<(), Self::Error> {
-        self.seen.resizes.lock().unwrap().push((cols, rows));
+        self.seen
+            .resizes
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .push((cols, rows));
         Ok(())
     }
 
     async fn data(&mut self, channel: ChannelId, data: &[u8], session: &mut Session) -> Result<(), Self::Error> {
-        if self.sftp_channels.lock().unwrap().contains(&channel) {
+        if self
+            .sftp_channels
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .contains(&channel)
+        {
             return Ok(());
         }
         if data.starts_with(b"exit") {
@@ -233,7 +278,7 @@ fn start_server_with(allowed_key: Option<PublicKey>, sftp_root: Option<PathBuf>)
     });
     let seen = Arc::new(Seen::default());
     let mut srv = TestServer {
-        seen: seen.clone(),
+        seen: Arc::clone(&seen),
         allowed_key,
         sftp_root,
         channels: Arc::default(),
@@ -279,7 +324,13 @@ fn target(port: u16, key: Option<PathBuf>) -> SshTarget {
 fn open(session: &Arc<RemoteSession>, cwd: Option<&str>) -> (Arc<kuntur_ssh::RemoteTerminal>, Pane) {
     let size = GridSize::new(80, 24);
     let (term, reader) = session.open_terminal(cwd.map(String::from), size);
-    let pane = Pane::with_transport(term.clone(), Box::new(reader), size, || {}).unwrap();
+    let pane = Pane::with_transport(
+        Arc::<kuntur_ssh::RemoteTerminal>::clone(&term),
+        Box::new(reader),
+        size,
+        || {},
+    )
+    .unwrap();
     (term, pane)
 }
 
@@ -314,7 +365,7 @@ fn contrasena_huella_nueva_shell_y_segundo_canal_sin_reautenticar() {
     let srv = start_server(None);
     let home = tmp("contrasena");
     let secrets = Arc::new(MemorySecrets::new());
-    let session = RemoteSession::new(target(srv.port, None), context(&home, secrets.clone()));
+    let session = RemoteSession::new(target(srv.port, None), context(&home, Arc::clone(&secrets)));
     let (term, pane) = open(&session, None);
 
     // Huella nueva: se muestra SHA256 y se pide confirmación.
@@ -331,7 +382,13 @@ fn contrasena_huella_nueva_shell_y_segundo_canal_sin_reautenticar() {
     wait_text(&pane, "bienvenido");
     assert!(!screen(&pane).contains(PASSWORD), "la contraseña no se ve");
     wait("conectado", || term.state() == LinkState::Connected);
-    assert_eq!(srv.seen.pty.lock().unwrap()[0], ("xterm-256color".to_string(), 80, 24));
+    assert_eq!(
+        srv.seen
+            .pty
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")[0],
+        ("xterm-256color".to_string(), 80, 24)
+    );
 
     // Eco, OSC 7 remoto y redimensionar.
     pane.write(b"cd /var/www\r").unwrap();
@@ -340,7 +397,11 @@ fn contrasena_huella_nueva_shell_y_segundo_canal_sin_reautenticar() {
     wait("carpeta en el panel", || pane.cwd() == Some(PathBuf::from("/var/www")));
     pane.resize(GridSize::new(100, 30)).unwrap();
     wait("redimensionar", || {
-        srv.seen.resizes.lock().unwrap().contains(&(100, 30))
+        srv.seen
+            .resizes
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .contains(&(100, 30))
     });
 
     // Recordada (marcó "recordar") y huella guardada en el known_hosts propio.
@@ -388,7 +449,7 @@ fn llave_cifrada_pide_passphrase_y_la_recuerda() {
     let secrets = Arc::new(MemorySecrets::new());
     let session = RemoteSession::new(
         target(srv.port, Some(key_path.clone())),
-        context(&home, secrets.clone()),
+        context(&home, Arc::clone(&secrets)),
     );
     let (_term, pane) = open(&session, None);
     wait_text(&pane, "Passphrase de la llave");
@@ -460,7 +521,12 @@ fn conexion_caida_avisa_y_enter_reconecta_en_la_misma_carpeta() {
     });
 
     // El servidor corta la conexión.
-    let handle = srv.seen.handles.lock().unwrap()[0].clone();
+    let handle = srv
+        .seen
+        .handles
+        .lock()
+        .expect("mutex envenenado: otro hilo entró en pánico")[0]
+        .clone();
     runtime()
         .block_on(handle.disconnect(russh::Disconnect::ByApplication, "corte".into(), "es".into()))
         .unwrap();
@@ -589,14 +655,14 @@ fn sftp_lista_opera_sube_descarga_y_resuelve_conflictos() {
     let bytes: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
     std::fs::write(&big, &bytes).unwrap();
     let local: Arc<dyn FileSystem> = Arc::new(LocalFs);
-    let remote: Arc<dyn FileSystem> = fs.clone();
+    let remote: Arc<dyn FileSystem> = fs;
     let t = Transfers::new();
     let big_s = big.to_string_lossy().into_owned();
     let up = t.enqueue(
         Direction::Upload,
-        local.clone(),
+        Arc::clone(&local),
         &big_s,
-        remote.clone(),
+        Arc::clone(&remote),
         "/home/kuntur/proyecto",
     );
     wait_job(&t, up, "subida", |s| *s == JobState::Done);
@@ -609,9 +675,9 @@ fn sftp_lista_opera_sube_descarga_y_resuelve_conflictos() {
     // Conflicto: el destino existe → pregunta; "Renombrar" sube como "datos (1).bin".
     let again = t.enqueue(
         Direction::Upload,
-        local.clone(),
+        Arc::clone(&local),
         &big_s,
-        remote.clone(),
+        Arc::clone(&remote),
         "/home/kuntur/proyecto",
     );
     wait_job(&t, again, "pregunta", |s| *s == JobState::Asking);
@@ -621,7 +687,13 @@ fn sftp_lista_opera_sube_descarga_y_resuelve_conflictos() {
 
     // Carpeta temporal "para el agente": se crea sola.
     let agent = kuntur_files::agent_dir("Sesión 1");
-    let to_agent = t.enqueue(Direction::Upload, local.clone(), &big_s, remote.clone(), &agent);
+    let to_agent = t.enqueue(
+        Direction::Upload,
+        Arc::clone(&local),
+        &big_s,
+        Arc::clone(&remote),
+        &agent,
+    );
     wait_job(&t, to_agent, "carpeta del agente", |s| *s == JobState::Done);
     assert!(root.join("tmp").join("kuntur-sesion-1").join("datos.bin").exists());
 

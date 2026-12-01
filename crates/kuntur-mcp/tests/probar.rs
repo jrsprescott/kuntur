@@ -1,5 +1,9 @@
 //! "Probar" contra servidores MCP **falsos**: el binario `kuntur-mcp-falso` (stdio) y un servidor
 //! http mínimo escrito aquí (respuesta JSON y SSE con *chunked*). Nunca un servidor real.
+#![expect(
+    clippy::unwrap_used,
+    reason = "archivo de pruebas: un unwrap que falla es la aserción"
+)]
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -15,7 +19,7 @@ fn stdio(args: &[&str], env: &[(&str, &str)]) -> ResolvedServer {
         name: "falso".into(),
         kind: ResolvedKind::Stdio {
             command: FALSO.into(),
-            args: args.iter().map(|s| s.to_string()).collect(),
+            args: args.iter().map(std::string::ToString::to_string).collect(),
             env: env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             secret_env: BTreeMap::new(),
         },

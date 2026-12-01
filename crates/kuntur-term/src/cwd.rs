@@ -1,7 +1,7 @@
 //! Lo que el shell (o un agente) informa por OSC en la salida, con un único escáner
 //! ([`OscScanner`]):
 //! - OSC 7: `ESC ] 7 ; file://host/C:/ruta` (estándar de facto; bash/zsh/fish, ruta en URL).
-//! - OSC 9;9: `ESC ] 9 ; 9 ; "C:\ruta"` (Windows Terminal / ConEmu; PowerShell, cmd con `prompt`).
+//! - OSC 9;9: `ESC ] 9 ; 9 ; "C:\ruta"` (Windows Terminal / `ConEmu`; PowerShell, cmd con `prompt`).
 //! - OSC 133: marcas de integración de shell (`A` prompt, `B` entrada, `C` comando, `D;código`
 //!   fin), ver [`crate::shell`].
 //! - OSC 7501: estado de un agente, ver [`crate::agent_signal`].
@@ -37,7 +37,7 @@ impl OscEvent {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct CwdScanner {
     osc: OscScanner,
 }
@@ -112,7 +112,7 @@ fn percent_decode(s: &str) -> String {
             && i + 2 < bytes.len()
             && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
         {
-            out.push((h * 16 + l) as u8);
+            out.push(u8::try_from(h * 16 + l).expect("dos dígitos hexadecimales caben en un byte"));
             i += 3;
             continue;
         }

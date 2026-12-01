@@ -12,7 +12,7 @@ pub enum FileKind {
     Text,
     Pdf,
     Html,
-    /// PPTX, DOCX, XLSX (y los formatos de LibreOffice): PDF con LibreOffice si está instalado.
+    /// PPTX, DOCX, XLSX (y los formatos de LibreOffice): PDF con `LibreOffice` si está instalado.
     Office,
     /// Binario u otro: solo "Abrir con su programa".
     Other,

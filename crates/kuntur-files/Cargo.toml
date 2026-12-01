@@ -8,3 +8,6 @@ license.workspace = true
 
 [dependencies]
 jiff = { workspace = true }
+
+[lints]
+workspace = true

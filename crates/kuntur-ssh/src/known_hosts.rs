@@ -51,7 +51,6 @@ impl KnownHosts {
         for file in self.read_only.iter().chain(std::iter::once(&self.own)) {
             match russh::keys::check_known_hosts_path(host, port, key, file) {
                 Ok(true) => known = true,
-                Ok(false) => {}
                 Err(russh::keys::Error::KeyChanged { line }) => {
                     return HostKeyStatus::Changed {
                         file: file.clone(),
@@ -59,7 +58,7 @@ impl KnownHosts {
                     };
                 }
                 // Archivo ilegible o con líneas rotas: no cuenta como "conocido".
-                Err(_) => {}
+                Ok(false) | Err(_) => {}
             }
         }
         if known {
@@ -92,6 +91,10 @@ pub fn key_kind(key: &PublicKey) -> String {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::unreadable_literal,
+    reason = "constantes de SHA-1 tal como las escribe la especificación"
+)]
 mod tests {
     use super::*;
     use russh::keys::ssh_key::public::{Ed25519PublicKey, KeyData};
@@ -180,7 +183,7 @@ mod tests {
         let mut out = String::new();
         for chunk in data.chunks(3) {
             let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-            let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+            let n = u32::from(b[0]) << 16 | u32::from(b[1]) << 8 | u32::from(b[2]);
             for i in 0..4 {
                 if i <= chunk.len() {
                     out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -202,6 +205,10 @@ mod tests {
         sha1(&outer)
     }
 
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "nombres de la especificación de SHA-1 (a, b, c, d, e…)"
+    )]
     fn sha1(data: &[u8]) -> [u8; 20] {
         let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
         let mut m = data.to_vec();

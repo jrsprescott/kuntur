@@ -42,7 +42,7 @@ pub(super) struct ConnectionsState {
     confirm_delete: Option<String>,
     /// Fila elegida con el teclado (F11: ↑/↓, Enter, F2, Supr).
     selected: usize,
-    /// Contexto SSH (known_hosts, secretos): se crea con la primera sesión remota.
+    /// Contexto SSH (`known_hosts`, secretos): se crea con la primera sesión remota.
     ctx: Option<SshContext>,
 }
 
@@ -94,7 +94,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> (Entity<TerminalView>, Arc<RemoteTerminal>) {
         let (term, reader) = session.open_terminal(cwd, INITIAL_SIZE);
-        let transport = term.clone();
+        let transport = Arc::clone(&term);
         let palette = palette_from(&self.theme);
         let (family, size_pt, background) = (self.mono_font.clone(), self.settings.font_size, self.colors.terminal);
         let view = cx.new(|cx| {
@@ -109,7 +109,7 @@ impl Workspace {
             v
         });
         // Ajustes v0.2: imágenes como Warp (en remoto se suben por SFTP).
-        self.watch_paste(&view, window, cx);
+        Self::watch_paste(&view, window, cx);
         (view, term)
     }
 
@@ -151,7 +151,7 @@ impl Workspace {
                 dock: None,
                 dock_state: DockState::with_ratio(dock_ratio),
                 remote: Some(RemoteTab {
-                    connection: conn.name.clone(),
+                    connection: conn.name,
                     session,
                     main,
                 }),
@@ -258,7 +258,7 @@ impl Workspace {
                             .and_then(|e| e.value.remote.as_mut())
                             .filter(|r| &r.connection == old)
                         {
-                            r.connection = conn.name.clone();
+                            r.connection.clone_from(&conn.name);
                         }
                     }
                 }
@@ -308,9 +308,8 @@ impl Workspace {
             "escape" => self.connections.form = None,
             "enter" => self.save_form(cx),
             "tab" if m.shift => form.prev_field(),
-            "tab" => form.next_field(),
+            "tab" | "down" => form.next_field(),
             "up" => form.prev_field(),
-            "down" => form.next_field(),
             "backspace" if m.control => form.clear_field(),
             "backspace" => form.backspace(),
             "v" if m.control && !m.alt => {
@@ -595,6 +594,7 @@ impl Workspace {
 
     /// Fila: nombre, `usuario@host:puerto`, llave y, si hay una pestaña abierta, su estado y los
     /// agentes del servidor. A la derecha (al pasar el mouse) editar y borrar.
+    #[expect(clippy::too_many_lines, reason = "vista de GPUI larga; pendiente de dividir")]
     fn render_row(&self, index: usize, conn: &ConnectionConfig, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let hover = c.hover;

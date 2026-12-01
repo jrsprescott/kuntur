@@ -63,6 +63,7 @@ struct Info {
 }
 
 #[derive(Deserialize)]
+#[expect(clippy::struct_field_names, reason = "nombres del JSON de Codex")]
 struct TokenUsage {
     #[serde(default)]
     input_tokens: u64,
@@ -83,6 +84,7 @@ struct RateLimits {
 }
 
 #[derive(Deserialize)]
+#[expect(clippy::struct_field_names, reason = "nombres del JSON de Codex")]
 struct Window {
     used_percent: Option<f64>,
     window_minutes: Option<u64>,
@@ -168,6 +170,7 @@ pub fn titles(root: &Path) -> HashMap<String, String> {
 }
 
 /// Lee un solo rollout con los títulos ya cargados (importación incremental).
+#[expect(clippy::implicit_hasher, reason = "solo se llama con el HashMap estándar")]
 pub fn read_file(path: &Path, titles: &HashMap<String, String>) -> Vec<UsageRecord> {
     let Some(text) = read_text(path) else {
         return Vec::new();
@@ -271,8 +274,7 @@ pub fn latest_limits(root: &Path) -> Option<Limits> {
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(i64::MAX)
+            .map_or(i64::MAX, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
     };
     let mut files: Vec<_> = rollouts(root).into_iter().map(|p| (mtime(&p), p)).collect();
     files.sort_by_key(|f| std::cmp::Reverse(f.0));

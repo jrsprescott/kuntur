@@ -25,3 +25,6 @@ windows-native-keyring-store = { version = "1", default-features = false }
 
 [dev-dependencies]
 rand = { version = "0.10", features = ["thread_rng"] }
+
+[lints]
+workspace = true

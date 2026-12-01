@@ -100,7 +100,11 @@ pub fn copy_hashing(
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        push_fmt(&mut out, format_args!("{b:02x}"));
+    }
+    out
 }
 
 /// SHA-256 de un archivo ya descargado.
@@ -169,8 +173,14 @@ pub fn download(
         .or((installer.size > 0).then_some(installer.size));
     let reader = resp.into_body().into_with_config().limit(INSTALLER_LIMIT).reader();
     save_verified(reader, dir, &installer.name, &installer.sha256, cancel, |n| {
-        progress(n, total)
+        progress(n, total);
     })
+}
+
+/// Agrega texto con formato a `out` sin crear un `String` intermedio. Escribir en un `String` no
+/// puede fallar.
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = std::fmt::Write::write_fmt(out, args);
 }
 
 #[cfg(test)]

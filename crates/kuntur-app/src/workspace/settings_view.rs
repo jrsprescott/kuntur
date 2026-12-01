@@ -328,6 +328,7 @@ impl Workspace {
 
     // ── Dibujo ──────────────────────────────────────────────────────────────
 
+    #[expect(clippy::too_many_lines, reason = "vista de GPUI larga; pendiente de dividir")]
     pub(super) fn render_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = self.colors.clone();
         let hover = c.hover;
@@ -394,7 +395,7 @@ impl Workspace {
                         (t(T::SidePanelIcons).into(), self.settings.sidebar == SidebarMode::Icons),
                     ],
                     |this, i, _window, cx| {
-                        this.set_sidebar(if i == 0 { SidebarMode::Full } else { SidebarMode::Icons }, cx)
+                        this.set_sidebar(if i == 0 { SidebarMode::Full } else { SidebarMode::Icons }, cx);
                     },
                     true,
                     cx,
@@ -576,6 +577,10 @@ impl Workspace {
             .into_any_element()
     }
 
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "helper privado de dibujo: sus usos están en este archivo"
+    )]
     fn switch_row(
         &self,
         row: Row,
@@ -600,8 +605,8 @@ impl Workspace {
             .p(px(2.))
             .flex()
             .items_center()
-            .when(on, |d| d.justify_end())
-            .when(enabled, |d| d.cursor_pointer())
+            .when(on, gpui_kit::Styled::justify_end)
+            .when(enabled, gpui_kit::Styled::cursor_pointer)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.settings_panel.selected = row.index();
                 this.change_setting(row, true, window, cx);
@@ -695,7 +700,7 @@ impl Workspace {
                     .w(px(30.))
                     .text_center()
                     .text_size(px(12.))
-                    .child(format!("{}", self.settings.font_size.round() as i32)),
+                    .child(format!("{}", crate::num::round_i32(self.settings.font_size))),
             )
             .child(button("font-bigger", IconName::Plus, t(T::FontBigger), FONT_STEP, cx))
             .into_any_element()

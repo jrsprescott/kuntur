@@ -59,17 +59,15 @@ impl LineEditor {
                     echo.extend_from_slice(b"\r\n");
                     return (echo, Some(LineEvent::Cancel));
                 }
-                '\u{1b}' => match chars.peek() {
-                    // Esc solo (la tecla) cancela; Esc + "[" u "O" es una secuencia.
-                    Some('[') | Some('O') | Some(']') => {
+                '\u{1b}' => {
+                    if let Some('[' | 'O' | ']') = chars.peek() {
                         chars.next();
                         self.in_escape = true;
-                    }
-                    _ => {
+                    } else {
                         echo.extend_from_slice(b"\r\n");
                         return (echo, Some(LineEvent::Cancel));
                     }
-                },
+                }
                 '\u{7f}' | '\u{8}' => {
                     if self.buf.pop().is_some() && !self.secret {
                         echo.extend_from_slice(b"\x08 \x08");
@@ -137,7 +135,7 @@ mod tests {
     fn el_modo_secreto_no_muestra_nada() {
         let mut e = LineEditor::new(true);
         let (echo, _) = e.feed(b"clave\x7fs");
-        assert!(echo.is_empty());
+        assert_eq!(echo, [] as [u8; 0]);
         let (echo, ev) = e.feed(b"\r");
         assert_eq!(echo, b"\r\n");
         assert_eq!(ev, Some(LineEvent::Submit("clavs".into())));

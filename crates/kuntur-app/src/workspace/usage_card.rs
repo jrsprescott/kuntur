@@ -176,7 +176,7 @@ impl UsageCard {
 
         let chart = canvas(
             |_, _, _| {},
-            move |bounds, _, window, _| {
+            move |bounds, (), window, _| {
                 let at = |x: f32, y: f32| {
                     point(
                         bounds.origin.x + bounds.size.width * x,
@@ -266,7 +266,7 @@ fn bar(pct: f64, color: Hsla, c: &UiColors) -> Div {
 
 /// Verde, amarillo o rojo según lo usado (como el anillo).
 fn level_color(used: f64, c: &UiColors) -> Hsla {
-    match RingLevel::from_pct(used as f32) {
+    match RingLevel::from_pct(crate::num::to_f32(used)) {
         RingLevel::Normal => c.ok,
         RingLevel::High => c.warn,
         RingLevel::Critical => c.error,
@@ -274,12 +274,12 @@ fn level_color(used: f64, c: &UiColors) -> Hsla {
 }
 
 fn pct_fraction(pct: f64) -> f32 {
-    (pct.clamp(0.0, 100.0) / 100.0) as f32
+    crate::num::to_f32(pct.clamp(0.0, 100.0) / 100.0)
 }
 
 /// Parte de la semana (0 a 1) en la que cae `ts`.
 fn week_fraction(ts: i64, start: i64) -> f32 {
-    ((ts - start) as f64 / WEEK_SECS as f64).clamp(0.0, 1.0) as f32
+    crate::num::to_f32(((ts - start) as f64 / WEEK_SECS as f64).clamp(0.0, 1.0))
 }
 
 /// "80 %" (sin decimales).

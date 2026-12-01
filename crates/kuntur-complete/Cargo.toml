@@ -9,3 +9,6 @@ license.workspace = true
 [dependencies]
 kuntur-config = { path = "../kuntur-config" }
 nucleo-matcher = { workspace = true }
+
+[lints]
+workspace = true

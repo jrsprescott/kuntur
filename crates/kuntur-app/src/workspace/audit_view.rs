@@ -29,9 +29,9 @@ pub(super) struct AuditState {
     /// Foco del buscador (mientras la vista está abierta, el teclado va ahí).
     pub(super) search_focus: FocusHandle,
     filter: AuditFilter,
-    records: Option<Arc<Vec<Arc<AuditRecord>>>>,
+    records: Option<Arc<[Arc<AuditRecord>]>>,
     /// Índices de `records` que pasan la búsqueda y los filtros.
-    shown: Arc<Vec<usize>>,
+    shown: Arc<[usize]>,
     load: Option<Task<()>>,
     /// Caché incremental de los registros reales (se presta al hilo de lectura y vuelve).
     cache: Option<AuditCache>,
@@ -46,7 +46,7 @@ impl AuditState {
             search_focus: cx.focus_handle(),
             filter: AuditFilter::default(),
             records: None,
-            shown: Arc::new(Vec::new()),
+            shown: Arc::from([]),
             load: None,
             cache: Some(AuditCache::new()),
             notice: None,
@@ -62,10 +62,10 @@ impl AuditState {
     /// Vuelve a aplicar la búsqueda y los filtros.
     fn refilter(&mut self) {
         let shown = match &self.records {
-            Some(r) => kuntur_audit::filter(r, &self.filter, now_secs() as i64, &TimeZone::system()),
+            Some(r) => kuntur_audit::filter(r, &self.filter, now_secs_i64(), &TimeZone::system()),
             None => Vec::new(),
         };
-        self.shown = Arc::new(shown);
+        self.shown = Arc::from(shown);
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
 }
@@ -125,7 +125,7 @@ impl Workspace {
     pub(super) fn hide_audit(&mut self) {
         self.audit.open = false;
         self.audit.records = None;
-        self.audit.shown = Arc::new(Vec::new());
+        self.audit.shown = Arc::from([]);
     }
 
     pub(super) fn close_audit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -144,7 +144,7 @@ impl Workspace {
             let (cache, records) = cx
                 .background_executor()
                 .spawn(async move {
-                    let now = now_secs() as i64;
+                    let now = now_secs_i64();
                     let since = window_start(now, &TimeZone::system());
                     let records = if synthetic {
                         let mut all = kuntur_audit::synthetic::records(now);
@@ -166,7 +166,7 @@ impl Workspace {
                 if !w.audit.open {
                     return;
                 }
-                w.audit.records = Some(Arc::new(records));
+                w.audit.records = Some(Arc::from(records));
                 w.audit.refilter();
                 cx.notify();
             });
@@ -255,16 +255,15 @@ impl Workspace {
             cx.notify();
             return;
         };
-        let shown = self.audit.shown.clone();
-        let dir = self
-            .home
-            .clone()
-            .map(|h| {
+        let shown = Arc::clone(&self.audit.shown);
+        let dir = self.home.clone().map_or_else(
+            || PathBuf::from("."),
+            |h| {
                 let docs = h.join("Documents");
                 if docs.is_dir() { docs } else { h }
-            })
-            .unwrap_or_else(|| PathBuf::from("."));
-        let today = jiff::Timestamp::from_second(now_secs() as i64)
+            },
+        );
+        let today = jiff::Timestamp::from_second(now_secs_i64())
             .map(|t| t.to_zoned_datetime(TimeZone::system()).date().to_string())
             .unwrap_or_default();
         let name = format!("kuntur-auditoria-{}-{today}.csv", slug(self.audit.filter.period));
@@ -278,7 +277,7 @@ impl Workspace {
                 .spawn(async move {
                     let rows = shown.iter().filter_map(|&i| records.get(i)).map(|r| &**r);
                     let csv = kuntur_audit::export::to_csv(rows, &TimeZone::system());
-                    std::fs::write(&path, csv).map(|_| path)
+                    std::fs::write(&path, csv).map(|()| path)
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
@@ -572,7 +571,7 @@ impl Workspace {
         range
             .filter_map(|row| {
                 let r = records.get(*self.audit.shown.get(row)?)?;
-                let folder = r.folder.as_deref().map(folder_name).unwrap_or("").to_string();
+                let folder = r.folder.as_deref().map_or("", folder_name).to_string();
                 let tip: SharedString = format!(
                     "{}{} · {} · {} · {}{}\n{}",
                     r.chat.as_deref().map(|t| format!("Chat: {t}\n")).unwrap_or_default(),

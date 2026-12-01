@@ -93,11 +93,16 @@ impl FileSystem for SftpFs {
     }
 
     fn home(&self) -> io::Result<String> {
-        if let Some(h) = self.home.lock().unwrap().clone() {
+        if let Some(h) = self
+            .home
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .clone()
+        {
             return Ok(h);
         }
         let home = block(self.sftp.canonicalize(".")).map_err(io_err)?;
-        *self.home.lock().unwrap() = Some(home.clone());
+        *self.home.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(home.clone());
         Ok(home)
     }
 
@@ -219,3 +224,12 @@ impl Drop for SftpWriter {
 /// SFTP en caché de una [`crate::RemoteSession`]: se rehace si la conexión cambió.
 #[derive(Default)]
 pub(crate) struct SftpSlot(pub(crate) Mutex<Option<(crate::client::Connection, Arc<SftpFs>)>>);
+
+/// La sesión de `russh-sftp` no implementa `Debug`: se muestra `usuario@host`.
+impl std::fmt::Debug for SftpFs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SftpFs")
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}

@@ -90,7 +90,7 @@ impl Theme {
     /// ¿Es un tema claro? (para elegir el modo claro/oscuro de los componentes de gpui-kit)
     pub fn is_light(&self) -> bool {
         let c = self.ui.text;
-        (c.r as u32 + c.g as u32 + c.b as u32) < 3 * 128
+        (u32::from(c.r) + u32::from(c.g) + u32::from(c.b)) < 3 * 128
     }
 }
 

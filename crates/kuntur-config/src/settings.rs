@@ -32,6 +32,10 @@ pub enum Language {
 /// solo decide cuándo además aparece la notificación.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "cada interruptor es una clave independiente de config.toml"
+)]
 pub struct NotificationSettings {
     /// El agente espera tu respuesta.
     #[serde(rename = "espera")]
@@ -126,6 +130,10 @@ pub struct AgentConfig {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "cada interruptor es una clave independiente de config.toml"
+)]
 pub struct Settings {
     pub theme: String,
     pub sidebar: SidebarMode,
@@ -155,7 +163,7 @@ pub struct Settings {
     /// Claude Code: además de `--mcp-config`, `--strict-mcp-config` (ignora los MCP del usuario y del
     /// proyecto; solo los de la sesión).
     pub mcp_exclusivo: bool,
-    /// OpenCode: formato V2 de la configuración (`mcp.servers`) en vez del V1 (`mcp.<nombre>`).
+    /// `OpenCode`: formato V2 de la configuración (`mcp.servers`) en vez del V1 (`mcp.<nombre>`).
     pub mcp_opencode_v2: bool,
     /// Perfil que se aplica a las sesiones nuevas (`None` = sin MCP).
     #[serde(skip_serializing_if = "Option::is_none")]

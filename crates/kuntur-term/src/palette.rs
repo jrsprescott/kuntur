@@ -1,3 +1,5 @@
+#![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
+
 use alacritty_terminal::vte::ansi::{Color, NamedColor};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,17 +11,14 @@ pub struct Rgb8 {
 
 impl Rgb8 {
     pub const fn hex(v: u32) -> Self {
-        Self {
-            r: (v >> 16) as u8,
-            g: (v >> 8) as u8,
-            b: v as u8,
-        }
+        let [_, r, g, b] = v.to_be_bytes();
+        Self { r, g, b }
     }
 
     /// Luminancia relativa (WCAG 2), de 0 (negro) a 1 (blanco).
     pub fn luminance(self) -> f32 {
         let lin = |c: u8| {
-            let c = c as f32 / 255.0;
+            let c = f32::from(c) / 255.0;
             if c <= 0.039_28 {
                 c / 12.92
             } else {
@@ -37,7 +36,13 @@ impl Rgb8 {
 
     /// Si este color de texto no se lee sobre `bg`, lo acerca a negro o a blanco (lo que más
     /// contraste dé con el fondo) hasta llegar a `min`. Así un tema claro sigue leyendo bien el
-    /// "blanco" ANSI que usan PSReadLine y otros programas.
+    /// "blanco" ANSI que usan `PSReadLine` y otros programas.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "mezcla de dos canales 0–255 redondeada: f32 → u8 con `as` satura"
+    )]
+    #[must_use]
     pub fn with_min_contrast(self, bg: Rgb8, min: f32) -> Rgb8 {
         if self.contrast(bg) >= min {
             return self;
@@ -49,7 +54,7 @@ impl Rgb8 {
         } else {
             black
         };
-        let mix = |a: u8, b: u8, t: f32| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+        let mix = |a: u8, b: u8, t: f32| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
         let mut out = self;
         for step in 1..=10 {
             let t = step as f32 / 10.0;
@@ -66,7 +71,7 @@ impl Rgb8 {
     }
 
     fn dim(self) -> Self {
-        let f = |c: u8| (c as u16 * 2 / 3) as u8;
+        let f = |c: u8| u8::try_from(u16::from(c) * 2 / 3).expect("2/3 de un byte cabe en un byte");
         Self {
             r: f(self.r),
             g: f(self.g),

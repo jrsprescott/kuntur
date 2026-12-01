@@ -78,7 +78,7 @@ pub fn read_response(msg: &Value) -> Option<Result<String, String>> {
         text.push_str(v);
     }
     if let Some(p) = protocol {
-        text.push_str(&format!(" (MCP {p})"));
+        push_fmt(&mut text, format_args!(" (MCP {p})"));
     }
     Some(Ok(text))
 }
@@ -115,7 +115,7 @@ pub fn find_program(command: &str) -> Option<PathBuf> {
         .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into())
         .split(';')
         .filter(|e| !e.is_empty())
-        .map(|e| e.to_ascii_lowercase())
+        .map(str::to_ascii_lowercase)
         .collect();
     let with_ext = |base: &Path| -> Option<PathBuf> {
         if base.extension().is_some() && base.is_file() {
@@ -134,22 +134,25 @@ pub fn find_program(command: &str) -> Option<PathBuf> {
 /// ¿Es un `.cmd` / `.bat`? (`npx`, `uvx.cmd`… en Windows): hay que lanzarlo con `cmd /c`.
 pub fn is_batch(command: &str) -> bool {
     find_program(command)
-        .and_then(|p| p.extension().map(|e| e.to_ascii_lowercase()))
+        .and_then(|p| p.extension().map(std::ffi::OsStr::to_ascii_lowercase))
         .is_some_and(|e| e == "cmd" || e == "bat")
 }
 
 fn spawn_command(command: &str, args: &[String]) -> Command {
     let program = find_program(command);
-    let batch = program
-        .as_ref()
-        .and_then(|p| p.extension().map(|e| e.to_ascii_lowercase()))
-        .is_some_and(|e| e == "cmd" || e == "bat");
-    let mut cmd = if batch {
-        let mut c = Command::new("cmd.exe");
-        c.arg("/d").arg("/c").arg(program.as_ref().unwrap());
-        c
-    } else {
-        Command::new(program.unwrap_or_else(|| PathBuf::from(command)))
+    let is_batch = |p: &PathBuf| {
+        p.extension()
+            .map(std::ffi::OsStr::to_ascii_lowercase)
+            .is_some_and(|e| e == "cmd" || e == "bat")
+    };
+    let mut cmd = match program {
+        Some(p) if is_batch(&p) => {
+            let mut c = Command::new("cmd.exe");
+            c.arg("/d").arg("/c").arg(p);
+            c
+        }
+        Some(p) => Command::new(p),
+        None => Command::new(command),
     };
     cmd.args(args);
     #[cfg(windows)]
@@ -226,10 +229,10 @@ fn talk_stdio(child: &mut Child, timeout: Duration) -> Result<String, String> {
     });
     // Últimas líneas de stderr: el mensaje de error si el servidor se cae.
     let err_tail = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let tail = err_tail.clone();
+    let tail = Arc::clone(&err_tail);
     std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            let mut t = tail.lock().unwrap();
+            let mut t = tail.lock().expect("mutex envenenado: otro hilo entró en pánico");
             if !line.trim().is_empty() {
                 t.push(line.trim().to_string());
             }
@@ -245,7 +248,7 @@ fn talk_stdio(child: &mut Child, timeout: Duration) -> Result<String, String> {
     msg.push('\n');
     stdin
         .write_all(msg.as_bytes())
-        .and_then(|_| stdin.flush())
+        .and_then(|()| stdin.flush())
         .map_err(|e| format!("no se pudo escribir al servidor: {e}"))?;
 
     loop {
@@ -267,7 +270,10 @@ fn talk_stdio(child: &mut Child, timeout: Duration) -> Result<String, String> {
                 // Un momento para que stderr termine de llegar.
                 std::thread::sleep(Duration::from_millis(150));
                 let code = child.try_wait().ok().flatten().and_then(|s| s.code());
-                let tail = err_tail.lock().unwrap().join(" · ");
+                let tail = err_tail
+                    .lock()
+                    .expect("mutex envenenado: otro hilo entró en pánico")
+                    .join(" · ");
                 let mut text = match code {
                     Some(c) => format!("el proceso terminó (código {c})"),
                     None => "el proceso cerró su salida".to_string(),
@@ -428,13 +434,13 @@ fn probe_http(url: &str, headers: &[(String, String)], timeout: Duration) -> Res
         body.len()
     );
     for (k, v) in headers {
-        req.push_str(&format!("{k}: {v}\r\n"));
+        push_fmt(&mut req, format_args!("{k}: {v}\r\n"));
     }
     req.push_str("\r\n");
     req.push_str(&body);
     stream
         .write_all(req.as_bytes())
-        .and_then(|_| stream.flush())
+        .and_then(|()| stream.flush())
         .map_err(|e| format!("no se pudo enviar: {e}"))?;
 
     let mut raw: Vec<u8> = Vec::new();
@@ -494,6 +500,12 @@ fn probe_http(url: &str, headers: &[(String, String)], timeout: Duration) -> Res
     }
 }
 
+/// Agrega texto con formato a `out` sin crear un `String` intermedio. Escribir en un `String` no
+/// puede fallar.
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = std::fmt::Write::write_fmt(out, args);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -546,8 +558,8 @@ mod tests {
             kind: ResolvedKind::Stdio {
                 command: "kuntur-no-existe-este-programa".into(),
                 args: vec![],
-                env: Default::default(),
-                secret_env: Default::default(),
+                env: std::collections::BTreeMap::default(),
+                secret_env: std::collections::BTreeMap::default(),
             },
         };
         match probe(&s, Duration::from_secs(2)) {

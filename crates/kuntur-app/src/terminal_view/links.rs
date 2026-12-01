@@ -39,7 +39,7 @@ impl TerminalView {
 
     fn resolve_span(&self, row: usize, span: &LinkSpan) -> Option<HoverLink> {
         let cwd = self.pane.cwd();
-        let link = resolve(span, cwd.as_deref(), |p| p.exists())?;
+        let link = resolve(span, cwd.as_deref(), std::path::Path::exists)?;
         Some(HoverLink {
             row,
             start: span.start,

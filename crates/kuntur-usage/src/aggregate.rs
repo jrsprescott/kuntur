@@ -21,7 +21,7 @@ pub struct Totals {
     pub agent_time_secs: u64,
     /// Costo conocido (real + estimado), en micro-dólares.
     pub cost_micros: u64,
-    /// Parte del costo que informó la propia fuente (OpenCode).
+    /// Parte del costo que informó la propia fuente (`OpenCode`).
     pub real_cost_micros: u64,
     /// Turnos de modelos sin precio (no suman al costo).
     pub unpriced_turns: u64,
@@ -103,7 +103,7 @@ const MAX_GAP_SECS: i64 = 5 * 60;
 const TOP_TASKS: usize = 10;
 
 /// Proveedor según el prefijo del modelo. Si el nombre no lo dice, mira un prefijo `proveedor/`
-/// (como los de OpenCode: `anthropic/claude-…`).
+/// (como los de `OpenCode`: `anthropic/claude-…`).
 pub fn provider_of(model: &str) -> &'static str {
     if crate::pricing::is_local_model(model) {
         return "Local";
@@ -156,8 +156,7 @@ fn zoned(ts: i64, tz: &TimeZone) -> jiff::ZonedDateTime {
 /// Comienzo (segundos Unix) del día local `date`.
 fn day_start(date: Date, tz: &TimeZone) -> i64 {
     date.to_zoned_datetime(tz.clone())
-        .map(|z| z.timestamp().as_second())
-        .unwrap_or(0)
+        .map_or(0, |z| z.timestamp().as_second())
 }
 
 fn next_day(date: Date) -> Date {
@@ -208,10 +207,11 @@ pub fn summarize(records: &[UsageRecord], period: Period, now: i64, tz: &TimeZon
         let day = per_day.entry(z.date()).or_default();
         day.0 += r.input;
         day.1 += r.output;
-        let hour = z.hour() as usize;
+        let hour = usize::try_from(z.hour()).expect("la hora va de 0 a 23");
         by_hour[hour].0 += r.input;
         by_hour[hour].1 += r.output;
-        heatmap[z.weekday().to_monday_zero_offset() as usize][hour] += 1;
+        let weekday = usize::try_from(z.weekday().to_monday_zero_offset()).expect("el día va de 0 a 6");
+        heatmap[weekday][hour] += 1;
     }
     let mut by_day = Vec::new();
     let mut day = first_day;
@@ -266,7 +266,9 @@ fn totals(records: &[&UsageRecord]) -> Totals {
                 .windows(2)
                 .map(|w| w[1] - w[0])
                 .filter(|&gap| gap <= MAX_GAP_SECS)
-                .sum::<i64>() as u64
+                .sum::<i64>()
+                .try_into()
+                .unwrap_or(0)
         })
         .sum();
     t

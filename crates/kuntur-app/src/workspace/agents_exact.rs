@@ -69,7 +69,7 @@ fn limits_from(l: &StatusLimits) -> Limits {
         secondary_pct: l.seven_day_pct,
         secondary_window_mins: Some(10_080),
         secondary_resets_at: l.seven_day_resets_at,
-        ts: now_secs() as i64,
+        ts: now_secs_i64(),
     }
 }
 
@@ -125,7 +125,7 @@ impl Workspace {
         // Prueba de humo: eventos SINTÉTICOS (nunca un agente real) que se mandan por el pipe real.
         if let Ok(path) = std::env::var("KUNTUR_SMOKE_AGENT_EVENTS") {
             self.config_path = None;
-            self.smoke_agent_events(PathBuf::from(path), window, cx);
+            Self::smoke_agent_events(std::path::Path::new(&path), window, cx);
         }
         // Prueba de humo: "Enviar a terminal" del comando sugerido en la sesión n (como el clic), a los 7 s.
         if let Some(n) = std::env::var("KUNTUR_SMOKE_SEND_SUGGESTION")
@@ -317,7 +317,7 @@ impl Workspace {
                 Answer::Deny => {
                     self.exact
                         .tracker
-                        .apply_signal(&token, Some(ExactState::Reply), None, None, now_secs())
+                        .apply_signal(&token, Some(ExactState::Reply), None, None, now_secs());
                 }
             }
         }
@@ -381,8 +381,7 @@ impl Workspace {
             .agent_rows(cx)
             .into_iter()
             .filter(|r| r.session_id == id)
-            .filter_map(|r| r.exact.and_then(|e| e.suggestions.last().cloned()))
-            .next();
+            .find_map(|r| r.exact.and_then(|e| e.suggestions.last().cloned()));
         match cmd {
             Some(cmd) => self.send_to_dock(id, &cmd, window, cx),
             None => self.show_notice("El agente de esta sesión no sugirió comandos", cx),
@@ -409,14 +408,14 @@ impl Workspace {
                 .spawn(async move { worktree::create_for(&dir, &agent_id) })
                 .await;
             let _ = this.update_in(cx, |w, window, cx| match result {
-                Ok(plan) => w.open_worktree_session(plan, &agent.id, window, cx),
+                Ok(plan) => w.open_worktree_session(&plan, &agent.id, window, cx),
                 Err(e) => w.show_notice(e, cx),
             });
         })
         .detach();
     }
 
-    fn open_worktree_session(&mut self, plan: WorktreePlan, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_worktree_session(&mut self, plan: &WorktreePlan, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(def) = self.catalog.get(agent).cloned() else {
             return;
         };
@@ -739,6 +738,7 @@ impl Workspace {
         out
     }
 
+    #[expect(clippy::too_many_lines, reason = "vista de GPUI larga; pendiente de dividir")]
     fn render_installer(&self, inst: &Installer, cx: &mut Context<Self>) -> AnyElement {
         let c = self.colors.clone();
         let path = kuntur_files::display_path(&inst.settings, self.home.as_deref());
@@ -788,7 +788,7 @@ impl Workspace {
                             .bg(c.terminal)
                             .border_1()
                             .border_color(c.border)
-                            .font_family(mono.clone())
+                            .font_family(mono)
                             .text_size(px(11.5))
                             .text_color(c.text)
                             .children(lines),
@@ -903,8 +903,8 @@ impl Workspace {
 
     /// Manda por el pipe real los eventos sintéticos del archivo (una línea JSON por evento, con
     /// `"pane": "#1"` = principal de la sesión 1, `"#1d"` = su acoplada, y `"delay_ms"` opcional).
-    fn smoke_agent_events(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+    fn smoke_agent_events(path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(3)).await;
             let Ok((pipe, tokens)) = this.update(cx, |w, _| {
@@ -922,7 +922,7 @@ impl Workspace {
                     let Ok(mut v) = serde_json::from_str::<serde_json::Value>(line) else {
                         continue;
                     };
-                    if let Some(ms) = v.get("delay_ms").and_then(|d| d.as_u64()) {
+                    if let Some(ms) = v.get("delay_ms").and_then(serde_json::Value::as_u64) {
                         std::thread::sleep(Duration::from_millis(ms));
                     }
                     let pane = v.get("pane").and_then(|p| p.as_str()).unwrap_or("#1").to_string();

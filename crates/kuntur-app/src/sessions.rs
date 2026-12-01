@@ -225,7 +225,8 @@ pub fn next_default_name(base: &str, existing: &[&str]) -> String {
     if !existing.contains(&base) {
         return base.to_string();
     }
-    (2..)
+    // Entre 2 y len + 2 siempre hay un número libre: hay más candidatos que nombres existentes.
+    (2..=existing.len() + 2)
         .map(|n| format!("{base} {n}"))
         .find(|name| !existing.contains(&name.as_str()))
         .unwrap_or_else(|| base.to_string())

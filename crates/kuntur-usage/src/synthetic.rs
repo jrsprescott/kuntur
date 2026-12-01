@@ -40,6 +40,22 @@ impl Rng {
             .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) % n.max(1)
     }
+
+    /// Índice al azar menor que `len` (consume un número, como `below`).
+    fn index(&mut self, len: usize) -> usize {
+        let n = u64::try_from(len).expect("las listas sintéticas son cortas");
+        usize::try_from(self.below(n)).expect("menor que la longitud de la lista")
+    }
+
+    /// Un elemento al azar de la lista.
+    fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+        items[self.index(items.len())]
+    }
+
+    /// Como `below`, para sumar a segundos (`i64`).
+    fn below_secs(&mut self, n: u64) -> i64 {
+        i64::try_from(self.below(n)).expect("menor que n, que cabe en i64")
+    }
 }
 
 /// (agente, modelo, ¿usa caché?) según un número 0–99: Claude Code es el más usado.
@@ -72,7 +88,7 @@ pub fn records(now: i64, tz: &TimeZone) -> Vec<UsageRecord> {
         let day_start = start.timestamp().as_second();
         let weekend = day.weekday().to_monday_zero_offset() >= 5;
         // Más uso en los días recientes (el uso "crece") y poco el fin de semana.
-        let recent = (DAYS - back) as u64 * 3 / DAYS as u64;
+        let recent = u64::try_from((DAYS - back) * 3 / DAYS).unwrap_or(0);
         let sessions = if weekend {
             rng.below(2)
         } else {
@@ -80,9 +96,9 @@ pub fn records(now: i64, tz: &TimeZone) -> Vec<UsageRecord> {
         };
         for s in 0..sessions {
             let (agent, model, cache) = pick_agent(rng.below(100));
-            let title = TASKS[rng.below(TASKS.len() as u64) as usize];
-            let project = PROJECTS[rng.below(PROJECTS.len() as u64) as usize];
-            let mut ts = day_start + (8 + rng.below(12)) as i64 * 3600 + rng.below(3600) as i64;
+            let title = rng.pick(&TASKS);
+            let project = rng.pick(&PROJECTS);
+            let mut ts = day_start + (8 + rng.below_secs(12)) * 3600 + rng.below_secs(3600);
             for _ in 0..(3 + rng.below(20)) {
                 if ts > now {
                     break;
@@ -102,7 +118,7 @@ pub fn records(now: i64, tz: &TimeZone) -> Vec<UsageRecord> {
                     cost: Cost::Unknown,
                     key: None,
                 });
-                ts += 20 + rng.below(160) as i64;
+                ts += 20 + rng.below_secs(160);
             }
         }
     }

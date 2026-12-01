@@ -66,7 +66,7 @@ struct Saved {
 impl Workspace {
     /// Engancha los pedidos de imágenes de una terminal nueva. La primera vez, además, borra las
     /// capturas viejas y (prueba de humo) entrega una imagen sintética.
-    pub(super) fn watch_paste(&self, view: &Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn watch_paste(view: &Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) {
         static FIRST: std::sync::Once = std::sync::Once::new();
         let mut first = false;
         FIRST.call_once(|| first = true);
@@ -74,10 +74,10 @@ impl Workspace {
             std::thread::spawn(|| {
                 ip::cleanup(&ip::captures_dir());
             });
-            self.smoke_paste_image(view, cx);
+            Self::smoke_paste_image(view, cx);
         }
         cx.subscribe_in(view, window, |this, view, ev: &PasteEvent, window, cx| {
-            this.on_paste_event(view.clone(), ev.clone(), window, cx)
+            this.on_paste_event(view.clone(), ev.clone(), window, cx);
         })
         .detach();
     }
@@ -119,7 +119,7 @@ impl Workspace {
             .map(|def| (def.name.clone(), def.image_paste));
         Some(PasteTarget {
             agent,
-            remote: entry.value.remote.as_ref().map(|r| r.session.clone()),
+            remote: entry.value.remote.as_ref().map(|r| Arc::clone(&r.session)),
             remote_dir: agent_dir(&entry.name),
             shell: ShellFlavor::from_program(entry.value.shell.as_deref()),
         })
@@ -152,7 +152,7 @@ impl Workspace {
             }
             PasteEvent::Dropped(paths) => self.paste_files(&view, paths, cx),
             PasteEvent::OpenImage(path) => self.open_preview(path, None, window, cx),
-            PasteEvent::PickImage => self.pick_image(view, cx),
+            PasteEvent::PickImage => Self::pick_image(view, cx),
         }
     }
 
@@ -173,39 +173,36 @@ impl Workspace {
         let Some(target) = self.paste_target(view) else {
             return;
         };
-        match target.remote.clone() {
-            Some(session) => {
-                let view = view.downgrade();
-                cx.spawn(async move |_, cx| {
-                    let files: Vec<(String, Vec<u8>)> = others
-                        .iter()
-                        .filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), std::fs::read(p).ok()?)))
-                        .collect();
-                    let dir = target.remote_dir.clone();
-                    let result = cx
-                        .background_executor()
-                        .spawn(async move { upload(&session, &dir, &files) })
-                        .await;
-                    let _ = view.update(cx, |v, cx| match result {
-                        Ok(remote) => {
-                            v.paste_text(ip::paths_text(&remote, target.text_target()), Duration::ZERO);
-                            v.image_notice(t(T::FilesPathsPasted), cx);
-                        }
-                        Err(e) => v.image_notice(format!("{}: {e}", t(T::ImageFailed)), cx),
-                    });
-                })
-                .detach();
-            }
-            None => {
-                let texts: Vec<String> = others.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-                view.read(cx)
-                    .paste_text(ip::paths_text(&texts, target.text_target()), Duration::ZERO);
-            }
+        if let Some(session) = target.remote.clone() {
+            let view = view.downgrade();
+            cx.spawn(async move |_, cx| {
+                let files: Vec<(String, Vec<u8>)> = others
+                    .iter()
+                    .filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), std::fs::read(p).ok()?)))
+                    .collect();
+                let dir = target.remote_dir.clone();
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { upload(&session, &dir, &files) })
+                    .await;
+                let _ = view.update(cx, |v, cx| match result {
+                    Ok(remote) => {
+                        v.paste_text(ip::paths_text(&remote, target.text_target()), Duration::ZERO);
+                        v.image_notice(t(T::FilesPathsPasted), cx);
+                    }
+                    Err(e) => v.image_notice(format!("{}: {e}", t(T::ImageFailed)), cx),
+                });
+            })
+            .detach();
+        } else {
+            let texts: Vec<String> = others.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            view.read(cx)
+                .paste_text(ip::paths_text(&texts, target.text_target()), Duration::ZERO);
         }
     }
 
     /// "Imagen…": elegir archivos con el diálogo del sistema.
-    fn pick_image(&mut self, view: Entity<TerminalView>, cx: &mut Context<Self>) {
+    fn pick_image(view: Entity<TerminalView>, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -308,7 +305,7 @@ impl Workspace {
     /// Prueba de humo: `KUNTUR_SMOKE_PASTE_IMAGE=<png sintético>` entrega esa imagen en la primera
     /// terminal a los 5 s, como si se hubiera elegido con "Imagen…". Nunca toca el portapapeles real
     /// si no hay un agente con tecla propia (en la prueba no lo hay: se pega la ruta).
-    fn smoke_paste_image(&self, view: &Entity<TerminalView>, cx: &mut Context<Self>) {
+    fn smoke_paste_image(view: &Entity<TerminalView>, cx: &mut Context<Self>) {
         let Some(path) = std::env::var_os("KUNTUR_SMOKE_PASTE_IMAGE").map(PathBuf::from) else {
             return;
         };

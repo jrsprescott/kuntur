@@ -1,7 +1,11 @@
 //! Mide la memoria que ocupan los datos de Uso y Auditoría con el historial real de esta PC.
 //! Solo imprime totales (cantidades y bytes), nunca comandos, títulos ni rutas.
 //!
-//! cargo run --release -p kuntur-audit --example medir_memoria
+//! cargo run --release -p kuntur-audit --example `medir_memoria`
+#![expect(
+    clippy::print_stdout,
+    reason = "ejemplo de línea de comandos: su resultado es lo que imprime"
+)]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,6 +15,8 @@ struct Contador;
 static VIVO: AtomicUsize = AtomicUsize::new(0);
 static PICO: AtomicUsize = AtomicUsize::new(0);
 
+// SAFETY: cada reserva y liberación se delega en `System` con el mismo `Layout`; solo se cuentan
+// los bytes, sin tocar la memoria.
 unsafe impl GlobalAlloc for Contador {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         // SAFETY: se delega en el asignador del sistema con el mismo `Layout`.
@@ -45,9 +51,12 @@ fn main() {
     let base = VIVO.load(Ordering::Relaxed);
     PICO.store(base, Ordering::Relaxed);
     let t = Instant::now();
-    let mut store = kuntur_usage::store::UsageStore::open(&appdata.join("Kuntur").join("usage.db")).unwrap();
-    store.import(&kuntur_usage::store::Sources::under_home(&home)).unwrap();
-    let records = store.records_since(since).unwrap();
+    let mut store =
+        kuntur_usage::store::UsageStore::open(&appdata.join("Kuntur").join("usage.db")).expect("abrir usage.db");
+    store
+        .import(&kuntur_usage::store::Sources::under_home(&home))
+        .expect("importar el historial");
+    let records = store.records_since(since).expect("leer los registros");
     drop(store);
     println!(
         "Uso: {} registros · retenido {} · pico {} · {} ms",

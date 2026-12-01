@@ -27,3 +27,6 @@ toml = { workspace = true }
 name = "kuntur-mcp-falso"
 path = "src/bin/kuntur-mcp-falso.rs"
 test = false
+
+[lints]
+workspace = true

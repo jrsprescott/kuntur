@@ -11,11 +11,11 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Signature {
     Unsigned,
-    /// Firma válida; `signer` = nombre simple del certificado (p. ej. "SignPath Foundation").
+    /// Firma válida; `signer` = nombre simple del certificado (p. ej. "`SignPath` Foundation").
     Valid {
         signer: String,
     },
-    /// Firma presente pero no válida (código de WinVerifyTrust).
+    /// Firma presente pero no válida (código de `WinVerifyTrust`).
     Invalid(String),
 }
 
@@ -36,7 +36,7 @@ pub fn check_policy(current: &Signature, new: &Signature) -> Result<(), String> 
     }
 }
 
-/// Firma de un archivo (Windows: WinVerifyTrust). En Linux/Mac no hay Authenticode: `Unsigned`.
+/// Firma de un archivo (Windows: `WinVerifyTrust`). En Linux/Mac no hay Authenticode: `Unsigned`.
 pub fn inspect(path: &std::path::Path) -> Signature {
     #[cfg(windows)]
     {
@@ -63,15 +63,16 @@ mod windows {
 
     use super::Signature;
 
-    /// Archivo sin firma (TRUST_E_NOSIGNATURE) y variantes "no hay firma para este tipo".
-    const TRUST_E_NOSIGNATURE: i32 = 0x800B_0100_u32 as i32;
-    const TRUST_E_SUBJECT_FORM_UNKNOWN: i32 = 0x800B_0003_u32 as i32;
-    const TRUST_E_PROVIDER_UNKNOWN: i32 = 0x800B_0001_u32 as i32;
+    /// Archivo sin firma (`TRUST_E_NOSIGNATURE`) y variantes "no hay firma para este tipo".
+    /// (Los HRESULT se escriben en hexadecimal sin signo; `cast_signed` toma los mismos bits.)
+    const TRUST_E_NOSIGNATURE: i32 = 0x800B_0100_u32.cast_signed();
+    const TRUST_E_SUBJECT_FORM_UNKNOWN: i32 = 0x800B_0003_u32.cast_signed();
+    const TRUST_E_PROVIDER_UNKNOWN: i32 = 0x800B_0001_u32.cast_signed();
 
     pub(super) fn inspect(path: &Path) -> Signature {
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
         let mut file = WINTRUST_FILE_INFO {
-            cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32,
+            cbStruct: u32::try_from(size_of::<WINTRUST_FILE_INFO>()).expect("una estructura de Windows cabe en u32"),
             pcwszFilePath: wide.as_ptr(),
             hFile: std::ptr::null_mut(),
             pgKnownSubject: std::ptr::null_mut(),
@@ -79,39 +80,27 @@ mod windows {
         // SAFETY: WINTRUST_DATA es una estructura C sin invariantes; todo en cero es válido y se
         // completa abajo.
         let mut data: WINTRUST_DATA = unsafe { std::mem::zeroed() };
-        data.cbStruct = size_of::<WINTRUST_DATA>() as u32;
+        data.cbStruct = u32::try_from(size_of::<WINTRUST_DATA>()).expect("una estructura de Windows cabe en u32");
         data.dwUIChoice = WTD_UI_NONE;
         // Sin revocación en línea: no se frena la actualización sin red; el SHA-256 ya se verificó.
         data.fdwRevocationChecks = WTD_REVOKE_NONE;
         data.dwUnionChoice = WTD_CHOICE_FILE;
-        data.Anonymous = WINTRUST_DATA_0 { pFile: &mut file };
+        data.Anonymous = WINTRUST_DATA_0 { pFile: &raw mut file };
         data.dwStateAction = WTD_STATEACTION_VERIFY;
         let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
         // SAFETY: `data` y `file` (y la ruta en `wide`) viven durante la llamada; sin ventana (UI_NONE).
-        let status = unsafe {
-            WinVerifyTrust(
-                std::ptr::null_mut(),
-                &mut action,
-                (&mut data as *mut WINTRUST_DATA).cast(),
-            )
-        };
+        let status = unsafe { WinVerifyTrust(std::ptr::null_mut(), &raw mut action, (&raw mut data).cast()) };
         let result = match status {
             0 => Signature::Valid {
                 // SAFETY: con VERIFY correcto, `hWVTStateData` es válido hasta el CLOSE de abajo.
                 signer: unsafe { signer_name(&data) }.unwrap_or_default(),
             },
             TRUST_E_NOSIGNATURE | TRUST_E_SUBJECT_FORM_UNKNOWN | TRUST_E_PROVIDER_UNKNOWN => Signature::Unsigned,
-            other => Signature::Invalid(format!("0x{:08X}", other as u32)),
+            other => Signature::Invalid(format!("0x{:08X}", other.cast_unsigned())),
         };
         data.dwStateAction = WTD_STATEACTION_CLOSE;
         // SAFETY: cierra el estado abierto por la llamada anterior (mismos punteros).
-        unsafe {
-            WinVerifyTrust(
-                std::ptr::null_mut(),
-                &mut action,
-                (&mut data as *mut WINTRUST_DATA).cast(),
-            )
-        };
+        unsafe { WinVerifyTrust(std::ptr::null_mut(), &raw mut action, (&raw mut data).cast()) };
         result
     }
 
@@ -120,32 +109,40 @@ mod windows {
     /// # Safety
     /// `data.hWVTStateData` debe venir de un `WTD_STATEACTION_VERIFY` correcto y no cerrado.
     unsafe fn signer_name(data: &WINTRUST_DATA) -> Option<String> {
-        // SAFETY: lo garantiza quien llama; cada puntero se comprueba antes de usarlo.
-        unsafe {
-            let prov = WTHelperProvDataFromStateData(data.hWVTStateData);
-            if prov.is_null() {
-                return None;
-            }
-            let sgnr = WTHelperGetProvSignerFromChain(prov, 0, 0, 0);
-            if sgnr.is_null() || (*sgnr).csCertChain == 0 || (*sgnr).pasCertChain.is_null() {
-                return None;
-            }
-            let cert = (*(*sgnr).pasCertChain).pCert;
-            if cert.is_null() {
-                return None;
-            }
-            let mut buf = [0u16; 256];
-            let n = CertGetNameStringW(
+        // SAFETY: `hWVTStateData` viene de una verificación correcta y no cerrada (precondición).
+        let prov = unsafe { WTHelperProvDataFromStateData(data.hWVTStateData) };
+        if prov.is_null() {
+            return None;
+        }
+        // SAFETY: `prov` no es nulo y pertenece al estado abierto.
+        let sgnr = unsafe { WTHelperGetProvSignerFromChain(prov, 0, 0, 0) };
+        if sgnr.is_null() {
+            return None;
+        }
+        // SAFETY: `sgnr` no es nulo y vive mientras el estado siga abierto (no se cierra aquí).
+        let signer = unsafe { &*sgnr };
+        if signer.csCertChain == 0 || signer.pasCertChain.is_null() {
+            return None;
+        }
+        // SAFETY: la cadena tiene al menos un elemento (`csCertChain > 0`) y su puntero no es nulo.
+        let cert = unsafe { (*signer.pasCertChain).pCert };
+        if cert.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 256];
+        // SAFETY: `cert` no es nulo; `buf` tiene `buf.len()` caracteres escribibles.
+        let n = unsafe {
+            CertGetNameStringW(
                 cert,
                 CERT_NAME_SIMPLE_DISPLAY_TYPE,
                 0,
                 std::ptr::null(),
                 buf.as_mut_ptr(),
-                buf.len() as u32,
-            );
-            // `n` cuenta el 0 final.
-            (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
-        }
+                u32::try_from(buf.len()).expect("256 caracteres caben en u32"),
+            )
+        };
+        // `n` cuenta el 0 final.
+        (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
     }
 }
 
@@ -203,7 +200,7 @@ mod tests {
                 Signature::Valid { signer } => assert!(signer.contains("Microsoft"), "firmante: {signer}"),
                 // Algunas imágenes de CI usan firma por catálogo: no es un error de Kuntur.
                 Signature::Unsigned => {}
-                other => panic!("inesperado: {other:?}"),
+                other @ Signature::Invalid(_) => panic!("inesperado: {other:?}"),
             }
         }
     }

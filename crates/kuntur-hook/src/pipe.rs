@@ -41,11 +41,14 @@ mod imp {
 
     /// Handle de una instancia del pipe (se cierra al soltarlo).
     struct Instance(HANDLE);
-    // El handle es de este proceso y solo lo usa un hilo a la vez.
+    // SAFETY: el HANDLE es de este proceso y no está atado a un hilo; `Instance` no se clona y
+    // cada instancia la usa un solo hilo a la vez (la que se le mueve al crearlo).
     unsafe impl Send for Instance {}
 
     impl Drop for Instance {
         fn drop(&mut self) {
+            // SAFETY: `self.0` es un handle válido devuelto por `CreateNamedPipeW` (nunca
+            // `INVALID_HANDLE_VALUE`: `create` no construye `Instance` en ese caso) y solo se cierra aquí.
             unsafe {
                 CloseHandle(self.0);
             }
@@ -58,6 +61,8 @@ mod imp {
             open |= FILE_FLAG_FIRST_PIPE_INSTANCE;
         }
         let mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
+        // SAFETY: `name` es UTF-16 terminado en 0 (de `wide`) y vive durante la llamada; el
+        // descriptor de seguridad nulo es válido (seguridad por defecto).
         let h = unsafe {
             CreateNamedPipeW(
                 name.as_ptr(),
@@ -81,7 +86,10 @@ mod imp {
     /// escribir y cerrar antes de `ConnectNamedPipe` (`ERROR_PIPE_CONNECTED` / `ERROR_NO_DATA`): lo
     /// que escribió sigue en el búfer y se lee igual.
     fn connect(inst: &Instance) -> bool {
+        // SAFETY: `inst.0` es un handle de pipe válido mientras viva `inst`; OVERLAPPED nulo es
+        // válido porque el pipe no se abrió en modo superpuesto.
         let ok = unsafe { ConnectNamedPipe(inst.0, std::ptr::null_mut()) };
+        // SAFETY: `GetLastError` solo lee el último error de este hilo; no tiene precondiciones.
         ok != 0 || matches!(unsafe { GetLastError() }, ERROR_PIPE_CONNECTED | ERROR_NO_DATA)
     }
 
@@ -91,7 +99,17 @@ mod imp {
         let mut buf = vec![0u8; 16 * 1024];
         loop {
             let mut n = 0u32;
-            let ok = unsafe { ReadFile(inst.0, buf.as_mut_ptr(), buf.len() as u32, &mut n, std::ptr::null_mut()) };
+            // SAFETY: `buf` tiene `buf.len()` bytes escribibles y vive durante la llamada (16 KiB,
+            // cabe en u32); `n` es un u32 válido para la salida; sin OVERLAPPED (pipe síncrono).
+            let ok = unsafe {
+                ReadFile(
+                    inst.0,
+                    buf.as_mut_ptr(),
+                    u32::try_from(buf.len()).expect("el búfer de 16 KiB cabe en u32"),
+                    &raw mut n,
+                    std::ptr::null_mut(),
+                )
+            };
             if ok == 0 {
                 // ERROR_BROKEN_PIPE: el cliente cerró (fin normal); cualquier otro error también termina.
                 break;
@@ -112,6 +130,7 @@ mod imp {
     pub const LISTENERS: usize = 4;
 
     /// Servidor del pipe; al soltarlo deja de escuchar.
+    #[derive(Debug)]
     pub struct PipeServer {
         name: String,
         stop: Arc<AtomicBool>,
@@ -132,7 +151,7 @@ mod imp {
             let on_message: Arc<dyn Fn(Vec<u8>) + Send + Sync> = Arc::new(on_message);
             let mut threads = Vec::new();
             for inst in instances {
-                let (stop, on_message) = (stop.clone(), on_message.clone());
+                let (stop, on_message) = (Arc::clone(&stop), Arc::clone(&on_message));
                 threads.push(std::thread::Builder::new().name("kuntur-pipe".into()).spawn(move || {
                     // Cada hilo reutiliza su instancia: conectar, leer, desconectar.
                     loop {
@@ -141,6 +160,7 @@ mod imp {
                             break;
                         }
                         let msg = if connected { read_all(&inst) } else { Vec::new() };
+                        // SAFETY: `inst.0` es el handle válido de esta instancia, que es de este hilo.
                         unsafe {
                             DisconnectNamedPipe(inst.0);
                         }
@@ -181,17 +201,20 @@ mod imp {
     /// Manda un mensaje y cierra. Si Kuntur no escucha vuelve enseguida con error; si todas las
     /// instancias están ocupadas reintenta durante ~1 s como mucho.
     pub fn send(name: &str, bytes: &[u8]) -> io::Result<()> {
-        let wname = wide(name);
         const ATTEMPTS: usize = 20;
+        let wname = wide(name);
         for attempt in 0..ATTEMPTS {
             match std::fs::OpenOptions::new().write(true).open(name) {
                 Ok(mut f) => {
                     f.write_all(bytes)?;
                     return f.flush();
                 }
-                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && attempt + 1 < ATTEMPTS => unsafe {
-                    WaitNamedPipeW(wname.as_ptr(), 50);
-                },
+                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY.cast_signed()) && attempt + 1 < ATTEMPTS => {
+                    // SAFETY: `wname` es UTF-16 terminado en 0 y vive durante la llamada.
+                    unsafe {
+                        WaitNamedPipeW(wname.as_ptr(), 50);
+                    }
+                }
                 Err(e) => return Err(e),
             }
         }

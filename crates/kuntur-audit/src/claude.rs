@@ -131,7 +131,7 @@ pub fn parse_reader(reader: impl BufRead, since: i64) -> Vec<AuditRecord> {
                     out.push(AuditRecord {
                         ts,
                         agent: AgentKind::ClaudeCode,
-                        session: session.clone(),
+                        session: Arc::clone(&session),
                         chat: None,
                         host: LOCAL_HOST,
                         folder: folder.clone(),

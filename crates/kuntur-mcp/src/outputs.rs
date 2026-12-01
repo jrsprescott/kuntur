@@ -17,8 +17,12 @@ fn ignored(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.starts_with('~')
         || lower.starts_with('.')
-        || lower.ends_with(".tmp")
-        || lower.ends_with(".part")
+        || std::path::Path::new(&lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tmp"))
+        || std::path::Path::new(&lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("part"))
         || lower.ends_with(".crdownload")
 }
 

@@ -187,6 +187,10 @@ fn catalog_from(settings: &Settings) -> Catalog {
 }
 
 impl Workspace {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "arma el estado inicial de toda la ventana; pendiente de dividir"
+    )]
     pub fn new(window: &mut Window, cx: &mut Context<Self>, settings: Settings, config_path: Option<PathBuf>) -> Self {
         crate::i18n::set(crate::i18n::resolve(
             settings.language,
@@ -370,7 +374,7 @@ impl Workspace {
         if std::env::var_os("KUNTUR_SMOKE_BADGES").is_some() {
             let ids: Vec<u64> = this.sessions.iter().skip(1).map(|e| e.id).collect();
             for (i, id) in ids.into_iter().enumerate() {
-                this.badges.insert(id, i as u32 + 1);
+                this.badges.insert(id, u32::try_from(i + 1).unwrap_or(u32::MAX));
             }
         }
 
@@ -380,7 +384,7 @@ impl Workspace {
             this.config_path = None;
             let delay = Duration::from_millis(2_500 + 600 * smoke_commands + 1_500);
             let input = std::env::var("KUNTUR_SMOKE_DOCK_INPUT").ok();
-            this.smoke_dock(delay, input, mode == "reopen", window, cx);
+            Self::smoke_dock(delay, input, mode == "reopen", window, cx);
         }
         // Prueba de humo del gestor de conexiones (conexiones sintéticas).
         this.smoke_connections(window, cx);
@@ -412,7 +416,7 @@ impl Workspace {
             let mut sampler = Sampler::new();
             let mut last_slow: Option<std::time::Instant> = None;
             loop {
-                let Ok((shells, catalog)) = this.update(cx, |w, cx| (w.shell_pids(cx), w.catalog.clone())) else {
+                let Ok((shells, catalog)) = this.update(cx, |w, cx| (w.shell_pids(cx), Arc::clone(&w.catalog))) else {
                     break;
                 };
                 let slow = crate::idle::slow_due(last_slow.map(|t| t.elapsed()));
@@ -568,6 +572,7 @@ impl Workspace {
     /// Compara la lectura nueva con la anterior: insignia en la pestaña y notificación de Windows
     /// para cada agente que quedó esperando o terminó en una pestaña que no se ve.
     fn check_alerts(&mut self, cx: &App) {
+        use crate::i18n::{T, t};
         let seen: Vec<Observation> = self
             .agent_rows(cx)
             .into_iter()
@@ -612,7 +617,6 @@ impl Workspace {
                     .unwrap_or_default();
                 let place = crate::agents_panel::place(&session, alert.key.docked);
                 let name = self.agent_name(&alert.agent);
-                use crate::i18n::{T, t};
                 let what = match alert.kind {
                     AlertKind::Waiting => t(T::ToastWaiting),
                     AlertKind::Permission => t(T::ToastPermission),
@@ -642,13 +646,12 @@ impl Workspace {
         };
         let target = self.sessions.active_id().map(|sid| (sid, self.dock_has_focus(sid)));
         let free = target.filter(|t| !self.busy.contains(t));
-        let (session, docked, delay) = match free {
-            Some((sid, docked)) => (sid, docked, Duration::ZERO),
-            None => {
-                self.new_session(window, cx);
-                let Some(sid) = self.sessions.active_id() else { return };
-                (sid, false, Duration::from_millis(1_500))
-            }
+        let (session, docked, delay) = if let Some((sid, docked)) = free {
+            (sid, docked, Duration::ZERO)
+        } else {
+            self.new_session(window, cx);
+            let Some(sid) = self.sessions.active_id() else { return };
+            (sid, false, Duration::from_millis(1_500))
         };
         let shell = self.sessions.get(session).and_then(|e| e.value.shell.clone());
         // F10: con la configuración MCP y las opciones del perfil de la sesión.
@@ -673,7 +676,7 @@ impl Workspace {
             self.settings.alerts = saved.alerts;
         }
         self.catalog = Arc::new(catalog_from(&self.settings));
-        let catalog = self.catalog.clone();
+        let catalog = Arc::clone(&self.catalog);
         cx.spawn(async move |this, cx| {
             let slow = cx
                 .background_executor()
@@ -932,7 +935,7 @@ impl Workspace {
         self.ui_font = crate::fonts::resolve_ui(self.settings.ui_font.as_deref(), &self.theme.fonts.ui, cx);
         for view in self.all_terminals() {
             view.update(cx, |v, cx| {
-                v.set_font(self.mono_font.clone(), self.settings.font_size, cx)
+                v.set_font(self.mono_font.clone(), self.settings.font_size, cx);
             });
         }
         cx.notify();
@@ -1165,9 +1168,8 @@ impl Workspace {
                 }
             },
             "up" => p.select_prev(),
-            "down" => p.select_next(),
             "tab" if m.shift => p.select_prev(),
-            "tab" => p.select_next(),
+            "down" | "tab" => p.select_next(),
             "backspace" if m.control => p.clear(),
             "backspace" => p.backspace(),
             "p" if m.control && m.shift => self.close_palette(window, cx),
@@ -1251,7 +1253,15 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if is_toggle_key(&ev.keystroke.key, m.control, m.shift, m.alt) && !m.platform {
+        if is_toggle_key(
+            &ev.keystroke.key,
+            kuntur_term::Mods {
+                ctrl: m.control,
+                alt: m.alt,
+                shift: m.shift,
+            },
+        ) && !m.platform
+        {
             self.toggle_dock(window, cx);
             cx.stop_propagation();
             return;
@@ -1305,7 +1315,7 @@ impl Workspace {
 
     // ── Dibujo ──────────────────────────────────────────────────────────────
 
-    fn session_title(&self, view: &Entity<TerminalView>, cx: &App) -> Option<String> {
+    fn session_title(view: &Entity<TerminalView>, cx: &App) -> Option<String> {
         view.read(cx).title().map(short_title).filter(|t| !t.is_empty())
     }
 
@@ -1422,8 +1432,8 @@ impl Workspace {
                     }),
             );
 
-        let body: AnyElement = match renaming {
-            Some(current) => h_flex()
+        let body: AnyElement = if let Some(current) = renaming {
+            h_flex()
                 .h(px(40.))
                 .px(px(16.))
                 .items_center()
@@ -1432,32 +1442,31 @@ impl Workspace {
                 .text_color(c.muted)
                 .child(format!("Renombrar «{current}»"))
                 .child(div().text_size(px(11.5)).child("Enter guarda · Esc cancela"))
-                .into_any_element(),
-            None => {
-                let items = p.filtered();
-                if items.is_empty() {
-                    div()
-                        .py(px(18.))
-                        .text_center()
-                        .text_size(px(12.5))
-                        .text_color(c.muted)
-                        .child("Sin resultados")
-                        .into_any_element()
-                } else {
-                    let rows: Vec<AnyElement> = items
-                        .iter()
-                        .enumerate()
-                        .map(|(i, item)| self.palette_row(i, item, i == p.selected, cx))
-                        .collect();
-                    v_flex()
-                        .id("palette-list")
-                        .max_h(px(430.))
-                        .overflow_y_scroll()
-                        .p(px(6.))
-                        .gap(px(1.))
-                        .children(rows)
-                        .into_any_element()
-                }
+                .into_any_element()
+        } else {
+            let items = p.filtered();
+            if items.is_empty() {
+                div()
+                    .py(px(18.))
+                    .text_center()
+                    .text_size(px(12.5))
+                    .text_color(c.muted)
+                    .child("Sin resultados")
+                    .into_any_element()
+            } else {
+                let rows: Vec<AnyElement> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| self.palette_row(i, item, i == p.selected, cx))
+                    .collect();
+                v_flex()
+                    .id("palette-list")
+                    .max_h(px(430.))
+                    .overflow_y_scroll()
+                    .p(px(6.))
+                    .gap(px(1.))
+                    .children(rows)
+                    .into_any_element()
             }
         };
 

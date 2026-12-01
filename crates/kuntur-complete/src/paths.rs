@@ -26,7 +26,7 @@ pub struct Entry {
 }
 
 /// Lecturas recientes de carpetas: escribir letra a letra no relee la carpeta cada vez.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct DirCache {
     map: HashMap<PathBuf, (Instant, Arc<[Entry]>)>,
 }
@@ -36,14 +36,15 @@ impl DirCache {
         if let Some((at, entries)) = self.map.get(dir)
             && at.elapsed() < TTL
         {
-            return entries.clone();
+            return Arc::clone(entries);
         }
         let entries: Arc<[Entry]> = read_dir(dir).into();
         if self.map.len() >= MAX_CACHED {
             self.map.retain(|_, (at, _)| at.elapsed() < TTL);
         }
         if self.map.len() < MAX_CACHED {
-            self.map.insert(dir.to_path_buf(), (Instant::now(), entries.clone()));
+            self.map
+                .insert(dir.to_path_buf(), (Instant::now(), Arc::clone(&entries)));
         }
         entries
     }
@@ -58,7 +59,7 @@ fn read_dir(dir: &Path) -> Vec<Entry> {
             let name = e.file_name().into_string().ok()?;
             let meta = e.metadata().ok();
             // Un enlace a carpeta cuenta como carpeta.
-            let is_dir = e.file_type().ok().is_some_and(|t| t.is_dir()) || e.path().is_dir();
+            let is_dir = e.file_type().is_ok_and(|t| t.is_dir()) || e.path().is_dir();
             Some(Entry {
                 hidden: meta.as_ref().is_some_and(is_hidden),
                 name,
@@ -80,6 +81,7 @@ fn is_hidden(_meta: &std::fs::Metadata) -> bool {
     false
 }
 
+#[derive(Debug)]
 pub struct PathContext<'a> {
     pub cwd: Option<&'a Path>,
     pub home: Option<&'a Path>,

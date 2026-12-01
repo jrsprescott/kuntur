@@ -26,6 +26,11 @@ pub fn notifier(tx: smol::channel::Sender<()>) -> impl Fn() + Send + 'static {
         let _ = tx.try_send(());
     }
 }
+/// Número de una tecla de función por su nombre en GPUI ("f1" → 1, "f12" → 12).
+fn function_key(name: &str) -> Option<u8> {
+    name.strip_prefix('f').filter(|n| !n.is_empty())?.parse().ok()
+}
+
 /// Fuente de respaldo para los símbolos que ninguna fuente monoespaciada trae (`⏺ ✻ ⎿ ✔`, los que
 /// usa Claude Code). Sin ella, Windows los toma de Segoe UI Emoji y salen como emojis a color; Segoe
 /// UI Symbol los dibuja monocromos, del color del texto. Después siguen los respaldos del sistema.
@@ -44,8 +49,8 @@ const MIN_CONTRAST: f32 = 3.0;
 /// Opacidad del texto fantasma del autocompletado (sobre el color del texto).
 const GHOST_OPACITY: f32 = 0.42;
 
-/// Texto que llega "por carácter" (WM_CHAR en Windows, IME en todos): así entran la ñ de un atajo
-/// de AutoHotkey o PowerToys, las teclas muertas (`~` + `n` → `ñ` en US-Internacional), AltGr, el
+/// Texto que llega "por carácter" (`WM_CHAR` en Windows, IME en todos): así entran la ñ de un atajo
+/// de `AutoHotkey` o `PowerToys`, las teclas muertas (`~` + `n` → `ñ` en US-Internacional), `AltGr`, el
 /// Alt+código numérico y los métodos de entrada (chino, japonés…), sin importar el idioma de Windows.
 ///
 /// Cada tecla física manda dos cosas: la pulsación (`KeyDownEvent`) y, si escribe algo, su carácter.
@@ -66,7 +71,9 @@ impl Global for TerminalKeyboard {}
 pub fn install_keyboard_tracking(cx: &mut App) {
     cx.set_global(TerminalKeyboard::default());
     cx.intercept_keystrokes(|ev, _, cx| {
-        cx.global_mut::<TerminalKeyboard>().swallow = ev.keystroke.key_char.clone();
+        cx.global_mut::<TerminalKeyboard>()
+            .swallow
+            .clone_from(&ev.keystroke.key_char);
     })
     .detach();
 }
@@ -141,7 +148,7 @@ pub struct TerminalView {
 }
 
 fn to_color(c: Rgb8) -> Hsla {
-    rgb(((c.r as u32) << 16) | ((c.g as u32) << 8) | c.b as u32).into()
+    rgb((u32::from(c.r) << 16) | (u32::from(c.g) << 8) | u32::from(c.b)).into()
 }
 
 impl EventEmitter<TerminalEvent> for TerminalView {}
@@ -160,8 +167,8 @@ impl TerminalView {
         opts.size = size;
         let make = move |tx: smol::channel::Sender<()>| {
             // Si el shell guardado ya no existe, se abre el predeterminado en vez de fallar.
-            Pane::spawn(opts, notifier(tx.clone()))
-                .or_else(|_| Pane::spawn(PaneOptions::default_shell(size), notifier(tx)))
+            Pane::spawn(&opts, notifier(tx.clone()))
+                .or_else(|_| Pane::spawn(&PaneOptions::default_shell(size), notifier(tx)))
                 .expect("no se pudo abrir el shell")
         };
         Self::with_pane(window, cx, make, palette, font_family, font_size)
@@ -184,7 +191,7 @@ impl TerminalView {
         // El hilo del PTY avisa por el canal; aquí se redibuja en el hilo de la UI.
         let pump = cx.spawn(async move |this, cx| {
             while rx.recv().await.is_ok() {
-                if this.update(cx, |view, cx| view.on_output(cx)).is_err() {
+                if this.update(cx, TerminalView::on_output).is_err() {
                     break;
                 }
             }
@@ -242,7 +249,7 @@ impl TerminalView {
     /// Prueba de humo: escribe comandos en el shell desde dentro de la app (sin simular teclado
     /// del sistema). "\n" (literal) separa comandos.
     pub fn send_smoke_input(&self, input: String) {
-        let pane = self.pane.clone();
+        let pane = Arc::clone(&self.pane);
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(2500));
             for cmd in input.split("\\n") {
@@ -258,7 +265,7 @@ impl TerminalView {
     /// Escribe una línea en el shell y Enter, como si se tecleara (abrir un agente por pedido del
     /// usuario). `delay` deja arrancar al shell de una terminal recién abierta.
     pub fn send_line(&self, line: String, delay: std::time::Duration) {
-        let pane = self.pane.clone();
+        let pane = Arc::clone(&self.pane);
         std::thread::spawn(move || {
             if !delay.is_zero() {
                 std::thread::sleep(delay);
@@ -270,7 +277,7 @@ impl TerminalView {
     /// Pega texto sin Enter (respeta bracketed paste), tras `delay` si la terminal recién se abre.
     /// "Enviar a terminal" (F5b): el comando queda escrito para revisarlo; nunca se ejecuta solo.
     pub fn paste_text(&self, text: String, delay: std::time::Duration) {
-        let pane = self.pane.clone();
+        let pane = Arc::clone(&self.pane);
         std::thread::spawn(move || {
             if !delay.is_zero() {
                 std::thread::sleep(delay);
@@ -339,10 +346,7 @@ impl TerminalView {
         let font_size = px(self.font_size);
         let text = window.text_system();
         let font_id = text.resolve_font(&font(self.font_family.clone()));
-        let cell_w = text
-            .advance(font_id, font_size, 'm')
-            .map(|s| s.width)
-            .unwrap_or(px(8.0));
+        let cell_w = text.advance(font_id, font_size, 'm').map_or(px(8.0), |s| s.width);
         Metrics {
             cell_w,
             line_h: (font_size * LINE_HEIGHT_FACTOR).round(),
@@ -353,22 +357,22 @@ impl TerminalView {
         let x = f32::from(pos.x - b.origin.x).max(0.0);
         let y = f32::from(pos.y - b.origin.y).max(0.0);
         let cw = f32::from(m.cell_w);
-        let col = (x / cw) as usize;
-        let row = (y / f32::from(m.line_h)) as usize;
+        let col = crate::num::floor_usize(x / cw);
+        let row = crate::num::floor_usize(y / f32::from(m.line_h));
         let side = if x - col as f32 * cw < cw / 2.0 {
             Side::Left
         } else {
             Side::Right
         };
-        let size = self.last_size.get();
-        (col.min(size.cols as usize - 1), row.min(size.rows as usize - 1), side)
+        let grid = self.last_size.get();
+        (col.min(grid.cols as usize - 1), row.min(grid.rows as usize - 1), side)
     }
 
     fn copy_selection(&self, cx: &mut Context<Self>) -> bool {
         match self.pane.with_emulator(|e| e.selection_text()) {
             Some(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
-                self.pane.with_emulator(|e| e.clear_selection());
+                self.pane.with_emulator(kuntur_term::Emulator::clear_selection);
                 cx.notify();
                 true
             }
@@ -392,7 +396,7 @@ impl TerminalView {
                 self.copy_selection(cx);
                 return;
             }
-            (true, true, "v") | (true, false, "v") => {
+            (true, true | false, "v") | (false, true, "insert") => {
                 self.paste_clipboard(cx);
                 return;
             }
@@ -402,10 +406,6 @@ impl TerminalView {
                 return;
             }
             (true, false, "c") if self.copy_selection(cx) => return,
-            (false, true, "insert") => {
-                self.paste_clipboard(cx);
-                return;
-            }
             (false, true, "pageup") => {
                 self.pane.with_emulator(|e| e.scroll(10));
                 cx.notify();
@@ -473,17 +473,17 @@ impl TerminalView {
             "delete" => Key::Delete,
             "insert" => Key::Insert,
             "space" => Key::Char(' '),
-            f if f.len() >= 2 && f.starts_with('f') && f[1..].parse::<u8>().is_ok() => Key::F(f[1..].parse().unwrap()),
+            f if function_key(f).is_some() => {
+                Key::F(function_key(f).expect("la guarda comprobó que es una tecla de función"))
+            }
             // Ctrl/Alt + tecla: la letra de la tecla (Ctrl+C → 0x03, Alt+B → ESC b).
             _ => {
                 let mut chars = key.chars();
-                match (chars.next(), chars.next()) {
-                    (Some(c), None) => Key::Char(c),
-                    // Una tecla sin nombre conocido (por ejemplo, la de un IME): su texto llega aparte.
-                    _ => {
-                        delegate_char_input(cx);
-                        return;
-                    }
+                if let (Some(c), None) = (chars.next(), chars.next()) {
+                    Key::Char(c)
+                } else {
+                    delegate_char_input(cx);
+                    return;
                 }
             }
         };
@@ -492,7 +492,7 @@ impl TerminalView {
             self.pane.with_emulator(|e: &mut Emulator| {
                 e.clear_selection();
                 if e.display_offset() > 0 {
-                    e.scroll(-(e.display_offset() as i32));
+                    e.scroll(-i32::try_from(e.display_offset()).unwrap_or(i32::MAX));
                 }
             });
             let _ = self.pane.write(&bytes);
@@ -509,7 +509,7 @@ impl TerminalView {
         self.pane.with_emulator(|e: &mut Emulator| {
             e.clear_selection();
             if e.display_offset() > 0 {
-                e.scroll(-(e.display_offset() as i32));
+                e.scroll(-i32::try_from(e.display_offset()).unwrap_or(i32::MAX));
             }
         });
         let _ = self.pane.write(text.as_bytes());
@@ -554,9 +554,9 @@ impl TerminalView {
                 MouseButton::Left => MouseButtonKind::Left,
                 MouseButton::Middle => MouseButtonKind::Middle,
                 MouseButton::Right => MouseButtonKind::Right,
-                _ => return,
+                MouseButton::Navigate(_) => return,
             };
-            self.pane.with_emulator(|e| e.clear_selection());
+            self.pane.with_emulator(kuntur_term::Emulator::clear_selection);
             self.mouse_button = Some(button);
             self.mouse_cell = Some((col, row));
             self.send_mouse(button, MouseAction::Press, (col, row), ev.modifiers, mode.sgr);
@@ -625,7 +625,7 @@ impl TerminalView {
             self.selecting = false;
             // Un clic sin arrastre no deja selección vacía.
             if self.pane.with_emulator(|e| e.selection_text().is_none()) {
-                self.pane.with_emulator(|e| e.clear_selection());
+                self.pane.with_emulator(kuntur_term::Emulator::clear_selection);
             }
         }
     }
@@ -633,7 +633,7 @@ impl TerminalView {
     fn on_wheel(&mut self, ev: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = self.metrics(window);
         let dy = f32::from(ev.delta.pixel_delta(m.line_h).y);
-        let lines = (dy / f32::from(m.line_h)).round() as i32;
+        let lines = crate::num::round_i32(dy / f32::from(m.line_h));
         if lines == 0 {
             return;
         }
@@ -676,7 +676,11 @@ impl Render for TerminalView {
         let focused = self.focus.is_focused(window);
         let links = self.underlined_links(&screen);
         let (family, font_size) = (self.font_family.clone(), px(self.font_size));
-        let (pane, bounds_cell, size_cell) = (self.pane.clone(), self.bounds.clone(), self.last_size.clone());
+        let (pane, bounds_cell, size_cell) = (
+            Arc::clone(&self.pane),
+            Rc::clone(&self.bounds),
+            Rc::clone(&self.last_size),
+        );
         let ghost = self
             .ghost
             .shown()
@@ -740,7 +744,7 @@ impl Render for TerminalView {
                             let _ = pane.resize(size);
                         }
                     },
-                    move |bounds, _, window, cx| {
+                    move |bounds, (), window, cx| {
                         // Texto por carácter / IME: solo la terminal que tiene el teclado lo recibe.
                         window.handle_input(&input_focus, ElementInputHandler::new(bounds, input_view), cx);
                         let style = TextStyleCfg {

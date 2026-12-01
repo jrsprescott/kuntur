@@ -92,7 +92,7 @@ pub fn agents_under(catalog: &Catalog, pid: u32, sys: &System) -> Vec<RunningAge
         .values()
         .map(|p| ProcInfo {
             pid: p.pid().as_u32(),
-            parent: p.parent().map(|pp| pp.as_u32()),
+            parent: p.parent().map(sysinfo::Pid::as_u32),
             name: p.name().to_string_lossy().into_owned(),
             cmd: p.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect(),
             start_time: p.start_time(),
@@ -110,7 +110,7 @@ mod tests {
             pid,
             parent: Some(parent),
             name: name.into(),
-            cmd: cmd.iter().map(|s| s.to_string()).collect(),
+            cmd: cmd.iter().map(std::string::ToString::to_string).collect(),
             start_time: start,
         }
     }

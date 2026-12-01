@@ -95,7 +95,7 @@ pub struct HookEvent {
 pub fn now_micros() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_micros() as u64)
+        .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))
 }
 
 impl HookEvent {
@@ -157,7 +157,7 @@ fn file_name(path: &str) -> String {
 }
 
 /// Resumen de lo que hace una herramienta: el comando de Bash, el archivo de Read/Edit, el patrón de
-/// Grep, la URL de WebFetch… `None` si no hay nada útil que mostrar.
+/// Grep, la URL de `WebFetch`… `None` si no hay nada útil que mostrar.
 pub fn tool_detail(tool: &str, input: &Value) -> Option<String> {
     let s = |k: &str| text(input, k);
     let detail = match tool {
@@ -243,6 +243,10 @@ pub fn from_statusline(input: &Value, pane: &str) -> Option<HookEvent> {
 }
 
 /// Texto corto que se muestra en la línea de estado de Claude Code: "Opus · contexto 23 % · 5 h 40 %".
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "porcentajes redondeados para mostrar: f64 → i64 con `as` satura"
+)]
 pub fn statusline_text(input: &Value) -> String {
     let mut parts = Vec::new();
     if let Some(model) = input.get("model").and_then(|m| text(m, "display_name")) {
@@ -367,14 +371,14 @@ mod tests {
             "model": {"display_name": "Opus"},
             "context_window": {"used_percentage": 23.4},
             "rate_limits": {
-                "five_hour": {"used_percentage": 40.2, "resets_at": 1738425600},
-                "seven_day": {"used_percentage": 12.0, "resets_at": 1738857600}
+                "five_hour": {"used_percentage": 40.2, "resets_at": 1_738_425_600},
+                "seven_day": {"used_percentage": 12.0, "resets_at": 1_738_857_600}
             }
         });
         let e = from_statusline(&input, "k").unwrap();
         let l = e.limits.unwrap();
         assert_eq!(l.five_hour_pct, Some(40.2));
-        assert_eq!(l.seven_day_resets_at, Some(1738857600));
+        assert_eq!(l.seven_day_resets_at, Some(1_738_857_600));
         assert_eq!(
             statusline_text(&input),
             "Opus · contexto 23 % · 5 h 40 % · semanal 12 %"

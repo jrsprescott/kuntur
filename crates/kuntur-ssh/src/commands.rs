@@ -51,7 +51,7 @@ pub fn parse_agents(output: &str) -> Vec<String> {
     REMOTE_AGENTS
         .iter()
         .filter(|a| found.contains(a))
-        .map(|a| a.to_string())
+        .map(std::string::ToString::to_string)
         .collect()
 }
 
@@ -87,6 +87,6 @@ mod tests {
     fn parsea_solo_las_lineas_marcadas() {
         let out = "Bienvenido a Ubuntu\nkuntur-agente:codex\r\nkuntur-agente:claude\nclaude\nkuntur-agente:otro\n";
         assert_eq!(parse_agents(out), vec!["claude", "codex"]);
-        assert!(parse_agents("").is_empty());
+        assert_eq!(parse_agents(""), [] as [std::string::String; 0]);
     }
 }

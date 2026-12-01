@@ -1,4 +1,4 @@
-//! LibreOffice (opcional): convierte PPTX/DOCX/XLSX a PDF en modo headless. Solo se usa si está
+//! `LibreOffice` (opcional): convierte PPTX/DOCX/XLSX a PDF en modo headless. Solo se usa si está
 //! instalado; si no, la vista previa ofrece "Abrir con su programa".
 
 use std::path::{Path, PathBuf};

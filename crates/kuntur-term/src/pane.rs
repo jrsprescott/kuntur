@@ -103,12 +103,10 @@ const PROMPT_HOOK: &str = concat!(
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn find_in_path(exe: &str) -> bool {
-    std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file()))
-        .unwrap_or(false)
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file()))
 }
 
-/// Un programa conectado a su emulador: local (ConPTY) o remoto (cualquier [`Transport`]).
+/// Un programa conectado a su emulador: local (`ConPTY`) o remoto (cualquier [`Transport`]).
 pub struct Pane {
     emulator: Arc<Mutex<Emulator>>,
     transport: Arc<dyn Transport>,
@@ -121,10 +119,20 @@ pub struct Pane {
     shell: Arc<Mutex<ShellState>>,
 }
 
+/// El transporte es un `dyn Transport`: se muestra si el programa sigue vivo y su carpeta.
+impl std::fmt::Debug for Pane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pane")
+            .field("exited", &self.exited.load(Ordering::SeqCst))
+            .field("cwd", &self.cwd.lock().ok().and_then(|c| c.clone()))
+            .finish_non_exhaustive()
+    }
+}
+
 impl Pane {
     /// Abre el programa en un PTY local. `on_change` se llama (desde otro hilo) cada vez que hay
     /// salida nueva.
-    pub fn spawn(opts: PaneOptions, on_change: impl Fn() + Send + 'static) -> anyhow::Result<Pane> {
+    pub fn spawn(opts: &PaneOptions, on_change: impl Fn() + Send + 'static) -> anyhow::Result<Pane> {
         let pair = native_pty_system().openpty(opts.size.into())?;
 
         let mut cmd = CommandBuilder::new(&opts.program);
@@ -173,16 +181,16 @@ impl Pane {
         let shell = Arc::new(Mutex::new(ShellState::default()));
 
         {
-            let agent_signal = agent_signal.clone();
-            let shell = shell.clone();
+            let agent_signal = Arc::clone(&agent_signal);
+            let shell = Arc::clone(&shell);
             let (emulator, transport, exited, title, clipboard, cwd, last_output) = (
-                emulator.clone(),
-                transport.clone(),
-                exited.clone(),
-                title.clone(),
-                clipboard.clone(),
-                cwd.clone(),
-                last_output.clone(),
+                Arc::clone(&emulator),
+                Arc::clone(&transport),
+                Arc::clone(&exited),
+                Arc::clone(&title),
+                Arc::clone(&clipboard),
+                Arc::clone(&cwd),
+                Arc::clone(&last_output),
             );
             thread::Builder::new().name("kuntur-pty-lector".into()).spawn(move || {
                 let mut buf = vec![0u8; 64 * 1024];
@@ -192,17 +200,20 @@ impl Pane {
                         Ok(0) | Err(_) => break,
                         Ok(n) => n,
                     };
-                    *last_output.lock().unwrap() = Instant::now();
+                    *last_output.lock().expect("mutex envenenado: otro hilo entró en pánico") = Instant::now();
                     // Antes del emulador y sin tocar los bytes, un único escáner: carpeta nueva
                     // (OSC 7 / 9;9), marcas de shell (OSC 133) y estado de un agente (OSC 7501). El
                     // emulador se alimenta por tramos para saber dónde quedó el cursor en cada marca.
                     let chunk = &buf[..n];
                     let events = {
-                        let mut emu = emulator.lock().unwrap();
+                        let mut emu = emulator.lock().expect("mutex envenenado: otro hilo entró en pánico");
                         let mut fed = 0;
                         for (end, ev) in scanner.feed_events(chunk) {
                             match ev {
-                                OscEvent::Cwd(dir) => *cwd.lock().unwrap() = Some(PathBuf::from(dir)),
+                                OscEvent::Cwd(dir) => {
+                                    *cwd.lock().expect("mutex envenenado: otro hilo entró en pánico") =
+                                        Some(PathBuf::from(dir));
+                                }
                                 OscEvent::Mark(mark) => {
                                     emu.feed(&chunk[fed..end]);
                                     fed = end;
@@ -212,9 +223,16 @@ impl Pane {
                                     if mark == crate::shell::ShellMark::PromptStart {
                                         emu.mouse_off_if_on();
                                     }
-                                    shell.lock().unwrap().apply(mark, emu.cursor_abs());
+                                    shell
+                                        .lock()
+                                        .expect("mutex envenenado: otro hilo entró en pánico")
+                                        .apply(mark, emu.cursor_abs());
                                 }
-                                OscEvent::Agent(signal) => *agent_signal.lock().unwrap() = Some(signal),
+                                OscEvent::Agent(signal) => {
+                                    *agent_signal
+                                        .lock()
+                                        .expect("mutex envenenado: otro hilo entró en pánico") = Some(signal);
+                                }
                             }
                         }
                         emu.feed(&chunk[fed..]);
@@ -226,8 +244,12 @@ impl Pane {
                             Event::PtyWrite(s) => {
                                 let _ = transport.write(s.as_bytes());
                             }
-                            Event::ClipboardStore(_, text) => *clipboard.lock().unwrap() = Some(text),
-                            Event::Title(t) => *title.lock().unwrap() = Some(t),
+                            Event::ClipboardStore(_, text) => {
+                                *clipboard.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(text);
+                            }
+                            Event::Title(t) => {
+                                *title.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(t);
+                            }
                             _ => {}
                         }
                     }
@@ -258,28 +280,45 @@ impl Pane {
 
     /// Pega texto respetando el modo bracketed paste del programa.
     pub fn paste(&self, text: &str) -> std::io::Result<()> {
-        let bracketed = self.emulator.lock().unwrap().mode().contains(TermMode::BRACKETED_PASTE);
+        let bracketed = self
+            .emulator
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .mode()
+            .contains(TermMode::BRACKETED_PASTE);
         self.write(&paste_bytes(text, bracketed))
     }
 
     pub fn resize(&self, size: GridSize) -> anyhow::Result<()> {
         self.transport.resize(size)?;
-        self.emulator.lock().unwrap().resize(size);
+        self.emulator
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .resize(size);
         Ok(())
     }
 
     /// Acceso al emulador (selección, scroll, captura de pantalla).
     pub fn with_emulator<R>(&self, f: impl FnOnce(&mut Emulator) -> R) -> R {
-        f(&mut self.emulator.lock().unwrap())
+        f(&mut self
+            .emulator
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico"))
     }
 
     /// Texto que un programa pidió copiar con OSC 52 (la UI lo pasa al portapapeles de Windows).
     pub fn take_clipboard_request(&self) -> Option<String> {
-        self.clipboard.lock().unwrap().take()
+        self.clipboard
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .take()
     }
 
     pub fn title(&self) -> Option<String> {
-        self.title.lock().unwrap().clone()
+        self.title
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .clone()
     }
 
     /// PID del programa (el shell de la sesión); `None` si es remoto.
@@ -289,30 +328,45 @@ impl Pane {
 
     /// Carpeta actual informada por el shell (OSC 7 / OSC 9;9); `None` hasta el primer aviso.
     pub fn cwd(&self) -> Option<PathBuf> {
-        self.cwd.lock().unwrap().clone()
+        self.cwd
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .clone()
     }
 
     /// Último estado de agente informado por OSC 7501 desde la llamada anterior (y lo olvida).
     pub fn take_agent_signal(&self) -> Option<AgentSignal> {
-        self.agent_signal.lock().unwrap().take()
+        self.agent_signal
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .take()
     }
 
     /// Estado de la integración de shell (OSC 133).
     pub fn shell_state(&self) -> ShellState {
-        self.shell.lock().unwrap().clone()
+        self.shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .clone()
     }
 
     /// Bloques visibles en pantalla: (fila inicial, fila final, código de salida), recortados a
     /// las filas visibles.
     pub fn visible_blocks(&self) -> Vec<(usize, usize, Option<i32>)> {
-        let blocks = self.shell.lock().unwrap().blocks.clone();
+        let blocks = self
+            .shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .blocks
+            .clone();
         self.with_emulator(|e| {
-            let rows = e.term().screen_lines() as i64;
+            let rows = i64::try_from(e.term().screen_lines()).unwrap_or(i64::MAX);
             blocks
                 .iter()
                 .filter_map(|b| {
                     let (top, bottom) = (e.abs_to_row(b.start), e.abs_to_row(b.end));
-                    (bottom >= 0 && top < rows).then(|| (top.max(0) as usize, bottom.min(rows - 1) as usize, b.exit))
+                    let row = |r: i64| usize::try_from(r).unwrap_or(0);
+                    (bottom >= 0 && top < rows).then(|| (row(top.max(0)), row(bottom.min(rows - 1)), b.exit))
                 })
                 .collect()
         })
@@ -321,14 +375,18 @@ impl Pane {
     /// Lo que el usuario lleva escrito en el prompt; `None` si el shell no está esperando entrada
     /// (corre un comando, `claude`, `vim`…), si no informa marcas OSC 133 o si no se puede leer.
     pub fn prompt_input(&self) -> Option<InputLine> {
-        let start = self.shell.lock().unwrap().at_input()?;
+        let start = self
+            .shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .at_input()?;
         self.with_emulator(|e| e.input_since(start))
     }
 
     /// El usuario envió la línea con Enter: desde aquí corre un comando (marca `C` de Kuntur).
     pub fn mark_command_start(&self) {
         let at = self.with_emulator(|e| e.cursor_abs());
-        let mut shell = self.shell.lock().unwrap();
+        let mut shell = self.shell.lock().expect("mutex envenenado: otro hilo entró en pánico");
         if shell.phase == ShellPhase::Input {
             shell.command_started(at);
         }
@@ -336,7 +394,10 @@ impl Pane {
 
     /// Tiempo desde la última salida del programa.
     pub fn last_output_age(&self) -> Duration {
-        self.last_output.lock().unwrap().elapsed()
+        self.last_output
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .elapsed()
     }
 
     pub fn has_exited(&self) -> bool {
@@ -364,11 +425,17 @@ mod transport_tests {
 
     impl Transport for Recorder {
         fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
-            self.written.lock().unwrap().extend_from_slice(bytes);
+            self.written
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .extend_from_slice(bytes);
             Ok(())
         }
         fn resize(&self, size: GridSize) -> anyhow::Result<()> {
-            self.sizes.lock().unwrap().push(size);
+            self.sizes
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .push(size);
             Ok(())
         }
         fn kill(&self) {
@@ -393,7 +460,7 @@ mod transport_tests {
         // Texto, la carpeta por OSC 7 (como un bash remoto) y una consulta de posición del cursor.
         let salida = b"hola remoto\r\n\x1b]7;file://servidor/var/www\x07\x1b[6n".to_vec();
         let pane = Pane::with_transport(
-            rec.clone(),
+            Arc::<Recorder>::clone(&rec),
             Box::new(std::io::Cursor::new(salida)),
             GridSize::new(80, 24),
             || {},
@@ -404,11 +471,25 @@ mod transport_tests {
         assert_eq!(pane.cwd().as_deref(), Some(std::path::Path::new("/var/www")));
         assert_eq!(pane.pid(), None);
         // La respuesta del emulador (posición del cursor) vuelve por el transporte.
-        assert!(String::from_utf8_lossy(&rec.written.lock().unwrap()).contains("R"));
+        assert!(
+            String::from_utf8_lossy(&rec.written.lock().expect("mutex envenenado: otro hilo entró en pánico"))
+                .contains('R')
+        );
         pane.write(b"ls\r").unwrap();
-        assert!(rec.written.lock().unwrap().ends_with(b"ls\r"));
+        assert!(
+            rec.written
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .ends_with(b"ls\r")
+        );
         pane.resize(GridSize::new(100, 30)).unwrap();
-        assert_eq!(rec.sizes.lock().unwrap().as_slice(), &[GridSize::new(100, 30)]);
+        assert_eq!(
+            rec.sizes
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .as_slice(),
+            &[GridSize::new(100, 30)]
+        );
         drop(pane);
         assert!(
             rec.killed.load(Ordering::SeqCst),
@@ -482,7 +563,7 @@ mod tests {
             size: GridSize::new(80, 24),
             env: Vec::new(),
         };
-        let pane = Pane::spawn(opts, || {}).expect("no se pudo abrir el PTY");
+        let pane = Pane::spawn(&opts, || {}).expect("no se pudo abrir el PTY");
         assert!(wait_for(&pane, "hola-kuntur"));
     }
 
@@ -495,7 +576,7 @@ mod tests {
             size: GridSize::new(80, 24),
             env: Vec::new(),
         };
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         pane.write(b"echo teclado-ok\r").unwrap();
         assert!(wait_for(&pane, "teclado-ok"));
     }
@@ -520,7 +601,7 @@ mod tests {
             size: GridSize::new(80, 24),
             env: Vec::new(),
         };
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         assert!(pane.pid().is_some_and(|p| p > 0));
         assert_eq!(wait_cwd(&pane).as_deref(), Some(std::path::Path::new(r"C:\Windows")));
         assert!(wait_for(&pane, "listo-osc"));
@@ -537,7 +618,7 @@ mod tests {
         let mut opts = PaneOptions::default_shell(GridSize::new(120, 30));
         assert!(opts.args.iter().any(|a| a == "-NoExit"));
         opts.cwd = Some(dir.clone());
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         let got = wait_cwd(&pane).expect("PowerShell no informó la carpeta");
         let norm = |p: &std::path::Path| p.to_string_lossy().trim_end_matches('\\').to_lowercase();
         assert_eq!(norm(&got), norm(&dir));
@@ -556,7 +637,7 @@ mod tests {
         opts.program = "powershell.exe".into();
         opts.args.insert(1, "-NoProfile".into());
         opts.cwd = Some(dir.clone());
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         let got = wait_cwd(&pane).expect("Windows PowerShell no informó la carpeta");
         assert!(
             got.to_string_lossy()
@@ -576,7 +657,7 @@ mod tests {
         false
     }
 
-    /// OSC 133 de verdad a través de ConPTY con Windows PowerShell 5.1: Kuntur sabe dónde empieza
+    /// OSC 133 de verdad a través de `ConPTY` con Windows PowerShell 5.1: Kuntur sabe dónde empieza
     /// la entrada, lee lo escrito y recibe el código de salida del comando.
     #[test]
     fn powershell_marca_el_prompt_con_osc_133() {
@@ -584,7 +665,7 @@ mod tests {
         opts.program = "powershell.exe".into();
         opts.args.insert(1, "-NoProfile".into());
         opts.cwd = Some(std::env::current_dir().unwrap());
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         assert!(
             wait_until(|| pane.prompt_input().is_some()),
             "no llegó la marca B: {:?}",
@@ -638,7 +719,7 @@ mod tests {
             size: GridSize::new(80, 24),
             env: Vec::new(),
         };
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         assert!(wait_for(&pane, "PATHLEN="), "PowerShell no respondió");
         let linea = pane.with_emulator(|e| {
             (0..24)
@@ -662,7 +743,7 @@ mod tests {
             size: GridSize::new(80, 24),
             env: vec![("KUNTUR_PRUEBA".into(), "valor-123".into())],
         };
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         assert!(wait_for(&pane, "VAR=valor-123"));
         assert!(wait_for(&pane, "listo-7501"));
         let signal = pane.take_agent_signal().expect("llegó la señal");

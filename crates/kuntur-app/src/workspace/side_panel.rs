@@ -1,6 +1,7 @@
 //! Panel izquierdo: agentes corriendo (buscador, filtros, lista), agentes instalados con anillo de
 //! límite y "Archivos". Completo (240 px, o el ancho que se le dé arrastrando su borde) ↔ compacto
 //! (56 px, solo íconos); nunca se oculta.
+#![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -92,7 +93,7 @@ pub(super) fn icon_badge(icon: Option<AgentIcon>, letter: char, color: u32, size
 fn ring(pct: f32, color: Hsla, track: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| {},
-        move |bounds, _, window, _| {
+        move |bounds, (), window, _| {
             let stroke = 2.0;
             let size = bounds.size.width.min(bounds.size.height).as_f32();
             let r = (size - stroke) / 2.0;
@@ -378,9 +379,13 @@ impl Workspace {
         let hover = c.hover;
         let detail = r.detail();
         let attention = r.needs_user();
-        let subs = r.exact.as_ref().map(|e| e.subagent_counts()).filter(|(_, n)| *n > 0);
+        let subs = r
+            .exact
+            .as_ref()
+            .map(kuntur_agents::PaneAgent::subagent_counts)
+            .filter(|(_, n)| *n > 0);
         let main = h_flex()
-            .id(("agent", r.key() as usize))
+            .id(("agent", usize::try_from(r.key()).unwrap_or(usize::MAX)))
             .relative()
             .h(px(44.))
             .px(px(8.))
@@ -441,7 +446,7 @@ impl Workspace {
                                 div()
                                     .min_w_0()
                                     .max_w(px(96.))
-                                    .when(r.exact.is_some(), |this| this.flex_shrink_0())
+                                    .when(r.exact.is_some(), gpui_kit::Styled::flex_shrink_0)
                                     .overflow_hidden()
                                     .text_ellipsis()
                                     .child(r.session_name.clone()),
@@ -658,7 +663,7 @@ impl Workspace {
                 let is_active = Some(sid) == active;
                 let tip: SharedString = format!("{} · {} · {}", r.name(), r.place(), r.detail()).into();
                 div()
-                    .id(("compact-agent", r.key() as usize))
+                    .id(("compact-agent", usize::try_from(r.key()).unwrap_or(usize::MAX)))
                     .relative()
                     .w(px(PANEL_COMPACT))
                     .h(px(38.))

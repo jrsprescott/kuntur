@@ -21,7 +21,7 @@ pub const LOCAL_PROVIDERS: [&str; 9] = [
     "local",
 ];
 
-/// ¿El modelo corre en la PC? Por su prefijo `proveedor/` (como los registra OpenCode) o por una
+/// ¿El modelo corre en la PC? Por su prefijo `proveedor/` (como los registra `OpenCode`) o por una
 /// dirección local (`localhost`, `127.0.0.1`).
 pub fn is_local_model(model: &str) -> bool {
     let lower = model.trim().to_ascii_lowercase();
@@ -80,6 +80,7 @@ impl PriceTable {
     }
 
     /// `self` con las entradas de `user` encima (las del usuario ganan para el mismo modelo).
+    #[must_use]
     pub fn with_overrides(mut self, user: PriceTable) -> Self {
         self.prices.retain(|p| !user.prices.iter().any(|u| u.model == p.model));
         let mut prices = user.prices;
@@ -111,6 +112,11 @@ impl PriceTable {
 
     /// Costo estimado del registro en micro-dólares (`None` si el modelo no tiene precio). Los
     /// modelos locales cuestan cero.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "costo positivo redondeado a micro-dólares: f64 → entero con `as` satura (y NaN → 0)"
+    )]
     pub fn estimate(&self, r: &UsageRecord) -> Option<u64> {
         if is_local_model(&r.model) {
             return Some(0);

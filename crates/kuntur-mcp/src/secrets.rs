@@ -15,6 +15,7 @@ pub trait SecretStore: Send + Sync {
 }
 
 #[cfg(windows)]
+#[derive(Debug)]
 pub struct WindowsCredentials {
     store: Arc<keyring_core::CredentialStore>,
 }
@@ -58,6 +59,14 @@ pub struct MemorySecrets {
     map: Mutex<HashMap<String, String>>,
 }
 
+/// Sin los valores: solo cuántos hay (un `Debug` derivado imprimiría los secretos en un log).
+impl std::fmt::Debug for MemorySecrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let count = self.map.lock().map_or(0, |m| m.len());
+        f.debug_struct("MemorySecrets").field("secretos", &count).finish()
+    }
+}
+
 impl MemorySecrets {
     pub fn new() -> Self {
         Self::default()
@@ -66,16 +75,26 @@ impl MemorySecrets {
 
 impl SecretStore for MemorySecrets {
     fn get(&self, account: &str) -> Option<String> {
-        self.map.lock().unwrap().get(account).cloned()
+        self.map
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .get(account)
+            .cloned()
     }
 
     fn set(&self, account: &str, secret: &str) -> anyhow::Result<()> {
-        self.map.lock().unwrap().insert(account.into(), secret.into());
+        self.map
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .insert(account.into(), secret.into());
         Ok(())
     }
 
     fn delete(&self, account: &str) {
-        self.map.lock().unwrap().remove(account);
+        self.map
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .remove(account);
     }
 }
 

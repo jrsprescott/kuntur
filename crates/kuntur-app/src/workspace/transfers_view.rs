@@ -90,7 +90,10 @@ impl Workspace {
         let id = job.id;
         let (status, color): (String, Hsla) = match &job.state {
             JobState::Queued => ("en espera".into(), c.muted),
-            JobState::Running => (format!("{} %", (job.fraction() * 100.0).round() as u32), c.text),
+            JobState::Running => (
+                format!("{} %", crate::num::round_u32(f64::from(job.fraction()) * 100.0)),
+                c.text,
+            ),
             JobState::Asking => ("ya existe".into(), c.warn),
             JobState::Done => ("listo".into(), c.ok),
             JobState::Skipped => ("omitido".into(), c.muted),
@@ -107,7 +110,7 @@ impl Workspace {
         let hover = c.hover;
 
         let line = h_flex()
-            .id(("transfer", id as usize))
+            .id(("transfer", usize::try_from(id).unwrap_or(usize::MAX)))
             .h(px(22.))
             .px(px(4.))
             .gap(px(6.))
@@ -129,7 +132,7 @@ impl Workspace {
             .when(cancellable, |this| {
                 this.child(
                     div()
-                        .id(("transfer-cancel", id as usize))
+                        .id(("transfer-cancel", usize::try_from(id).unwrap_or(usize::MAX)))
                         .flex_shrink_0()
                         .size(px(18.))
                         .flex()
@@ -179,11 +182,13 @@ impl Workspace {
         let ask = (job.state == JobState::Asking).then(|| {
             let suffix = if for_all { " (todos)" } else { "" };
             let choice = |key: &'static str, label: &'static str, conflict: Conflict, color: Hsla| {
-                small_button((key, id as usize), label, color, c).on_click(cx.listener(move |this, _, _, cx| {
-                    this.files.transfers.resolve(id, conflict, for_all);
-                    this.start_transfer_poll(cx);
-                    cx.notify();
-                }))
+                small_button((key, usize::try_from(id).unwrap_or(usize::MAX)), label, color, c).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.files.transfers.resolve(id, conflict, for_all);
+                        this.start_transfer_poll(cx);
+                        cx.notify();
+                    },
+                ))
             };
             v_flex()
                 .px(px(22.))

@@ -60,6 +60,22 @@ impl Rng {
             .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) % n.max(1)
     }
+
+    /// Índice al azar menor que `len` (consume un número, como `below`).
+    fn index(&mut self, len: usize) -> usize {
+        let n = u64::try_from(len).expect("las listas sintéticas son cortas");
+        usize::try_from(self.below(n)).expect("menor que la longitud de la lista")
+    }
+
+    /// Un elemento al azar de la lista.
+    fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+        items[self.index(items.len())]
+    }
+
+    /// Como `below`, para sumar a segundos (`i64`).
+    fn below_secs(&mut self, n: u64) -> i64 {
+        i64::try_from(self.below(n)).expect("menor que n, que cabe en i64")
+    }
 }
 
 /// Comandos de los últimos `DAYS` días hasta `now` (ninguno posterior), del más nuevo al más viejo.
@@ -70,13 +86,13 @@ pub fn records(now: i64) -> Vec<Arc<AuditRecord>> {
     for day in 0..DAYS {
         let per_day = 2 + rng.below(9);
         for i in 0..per_day {
-            let ts = now - day * 86_400 - rng.below(86_400) as i64 - 60;
+            let ts = now - day * 86_400 - rng.below_secs(86_400) - 60;
             let codex = rng.below(100) < 35;
             let (agent, command, tool) = if codex {
-                let c = CODEX_COMMANDS[rng.below(CODEX_COMMANDS.len() as u64) as usize];
+                let c = rng.pick(&CODEX_COMMANDS);
                 (AgentKind::Codex, c, "shell_command")
             } else {
-                let c = CLAUDE_COMMANDS[rng.below(CLAUDE_COMMANDS.len() as u64) as usize];
+                let c = rng.pick(&CLAUDE_COMMANDS);
                 let tool = if c.contains('-') && c.starts_with(char::is_uppercase) {
                     "PowerShell"
                 } else {
@@ -84,8 +100,8 @@ pub fn records(now: i64) -> Vec<Arc<AuditRecord>> {
                 };
                 (AgentKind::ClaudeCode, c, tool)
             };
-            let folder = FOLDERS[rng.below(FOLDERS.len() as u64) as usize];
-            let chat = rng.below(CHATS.len() as u64) as usize;
+            let folder = rng.pick(&FOLDERS);
+            let chat = rng.index(CHATS.len());
             out.push(Arc::new(AuditRecord {
                 ts,
                 agent,
@@ -111,7 +127,7 @@ mod tests {
         let now = 1_795_000_000;
         let a = records(now);
         assert_eq!(a, records(now));
-        assert!(a.len() > 2 * DAYS as usize);
+        assert!(a.len() > 2 * usize::try_from(DAYS).expect("DAYS es positivo"));
         assert!(a.iter().all(|r| r.ts < now && r.ts > now - (DAYS + 1) * 86_400));
         assert!(a.windows(2).all(|w| w[0].ts >= w[1].ts));
         assert!(a.iter().any(|r| r.agent == AgentKind::Codex));

@@ -91,6 +91,10 @@ pub struct Job {
 
 impl Job {
     /// Avance de 0.0 a 1.0.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "fracción de 0 a 1 para la barra: f64 → f32 basta"
+    )]
     pub fn fraction(&self) -> f32 {
         if self.state == JobState::Done {
             return 1.0;
@@ -117,7 +121,7 @@ pub struct Summary {
 }
 
 /// La cola en sí (sin hilos ni archivos).
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Queue {
     jobs: Vec<Job>,
     next_id: JobId,
@@ -184,12 +188,11 @@ impl Queue {
     pub fn on_conflict(&mut self, id: JobId) -> Option<Conflict> {
         let policy = self.policy;
         let job = self.get_mut(id)?;
-        match job.choice.or(policy) {
-            Some(c) => Some(c),
-            None => {
-                job.state = JobState::Asking;
-                None
-            }
+        if let Some(c) = job.choice.or(policy) {
+            Some(c)
+        } else {
+            job.state = JobState::Asking;
+            None
         }
     }
 
@@ -258,7 +261,7 @@ impl Queue {
     }
 
     pub(crate) fn cancel_flag(&self, id: JobId) -> Option<Arc<AtomicBool>> {
-        self.get(id).map(|j| j.cancel.clone())
+        self.get(id).map(|j| Arc::clone(&j.cancel))
     }
 
     /// Quita de la lista lo terminado (hecho, omitido, cancelado o con error).
@@ -301,7 +304,7 @@ impl Queue {
         state: JobState,
     ) {
         let id = self.push(direction, name, name, dest_dir);
-        let j = self.get_mut(id).unwrap();
+        let j = self.get_mut(id).expect("el trabajo recién agregado está en la cola");
         j.total = total;
         j.done = done;
         j.state = state;
@@ -317,8 +320,18 @@ struct Inner {
     worker: AtomicBool,
 }
 
+/// Los extremos son `dyn FileSystem`: se muestran la cola y si el trabajador está activo.
+impl std::fmt::Debug for Inner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Inner")
+            .field("queue", &self.queue)
+            .field("worker", &self.worker)
+            .finish_non_exhaustive()
+    }
+}
+
 /// La cola con su hilo trabajador. Clonar comparte la misma cola.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Transfers {
     inner: Arc<Inner>,
 }
@@ -354,54 +367,102 @@ impl Transfers {
             .inner
             .queue
             .lock()
-            .unwrap()
+            .expect("mutex envenenado: otro hilo entró en pánico")
             .push(direction, source, &name, dest_dir);
-        self.inner.ends.lock().unwrap().insert(id, (src, dst));
+        self.inner
+            .ends
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .insert(id, (src, dst));
         self.kick();
         id
     }
 
     pub fn resolve(&self, id: JobId, choice: Conflict, for_all: bool) {
-        self.inner.queue.lock().unwrap().resolve(id, choice, for_all);
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .resolve(id, choice, for_all);
         self.kick();
     }
 
     pub fn cancel(&self, id: JobId) {
-        self.inner.queue.lock().unwrap().cancel(id);
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .cancel(id);
     }
 
     pub fn clear_finished(&self) {
-        let mut q = self.inner.queue.lock().unwrap();
+        let mut q = self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico");
         q.clear_finished();
         let alive: Vec<JobId> = q.jobs().iter().map(|j| j.id).collect();
-        self.inner.ends.lock().unwrap().retain(|id, _| alive.contains(id));
+        self.inner
+            .ends
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .retain(|id, _| alive.contains(id));
     }
 
     /// Copia de los trabajos para dibujar.
     pub fn snapshot(&self) -> Vec<Job> {
-        self.inner.queue.lock().unwrap().jobs().to_vec()
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .jobs()
+            .to_vec()
     }
 
     pub fn summary(&self) -> Summary {
-        self.inner.queue.lock().unwrap().summary()
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .summary()
     }
 
     pub fn job(&self, id: JobId) -> Option<Job> {
-        self.inner.queue.lock().unwrap().get(id).cloned()
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .get(id)
+            .cloned()
     }
 
     pub fn is_busy(&self) -> bool {
-        self.inner.queue.lock().unwrap().is_busy()
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .is_busy()
     }
 
     /// Acceso directo a la cola (pruebas de humo con datos sintéticos).
     pub fn with_queue<R>(&self, f: impl FnOnce(&mut Queue) -> R) -> R {
-        f(&mut self.inner.queue.lock().unwrap())
+        f(&mut self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico"))
     }
 
     /// Arranca el hilo trabajador si no está corriendo.
     fn kick(&self) {
-        if !self.inner.queue.lock().unwrap().has_queued() {
+        if !self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .has_queued()
+        {
             return;
         }
         if self
@@ -423,36 +484,67 @@ impl Transfers {
 
     fn work(&self) {
         loop {
-            let next = self.inner.queue.lock().unwrap().take_next();
-            match next {
-                Some(id) => self.run(id),
-                None => {
-                    self.inner.worker.store(false, Ordering::SeqCst);
-                    // Por si llegó algo entre "no hay nada" y soltar la marca.
-                    let again = self.inner.queue.lock().unwrap().has_queued();
-                    if !again
-                        || self
-                            .inner
-                            .worker
-                            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-                            .is_err()
-                    {
-                        return;
-                    }
+            let next = self
+                .inner
+                .queue
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .take_next();
+            if let Some(id) = next {
+                self.run(id);
+            } else {
+                self.inner.worker.store(false, Ordering::SeqCst);
+                // Por si llegó algo entre "no hay nada" y soltar la marca.
+                let again = self
+                    .inner
+                    .queue
+                    .lock()
+                    .expect("mutex envenenado: otro hilo entró en pánico")
+                    .has_queued();
+                if !again
+                    || self
+                        .inner
+                        .worker
+                        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                        .is_err()
+                {
+                    return;
                 }
             }
         }
     }
 
     fn run(&self, id: JobId) {
-        let ends = self.inner.ends.lock().unwrap().get(&id).cloned();
-        let job = self.inner.queue.lock().unwrap().get(id).cloned();
+        let ends = self
+            .inner
+            .ends
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .get(&id)
+            .cloned();
+        let job = self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .get(id)
+            .cloned();
         let (Some((src, dst)), Some(job)) = (ends, job) else {
             return;
         };
-        let cancel = self.inner.queue.lock().unwrap().cancel_flag(id).unwrap_or_default();
+        let cancel = self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .cancel_flag(id)
+            .unwrap_or_default();
         let result = self.run_job(&job, src.as_ref(), dst.as_ref(), &cancel);
-        let mut q = self.inner.queue.lock().unwrap();
+        let mut q = self
+            .inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico");
         match result {
             Ok(Step::Copied) => q.finish(id, Ok(())),
             Ok(Step::Asking) => {}
@@ -461,6 +553,10 @@ impl Transfers {
         }
     }
 
+    #[expect(
+        clippy::similar_names,
+        reason = "`dst` es el sistema de archivos de destino y `dest` la ruta: el vocabulario del módulo"
+    )]
     fn run_job(&self, job: &Job, src: &dyn FileSystem, dst: &dyn FileSystem, cancel: &AtomicBool) -> io::Result<Step> {
         let id = job.id;
         let Some(origin) = src.stat(&job.source)? else {
@@ -471,7 +567,11 @@ impl Transfers {
         } else {
             origin.size
         };
-        self.inner.queue.lock().unwrap().set_total(id, total);
+        self.inner
+            .queue
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .set_total(id, total);
 
         if dst.stat(&job.dest_dir)?.is_none() {
             dst.create_dir_all(&job.dest_dir)?;
@@ -482,14 +582,23 @@ impl Transfers {
             return Err(io::Error::other("no se puede copiar una carpeta dentro de sí misma"));
         }
         if let Some(existing) = dst.stat(&dest)? {
-            let choice = self.inner.queue.lock().unwrap().on_conflict(id);
+            let choice = self
+                .inner
+                .queue
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .on_conflict(id);
             match choice {
                 None => return Ok(Step::Asking),
                 Some(Conflict::Skip) => return Ok(Step::Skipped),
                 Some(Conflict::Rename) => {
                     name = conflict_name(&name, |n| dst.exists(&dst.join(&job.dest_dir, n)).unwrap_or(true));
                     dest = dst.join(&job.dest_dir, &name);
-                    self.inner.queue.lock().unwrap().rename_to(id, &name);
+                    self.inner
+                        .queue
+                        .lock()
+                        .expect("mutex envenenado: otro hilo entró en pánico")
+                        .rename_to(id, &name);
                 }
                 Some(Conflict::Overwrite) => {
                     if same_path(&dest, &job.source) && job.direction == Direction::Copy {
@@ -506,7 +615,11 @@ impl Transfers {
         let mut copied = 0u64;
         let mut report = |n: u64| {
             copied += n;
-            self.inner.queue.lock().unwrap().progress(id, copied);
+            self.inner
+                .queue
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .progress(id, copied);
         };
         copy_tree(src, &job.source, origin.is_dir, dst, &dest, &mut report, cancel)?;
         Ok(Step::Copied)
@@ -704,6 +817,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "prueba con varios trabajos (a, b, c…) a la vista"
+    )]
     fn sube_archivo_y_carpeta_y_resuelve_conflictos() {
         let local: Arc<dyn FileSystem> = Arc::new(LocalFs);
         let mem = MemoryFs::new(Some("demo@servidor"), "/home/demo");
@@ -717,8 +834,20 @@ mod tests {
         std::fs::write(LocalFs.join(&LocalFs.join(&dir, "css"), "a.css"), "b{}").unwrap();
 
         let t = Transfers::new();
-        let a = t.enqueue(Direction::Upload, local.clone(), &file, remote.clone(), "/home/demo");
-        let b = t.enqueue(Direction::Upload, local.clone(), &dir, remote.clone(), "/srv/nueva");
+        let a = t.enqueue(
+            Direction::Upload,
+            Arc::clone(&local),
+            &file,
+            Arc::clone(&remote),
+            "/home/demo",
+        );
+        let b = t.enqueue(
+            Direction::Upload,
+            Arc::clone(&local),
+            &dir,
+            Arc::clone(&remote),
+            "/srv/nueva",
+        );
         wait("subidas", || !t.is_busy());
         assert_eq!(t.job(a).unwrap().state, JobState::Done);
         assert_eq!(t.job(a).unwrap().done, 200_000);
@@ -728,7 +857,13 @@ mod tests {
         assert_eq!(mem.read("/srv/nueva/web/css/a.css").unwrap(), b"b{}");
 
         // Otra vez: el destino existe → pregunta; renombrar guarda "informe (1).txt".
-        let c = t.enqueue(Direction::Upload, local.clone(), &file, remote.clone(), "/home/demo");
+        let c = t.enqueue(
+            Direction::Upload,
+            Arc::clone(&local),
+            &file,
+            Arc::clone(&remote),
+            "/home/demo",
+        );
         wait("pregunta", || t.job(c).unwrap().state == JobState::Asking);
         assert!(!t.is_busy(), "la pregunta no frena la cola");
         t.resolve(c, Conflict::Rename, false);
@@ -738,12 +873,24 @@ mod tests {
 
         // Sobrescribir y omitir.
         std::fs::write(&file, "corto").unwrap();
-        let d = t.enqueue(Direction::Upload, local.clone(), &file, remote.clone(), "/home/demo");
+        let d = t.enqueue(
+            Direction::Upload,
+            Arc::clone(&local),
+            &file,
+            Arc::clone(&remote),
+            "/home/demo",
+        );
         wait("pregunta 2", || t.job(d).unwrap().state == JobState::Asking);
         t.resolve(d, Conflict::Overwrite, false);
         wait("sobrescrito", || t.job(d).unwrap().state == JobState::Done);
         assert_eq!(mem.read("/home/demo/informe.txt").unwrap(), b"corto");
-        let e = t.enqueue(Direction::Upload, local.clone(), &file, remote.clone(), "/home/demo");
+        let e = t.enqueue(
+            Direction::Upload,
+            Arc::clone(&local),
+            &file,
+            Arc::clone(&remote),
+            "/home/demo",
+        );
         wait("pregunta 3", || t.job(e).unwrap().state == JobState::Asking);
         t.resolve(e, Conflict::Skip, false);
         wait("omitido", || t.job(e).unwrap().state == JobState::Skipped);
@@ -836,7 +983,7 @@ mod tests {
         std::fs::write(&file, "hola").unwrap();
         let fs: Arc<dyn FileSystem> = Arc::new(LocalFs);
         let t = Transfers::new();
-        let id = t.enqueue(Direction::Copy, fs.clone(), &file, fs.clone(), &base);
+        let id = t.enqueue(Direction::Copy, Arc::clone(&fs), &file, Arc::clone(&fs), &base);
         wait("pregunta", || t.job(id).unwrap().state == JobState::Asking);
         t.resolve(id, Conflict::Overwrite, false);
         wait("omitido", || t.job(id).unwrap().state == JobState::Skipped);
@@ -844,7 +991,7 @@ mod tests {
         // Una carpeta dentro de sí misma: error claro.
         let sub = LocalFs.join(&base, "sub");
         std::fs::create_dir_all(&sub).unwrap();
-        let bad = t.enqueue(Direction::Copy, fs.clone(), &base, fs, &sub);
+        let bad = t.enqueue(Direction::Copy, Arc::clone(&fs), &base, fs, &sub);
         wait("error", || matches!(t.job(bad).unwrap().state, JobState::Failed(_)));
         let _ = std::fs::remove_dir_all(&base);
     }

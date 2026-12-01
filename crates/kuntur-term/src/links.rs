@@ -103,7 +103,7 @@ fn trim_end(s: &[char], start: usize, mut end: usize) -> usize {
 }
 
 fn digits(s: &[char]) -> Option<u32> {
-    if s.is_empty() || s.len() > 9 || !s.iter().all(|c| c.is_ascii_digit()) {
+    if s.is_empty() || s.len() > 9 || !s.iter().all(char::is_ascii_digit) {
         return None;
     }
     s.iter().collect::<String>().parse().ok()

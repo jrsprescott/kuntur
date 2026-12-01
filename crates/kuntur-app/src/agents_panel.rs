@@ -40,9 +40,9 @@ impl AgentRow {
     /// terminal.
     pub fn key(&self) -> u64 {
         if self.pid != 0 {
-            self.pid as u64
+            u64::from(self.pid)
         } else {
-            (1 << 40) | (self.session_id << 1) | self.docked as u64
+            (1 << 40) | (self.session_id << 1) | u64::from(self.docked)
         }
     }
 
@@ -146,7 +146,7 @@ pub fn ring_pct(limits: Option<&Limits>) -> Option<f32> {
     limits
         .and_then(|l| l.primary_pct)
         .filter(|p| p.is_finite())
-        .map(|p| p.clamp(0.0, 100.0) as f32)
+        .map(|p| crate::num::to_f32(p.clamp(0.0, 100.0)))
 }
 
 /// Nivel del anillo según el porcentaje usado: decide su color (acento / aviso / error).

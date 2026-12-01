@@ -1,6 +1,6 @@
 //! Vista previa de archivos de Kuntur (especificación §9 y §14), sin UI: qué tipo de archivo es,
 //! cómo leerlo con límites, el diff a colores (parseo de diff unificado, diff entre dos versiones y
-//! `git diff`), la vigilancia de cambios (`notify`), la detección de LibreOffice y qué páginas web
+//! `git diff`), la vigilancia de cambios (`notify`), la detección de `LibreOffice` y qué páginas web
 //! locales se abren dentro de Kuntur.
 
 pub mod diff;
@@ -25,16 +25,16 @@ pub fn file_url(path: &std::path::Path) -> String {
     for b in s.trim_start_matches('/').bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' | b':' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
+            _ => push_fmt(&mut out, format_args!("%{b:02X}")),
         }
     }
     out
 }
 
 /// Proceso sin ventana de consola (la app es de subsistema Windows: sin esto, `git` o
-/// LibreOffice abrirían una consola negra un instante).
+/// `LibreOffice` abrirían una consola negra un instante).
 pub(crate) fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
-    #[allow(unused_mut)]
+    #[cfg_attr(not(windows), expect(unused_mut, reason = "solo en Windows se le agregan banderas"))]
     let mut cmd = std::process::Command::new(program);
     #[cfg(windows)]
     {
@@ -43,6 +43,12 @@ pub(crate) fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> std::proce
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     cmd
+}
+
+/// Agrega texto con formato a `out` sin crear un `String` intermedio. Escribir en un `String` no
+/// puede fallar.
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = std::fmt::Write::write_fmt(out, args);
 }
 
 #[cfg(test)]

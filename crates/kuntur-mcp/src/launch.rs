@@ -53,11 +53,29 @@ pub struct LaunchInput<'a> {
     /// Claude Code: `--strict-mcp-config`.
     pub exclusive: bool,
     pub opencode_v2: bool,
-    /// OpenCode: claves extra para su configuración de la sesión (ajustes v0.2.1: proveedor y
+    /// `OpenCode`: claves extra para su configuración de la sesión (ajustes v0.2.1: proveedor y
     /// modelo de una IA local). Se combinan con los MCP en el mismo `opencode.json`.
     pub opencode_extra: Option<&'a serde_json::Value>,
     /// ¿El comando es un `.cmd`/`.bat` (como `npx` en Windows)? Entonces va con `cmd /c`.
     pub is_batch: &'a dyn Fn(&str) -> bool,
+}
+
+/// `is_batch` es una función: se muestran los demás campos.
+impl std::fmt::Debug for LaunchInput<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LaunchInput")
+            .field("cli", &self.cli)
+            .field("command", &self.command)
+            .field("args", &self.args)
+            .field("shell", &self.shell)
+            .field("servers", &self.servers)
+            .field("options", &self.options)
+            .field("session_dir", &self.session_dir)
+            .field("exclusive", &self.exclusive)
+            .field("opencode_v2", &self.opencode_v2)
+            .field("opencode_extra", &self.opencode_extra)
+            .finish_non_exhaustive()
+    }
 }
 
 fn ps_quote(s: &str) -> String {
@@ -86,18 +104,18 @@ fn env_script(dir: &Path, shell: ShellFlavor, vars: &[(String, String)]) -> Gene
     match shell {
         ShellFlavor::Cmd => GeneratedFile {
             path: dir.join("codex-entorno.cmd"),
-            contents: vars
-                .iter()
-                .map(|(k, v)| format!("@set \"{k}={}\"\r\n", v.replace('"', "")))
-                .collect(),
+            contents: vars.iter().fold(String::new(), |mut out, (k, v)| {
+                push_fmt(&mut out, format_args!("@set \"{k}={}\"\r\n", v.replace('"', "")));
+                out
+            }),
             bom: false,
         },
         _ => GeneratedFile {
             path: dir.join("codex-entorno.ps1"),
-            contents: vars
-                .iter()
-                .map(|(k, v)| format!("$env:{k} = {}\r\n", ps_quote(v)))
-                .collect(),
+            contents: vars.iter().fold(String::new(), |mut out, (k, v)| {
+                push_fmt(&mut out, format_args!("$env:{k} = {}\r\n", ps_quote(v)));
+                out
+            }),
             bom: true,
         },
     }
@@ -116,12 +134,11 @@ fn unset(shell: ShellFlavor, names: &[String]) -> Vec<String> {
     if names.is_empty() {
         return Vec::new();
     }
-    match shell {
-        ShellFlavor::Cmd => names.iter().map(|n| format!("set \"{n}=\"")).collect(),
-        _ => {
-            let list: Vec<String> = names.iter().map(|n| format!("Env:{n}")).collect();
-            vec![format!("Remove-Item {} -ErrorAction SilentlyContinue", list.join(", "))]
-        }
+    if shell == ShellFlavor::Cmd {
+        names.iter().map(|n| format!("set \"{n}=\"")).collect()
+    } else {
+        let list: Vec<String> = names.iter().map(|n| format!("Env:{n}")).collect();
+        vec![format!("Remove-Item {} -ErrorAction SilentlyContinue", list.join(", "))]
     }
 }
 
@@ -216,6 +233,12 @@ pub fn plan_launch(input: &LaunchInput) -> LaunchPlan {
     plan
 }
 
+/// Agrega texto con formato a `out` sin crear un `String` intermedio. Escribir en un `String` no
+/// puede fallar.
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = std::fmt::Write::write_fmt(out, args);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,7 +251,7 @@ mod tests {
                 kind: ResolvedKind::Stdio {
                     command: "npx".into(),
                     args: vec!["-y".into(), "srv".into()],
-                    env: Default::default(),
+                    env: std::collections::BTreeMap::default(),
                     secret_env: [("DB_PASSWORD".to_string(), "s3creto".to_string())].into(),
                 },
             },
@@ -237,8 +260,8 @@ mod tests {
                 kind: ResolvedKind::Stdio {
                     command: r"C:\h\srv.exe".into(),
                     args: vec![],
-                    env: Default::default(),
-                    secret_env: Default::default(),
+                    env: std::collections::BTreeMap::default(),
+                    secret_env: std::collections::BTreeMap::default(),
                 },
             },
         ]

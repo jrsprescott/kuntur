@@ -2,7 +2,7 @@
 //!
 //! Antes, si la fuente del tema no estaba instalada (Windows Server, Windows 10 sin Windows
 //! Terminal), la terminal caía en una fuente proporcional (Segoe UI) y las letras quedaban
-//! separadas en la cuadrícula. Ahora Kuntur trae sus propias fuentes, como WezTerm, Ghostty, Zed
+//! separadas en la cuadrícula. Ahora Kuntur trae sus propias fuentes, como `WezTerm`, Ghostty, Zed
 //! o Warp: el MSI las copia a `Program Files\Kuntur\fonts\<Familia>\` y Kuntur las carga **solo
 //! para sí mismo** (sin registrarlas en Windows) la primera vez que hacen falta. Así se ven igual en
 //! cualquier equipo, aunque no haya permisos ni fuentes de desarrollador instaladas.
@@ -219,7 +219,7 @@ pub fn available(family: &Family) -> bool {
 /// Carga una familia incluida en el sistema de texto (solo para Kuntur). `Ok(false)` si sus
 /// archivos no están en el disco.
 fn load(family: &'static Family, cx: &App) -> Result<bool, String> {
-    let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut loaded = LOADED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if loaded.contains(&family.name) {
         return Ok(true);
     }
@@ -261,17 +261,16 @@ fn resolve(candidates: &[&str], cx: &App) -> SharedString {
     while let Some(choice) = choose(&installed, rest, available) {
         match choice {
             Choice::Installed(name) => return name.into(),
-            Choice::Bundled(family) => match load(family, cx) {
-                Ok(true) => return family.name.into(),
-                // No se pudo leer: se prueba con la siguiente.
-                _ => {
-                    let pos = rest
-                        .iter()
-                        .position(|c| c.eq_ignore_ascii_case(family.name))
-                        .unwrap_or(0);
-                    rest = &rest[pos + 1..];
+            Choice::Bundled(family) => {
+                if let Ok(true) = load(family, cx) {
+                    return family.name.into();
                 }
-            },
+                let pos = rest
+                    .iter()
+                    .position(|c| c.eq_ignore_ascii_case(family.name))
+                    .unwrap_or(0);
+                rest = &rest[pos + 1..];
+            }
         }
     }
     SharedString::from(candidates.last().copied().unwrap_or("").to_string())
@@ -324,7 +323,7 @@ pub struct InstallReport {
     pub skipped: usize,
 }
 
-/// Nombre que Windows muestra en el registro: "JetBrains Mono Bold Italic (TrueType)".
+/// Nombre que Windows muestra en el registro: "`JetBrains` Mono Bold Italic (TrueType)".
 pub fn registry_name(family: &Family, file: &str) -> String {
     let stem = file.trim_end_matches(".ttf");
     let style = stem.rsplit('-').next().unwrap_or("Regular");
@@ -370,18 +369,23 @@ mod windows_install {
         let mut out = Vec::new();
         let mut key: HKEY = std::ptr::null_mut();
         let path = wide(FONTS_KEY);
-        if unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, KEY_READ, &mut key) } != ERROR_SUCCESS {
+        // SAFETY: `path` es UTF-16 terminado en 0 y vive durante la llamada; `key` es un HKEY válido
+        // para la salida; `root` es una de las raíces predefinidas.
+        if unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, KEY_READ, &raw mut key) } != ERROR_SUCCESS {
             return out;
         }
         let mut name = vec![0u16; 1024];
         for index in 0.. {
-            let mut len = name.len() as u32;
+            let mut len = u32::try_from(name.len()).expect("1024 caracteres caben en u32");
+            // SAFETY: `key` quedó abierta arriba; `name` tiene `len` caracteres escribibles y `len`
+            // vuelve con los escritos (sin el 0 final, así que el slice de abajo está en rango); los
+            // demás punteros nulos son opcionales según la API.
             let r = unsafe {
                 RegEnumValueW(
                     key,
                     index,
                     name.as_mut_ptr(),
-                    &mut len,
+                    &raw mut len,
                     std::ptr::null(),
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
@@ -393,6 +397,7 @@ mod windows_install {
             }
             out.push(String::from_utf16_lossy(&name[..len as usize]));
         }
+        // SAFETY: `key` se abrió con éxito arriba y se cierra una sola vez.
         unsafe { RegCloseKey(key) };
         out
     }
@@ -406,6 +411,8 @@ mod windows_install {
 
         let mut key: HKEY = std::ptr::null_mut();
         let path = wide(FONTS_KEY);
+        // SAFETY: `path` es UTF-16 terminado en 0 y vive durante la llamada; `key` es un HKEY válido
+        // para la salida; clase, seguridad y disposición nulas son opcionales según la API.
         let r = unsafe {
             RegCreateKeyExW(
                 HKEY_CURRENT_USER,
@@ -415,7 +422,7 @@ mod windows_install {
                 0,
                 KEY_SET_VALUE,
                 std::ptr::null(),
-                &mut key,
+                &raw mut key,
                 std::ptr::null_mut(),
             )
         };
@@ -438,30 +445,29 @@ mod windows_install {
                     }
                     let value = wide(&registry_name(family, file));
                     let data = wide(&dest.to_string_lossy());
-                    let r = unsafe {
-                        RegSetValueExW(
-                            key,
-                            value.as_ptr(),
-                            0,
-                            REG_SZ,
-                            data.as_ptr().cast(),
-                            (data.len() * 2) as u32,
-                        )
-                    };
+                    let bytes = u32::try_from(data.len() * 2).map_err(|_| format!("{file}: ruta demasiado larga"))?;
+                    // SAFETY: `key` está abierta con KEY_SET_VALUE; `value` y `data` son UTF-16
+                    // terminados en 0 y viven durante la llamada; el tamaño en bytes incluye el 0
+                    // final, como pide REG_SZ.
+                    let r = unsafe { RegSetValueExW(key, value.as_ptr(), 0, REG_SZ, data.as_ptr().cast(), bytes) };
                     if r != ERROR_SUCCESS {
                         return Err(format!("no se pudo registrar {file} ({r})"));
                     }
                     // Disponible ya en esta sesión, sin cerrar sesión.
+                    // SAFETY: `data` es la ruta en UTF-16 terminada en 0 y vive durante la llamada.
                     unsafe { AddFontResourceW(data.as_ptr()) };
                     report.installed += 1;
                 }
             }
             Ok(())
         })();
+        // SAFETY: `key` se creó con éxito arriba y se cierra una sola vez, después de usarla.
         unsafe { RegCloseKey(key) };
         result?;
         if report.installed > 0 {
             // Avisa a los demás programas abiertos (sin esperar a los que no responden).
+            // SAFETY: difusión estándar de WM_FONTCHANGE sin parámetros; el resultado es opcional
+            // (puntero nulo) y SMTO_ABORTIFHUNG evita quedar esperando.
             unsafe {
                 SendMessageTimeoutW(
                     HWND_BROADCAST,
@@ -497,7 +503,7 @@ mod tests {
     use super::*;
 
     fn names(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
+        v.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[test]

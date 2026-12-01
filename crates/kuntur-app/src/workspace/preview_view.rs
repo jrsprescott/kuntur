@@ -1,12 +1,13 @@
 //! Vista previa (F8, especificación §9 y §14): divide la zona central —terminal a la izquierda,
 //! vista previa a la derecha— con pestañas para varios archivos. Formatos: Markdown, imágenes,
 //! texto/código con números de línea, diff a colores, y PDF/HTML (y Office convertido a PDF con
-//! LibreOffice) en un WebView2 (`wry`) que se crea al abrir una pestaña web y se destruye al cerrar
+//! `LibreOffice`) en un `WebView2` (`wry`) que se crea al abrir una pestaña web y se destruye al cerrar
 //! la última. Los archivos abiertos se recargan solos (`notify`). Con Ctrl+clic, las páginas de esta
 //! PC (`localhost:3000`…) también se abren aquí, con atrás, adelante, recargar y su dirección.
 //!
 //! La lógica (tipo de archivo, lectura, diff, vigilancia) vive en `kuntur-preview`, con pruebas.
 //! El resultado del spike de `wry` está en `docs/plans/f8-spike-wry.md`.
+#![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -87,7 +88,7 @@ enum DiffSource {
 
 struct DiffView {
     source: Option<DiffSource>,
-    lines: Rc<Vec<DiffLine>>,
+    lines: Rc<[DiffLine]>,
     stats: DiffStats,
 }
 
@@ -106,7 +107,7 @@ enum TabState {
     Ready {
         content: Content,
         /// Líneas del texto, listas para la lista virtual.
-        lines: Rc<Vec<SharedString>>,
+        lines: Rc<[SharedString]>,
         image: Option<Arc<Image>>,
     },
 }
@@ -136,7 +137,7 @@ struct PreviewTab {
     /// Texto que se vio antes de la última recarga (diff "contra la versión anterior").
     previous: Option<String>,
     web_file: Option<PathBuf>,
-    /// PDF temporal convertido con LibreOffice (se borra al cerrar la pestaña).
+    /// PDF temporal convertido con `LibreOffice` (se borra al cerrar la pestaña).
     temp_pdf: Option<PathBuf>,
 }
 
@@ -184,14 +185,14 @@ impl PreviewTab {
     }
 }
 
-/// Lo que avisa el WebView2 (desde sus propios callbacks) a la vista.
+/// Lo que avisa el `WebView2` (desde sus propios callbacks) a la vista.
 enum WebEvent {
     /// Terminó de cargar una dirección (también al navegar dentro de la página).
     Loaded(String),
     Title(String),
 }
 
-/// El WebView2 de la ventana (uno solo, compartido por las pestañas web).
+/// El `WebView2` de la ventana (uno solo, compartido por las pestañas web).
 struct WebHost {
     view: wry::WebView,
     _context: wry::WebContext,
@@ -212,8 +213,8 @@ pub(super) struct PreviewState {
     _watch_task: Option<Task<()>>,
     web: Rc<RefCell<Option<WebHost>>>,
     next_id: u64,
-    /// LibreOffice: `None` = aún no se buscó.
-    libreoffice: Option<Option<PathBuf>>,
+    /// `LibreOffice`: `None` = aún no se buscó.
+    libreoffice: std::cell::OnceCell<Option<PathBuf>>,
     /// Prueba de humo: las pestañas nuevas abren en modo diff.
     smoke_diff: bool,
 }
@@ -237,7 +238,7 @@ impl PreviewState {
         self.ratio
     }
 
-    /// Devuelve el teclado a la ventana GPUI si lo tenía el WebView2.
+    /// Devuelve el teclado a la ventana GPUI si lo tenía el `WebView2`.
     fn focus_parent(&self) {
         if let Some(h) = self.web.borrow().as_ref() {
             let _ = h.view.focus_parent();
@@ -259,7 +260,7 @@ fn image_format(path: &Path) -> Option<ImageFormat> {
     })
 }
 
-/// Lee el archivo (en segundo plano). Office → PDF solo si LibreOffice está instalado.
+/// Lee el archivo (en segundo plano). Office → PDF solo si `LibreOffice` está instalado.
 fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path) -> Result<LoadResult, String> {
     let (kind, content) = kuntur_preview::load(path).map_err(|e| e.to_string())?;
     let mut image = None;
@@ -289,18 +290,18 @@ fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path) -> Result
     })
 }
 
-/// Carpeta de datos del WebView2 (si no, crea `kuntur.exe.WebView2` junto al ejecutable).
-fn webview_data_dir() -> Option<PathBuf> {
-    Some(kuntur_config::dirs::local_dir().join("WebView2"))
+/// Carpeta de datos del `WebView2` (si no, crea `kuntur.exe.WebView2` junto al ejecutable).
+fn webview_data_dir() -> PathBuf {
+    kuntur_config::dirs::local_dir().join("WebView2")
 }
 
 fn web_rect(b: Bounds<Pixels>) -> wry::Rect {
     use wry::dpi::{LogicalPosition, LogicalSize};
     wry::Rect {
-        position: LogicalPosition::new(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64).into(),
+        position: LogicalPosition::new(f64::from(f32::from(b.origin.x)), f64::from(f32::from(b.origin.y))).into(),
         size: LogicalSize::new(
-            f32::from(b.size.width).max(1.0) as f64,
-            f32::from(b.size.height).max(1.0) as f64,
+            f64::from(f32::from(b.size.width).max(1.0)),
+            f64::from(f32::from(b.size.height).max(1.0)),
         )
         .into(),
     }
@@ -311,9 +312,9 @@ impl Workspace {
 
     /// Escucha los enlaces de una terminal (principal o acoplada). La suscripción vive lo que la
     /// terminal.
-    pub(super) fn watch_links(&self, view: &Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn watch_links(view: &Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) {
         cx.subscribe_in(view, window, |this, _, ev: &LinkEvent, window, cx| {
-            this.on_link(ev.clone(), window, cx)
+            this.on_link(ev.clone(), window, cx);
         })
         .detach();
     }
@@ -380,9 +381,13 @@ impl Workspace {
         }
         self.preview.next_id += 1;
         let id = self.preview.next_id;
+        self.ensure_watcher(window, cx);
+        if let Some(w) = self.preview.watcher.as_mut() {
+            let _ = w.watch(&path);
+        }
         self.preview.tabs.push(PreviewTab {
             kind: kuntur_preview::kind_for(&path, b""),
-            source: TabSource::File(path.clone()),
+            source: TabSource::File(path),
             state: TabState::Loading,
             id,
             version: 0,
@@ -394,10 +399,6 @@ impl Workspace {
             temp_pdf: None,
         });
         self.preview.active = self.preview.tabs.len() - 1;
-        self.ensure_watcher(window, cx);
-        if let Some(w) = self.preview.watcher.as_mut() {
-            let _ = w.watch(&path);
-        }
         self.start_load(id, window, cx);
         cx.notify();
     }
@@ -420,7 +421,7 @@ impl Workspace {
             kind: FileKind::Html,
             state: TabState::Ready {
                 content: Content::Web,
-                lines: Rc::new(Vec::new()),
+                lines: Rc::from([]),
                 image: None,
             },
             id,
@@ -453,7 +454,7 @@ impl Workspace {
             FileKind::Office => self
                 .preview
                 .libreoffice
-                .get_or_insert_with(kuntur_preview::find_libreoffice)
+                .get_or_init(kuntur_preview::find_libreoffice)
                 .clone(),
             _ => None,
         };
@@ -486,7 +487,7 @@ impl Workspace {
                 {
                     tab.previous = Some(old);
                 }
-                let lines = r
+                let lines: Vec<SharedString> = r
                     .content
                     .text()
                     .map(|t| t.lines().map(|l| SharedString::from(l.replace('\t', "    "))).collect())
@@ -495,13 +496,13 @@ impl Workspace {
                     .image
                     .map(|(format, bytes)| Arc::new(Image::from_bytes(format, bytes)));
                 if r.web_file.is_some() && r.web_file.as_deref() != tab.file() {
-                    tab.temp_pdf = r.web_file.clone();
+                    tab.temp_pdf.clone_from(&r.web_file);
                 }
                 tab.kind = r.kind;
                 tab.web_file = r.web_file;
                 tab.state = TabState::Ready {
                     content: r.content,
-                    lines: Rc::new(lines),
+                    lines: Rc::from(lines),
                     image,
                 };
             }
@@ -598,7 +599,7 @@ impl Workspace {
                     w.preview.tabs[i].diff = Some(DiffView {
                         source: source.filter(|_| !lines.is_empty()),
                         stats: DiffStats::of(&lines),
-                        lines: Rc::new(lines),
+                        lines: Rc::from(lines),
                     });
                     cx.notify();
                 }
@@ -655,7 +656,7 @@ impl Workspace {
 
     // ── Visor web (WebView2) ────────────────────────────────────────────────
 
-    /// Crea, navega o destruye el WebView2 según las pestañas: existe solo mientras haya alguna
+    /// Crea, navega o destruye el `WebView2` según las pestañas: existe solo mientras haya alguna
     /// pestaña web (PDF/HTML o página); muestra la activa si es web.
     fn sync_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let any_web = self.preview.tabs.iter().any(PreviewTab::uses_web);
@@ -677,7 +678,7 @@ impl Workspace {
             None => {
                 let (tx, rx) = smol::channel::unbounded::<WebEvent>();
                 let title_tx = tx.clone();
-                let mut context = wry::WebContext::new(webview_data_dir());
+                let mut context = wry::WebContext::new(Some(webview_data_dir()));
                 let built = wry::WebViewBuilder::new_with_web_context(&mut context)
                     .with_url(&url)
                     .with_visible(false)
@@ -742,7 +743,7 @@ impl Workspace {
         }
     }
 
-    /// Cada cuadro: el WebView2 se ve solo si la pestaña activa es web y nada de Kuntur tiene que
+    /// Cada cuadro: el `WebView2` se ve solo si la pestaña activa es web y nada de Kuntur tiene que
     /// dibujarse encima (paleta, menú de enlaces, vista de uso): una ventana hija siempre queda por
     /// encima de lo que dibuja GPUI.
     /// Esc con el menú de enlaces abierto lo cierra (antes de que la tecla llegue a la terminal y
@@ -949,7 +950,7 @@ impl Workspace {
                 .child(diff_label)
         });
 
-        let (p1, p2) = (path.clone(), path.clone());
+        let (p1, p2) = (path.clone(), path);
         h_flex()
             .h(px(TOOLBAR))
             .flex_shrink_0()
@@ -1100,7 +1101,7 @@ impl Workspace {
                             .size_full(),
                     )
                     .into_any_element(),
-                Content::Text(_) => self.render_text_lines(tab.id, lines.clone(), tab.line, &c),
+                Content::Text(_) => self.render_text_lines(tab.id, Rc::clone(lines), tab.line, &c),
                 Content::Image => match image {
                     Some(image) => div()
                         .size_full()
@@ -1108,13 +1109,13 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(img(image.clone()).max_w_full().max_h_full().object_fit(ObjectFit::Contain))
+                        .child(img(Arc::clone(image)).max_w_full().max_h_full().object_fit(ObjectFit::Contain))
                         .into_any_element(),
                     None => message("Imagen no disponible".into(), &c),
                 },
                 Content::Web | Content::Office if tab.uses_web() => {
                     // El WebView2 se coloca sobre este rectángulo (en píxeles lógicos de la ventana).
-                    let web = self.preview.web.clone();
+                    let web = Rc::clone(&self.preview.web);
                     div()
                         .size_full()
                         .child(
@@ -1127,7 +1128,7 @@ impl Workspace {
                                         let _ = h.view.set_bounds(web_rect(bounds));
                                     }
                                 },
-                                |_, _, _, _| {},
+                                |_, (), _, _| {},
                             )
                             .size_full(),
                         )
@@ -1150,13 +1151,7 @@ impl Workspace {
     }
 
     /// Texto con números de línea (lista virtual: solo se dibujan las filas visibles).
-    fn render_text_lines(
-        &self,
-        id: u64,
-        lines: Rc<Vec<SharedString>>,
-        target: Option<u32>,
-        c: &UiColors,
-    ) -> AnyElement {
+    fn render_text_lines(&self, id: u64, lines: Rc<[SharedString]>, target: Option<u32>, c: &UiColors) -> AnyElement {
         let digits = lines.len().max(1).to_string().len();
         let (muted, text, accent) = (c.muted, c.text, c.accent);
         let mono = self.mono_font.clone();
@@ -1166,7 +1161,7 @@ impl Workspace {
         uniform_list(("preview-text", id), count, move |range, _, _| {
             range
                 .map(|i| {
-                    let marked = target == Some(i as u32 + 1);
+                    let marked = target == Some(u32::try_from(i + 1).unwrap_or(u32::MAX));
                     h_flex()
                         .h(row_h)
                         .w_full()
@@ -1195,7 +1190,7 @@ impl Workspace {
 
     /// Diff a colores: verde las agregadas, rojo las quitadas, números de línea viejo | nuevo.
     fn render_diff(&self, id: u64, d: &DiffView, c: &UiColors) -> AnyElement {
-        let lines = d.lines.clone();
+        let lines = Rc::clone(&d.lines);
         let (muted, text, accent) = (c.muted, c.text, c.accent);
         let added: Hsla = rgb(0x3fb950).into();
         let removed: Hsla = rgb(0xf85149).into();
@@ -1233,7 +1228,7 @@ impl Workspace {
                         .font_family(mono.clone())
                         .text_size(size)
                         .whitespace_nowrap()
-                        .when_some(bg, |d, bg| d.bg(bg))
+                        .when_some(bg, gpui_kit::Styled::bg)
                         .child(
                             div()
                                 .w(size * 2.6)

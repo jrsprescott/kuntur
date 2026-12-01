@@ -1,5 +1,5 @@
 //! Historial propio de Kuntur: comandos ejecutados, con su carpeta y su hora.
-//! (No lee el historial de PSReadLine.)
+//! (No lee el historial de `PSReadLine`.)
 
 use crate::paths::starts_with_ignore_case;
 
@@ -13,7 +13,7 @@ pub struct HistoryEntry {
     pub time: u64,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct History {
     /// Del más viejo al más nuevo; sin repetir el mismo comando en la misma carpeta.
     entries: Vec<HistoryEntry>,

@@ -1,6 +1,6 @@
 //! Almacén incremental del historial de uso (`%APPDATA%\Kuntur\usage.db`, SQLite).
 //!
-//! Cada archivo de origen (un JSONL de Claude Code, un rollout de Codex, la base de OpenCode) se
+//! Cada archivo de origen (un JSONL de Claude Code, un rollout de Codex, la base de `OpenCode`) se
 //! guarda con su "huella" (tamaño + fecha de modificación). Al importar, solo se releen los archivos
 //! cuya huella cambió; los que desaparecieron se borran. Así, abrir "Uso de agentes" no vuelve a
 //! leer todo el historial cada vez.
@@ -8,7 +8,7 @@
 //! - Las respuestas que Claude Code repite en varios archivos (al reanudar una sesión) se cuentan
 //!   una vez al leer, por `key`.
 //! - El costo estimado **no** se guarda: se calcula al leer con la tabla de precios vigente, así un
-//!   cambio en `pricing.toml` se ve sin reimportar. Sí se guarda el costo real de OpenCode.
+//!   cambio en `pricing.toml` se ve sin reimportar. Sí se guarda el costo real de `OpenCode`.
 //! - Si cambia el esquema (`SCHEMA_VERSION`), se borra y se vuelve a importar todo.
 
 use std::collections::{HashMap, HashSet};
@@ -63,6 +63,7 @@ struct Unit {
     kind: Kind,
 }
 
+#[derive(Debug)]
 pub struct UsageStore {
     con: Connection,
 }
@@ -149,7 +150,7 @@ impl UsageStore {
                 )?;
                 for r in &records {
                     let real = match r.cost {
-                        Cost::Real(m) => Some(m as i64),
+                        Cost::Real(m) => Some(to_sql(m)),
                         _ => None,
                     };
                     insert.execute(params![
@@ -157,10 +158,10 @@ impl UsageStore {
                         agent_code(r.agent),
                         r.model,
                         r.ts,
-                        r.input as i64,
-                        r.output as i64,
-                        r.cache_read as i64,
-                        r.cache_write as i64,
+                        to_sql(r.input),
+                        to_sql(r.output),
+                        to_sql(r.cache_read),
+                        to_sql(r.cache_write),
                         r.session_id,
                         r.title,
                         r.project,
@@ -195,7 +196,7 @@ impl UsageStore {
              FROM records WHERE ts >= ?1 ORDER BY file, id",
         )?;
         let rows = stmt.query_map([since], |r| {
-            let count = |i: usize| -> rusqlite::Result<u64> { Ok(r.get::<_, i64>(i)?.max(0) as u64) };
+            let count = |i: usize| -> rusqlite::Result<u64> { Ok(from_sql(r.get(i)?)) };
             Ok(UsageRecord {
                 agent: agent_from_code(r.get(0)?),
                 model: r.get(1)?,
@@ -209,7 +210,7 @@ impl UsageStore {
                 project: r.get(9)?,
                 cost: r
                     .get::<_, Option<i64>>(10)?
-                    .map_or(Cost::Unknown, |m| Cost::Real(m.max(0) as u64)),
+                    .map_or(Cost::Unknown, |m| Cost::Real(from_sql(m))),
                 key: r.get(11)?,
             })
         })?;
@@ -230,7 +231,7 @@ impl UsageStore {
 }
 
 /// Archivos de origen con su huella. La de cada rollout de Codex incluye la del índice de títulos
-/// (si cambia un título, se releen); la de OpenCode incluye su `-wal` (SQLite escribe ahí primero).
+/// (si cambia un título, se releen); la de `OpenCode` incluye su `-wal` (SQLite escribe ahí primero).
 fn units(s: &Sources) -> Vec<Unit> {
     let mut out = Vec::new();
     for path in claude::files(&s.claude_root) {
@@ -301,6 +302,17 @@ fn agent_from_code(code: i64) -> AgentKind {
         5 => AgentKind::Gemini,
         _ => AgentKind::Other,
     }
+}
+
+/// SQLite guarda enteros con signo: un contador que no entrara (imposible en la práctica) queda en
+/// el máximo en vez de volverse negativo.
+fn to_sql(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// Contador leído de SQLite: un negativo (archivo dañado) cuenta como 0.
+fn from_sql(n: i64) -> u64 {
+    u64::try_from(n).unwrap_or(0)
 }
 
 #[cfg(test)]

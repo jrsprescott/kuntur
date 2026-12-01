@@ -141,7 +141,10 @@ impl client::Handler for ClientHandler {
         let key = match server_key {
             PublicKeyOrCertificate::PublicKey { key, .. } => key,
             PublicKeyOrCertificate::Certificate(_) => {
-                *self.verdict.lock().unwrap() =
+                *self
+                    .verdict
+                    .lock()
+                    .expect("mutex envenenado: otro hilo entró en pánico") =
                     Some("el servidor presentó un certificado de host (todavía no soportado)".into());
                 return Ok(false);
             }
@@ -170,7 +173,11 @@ impl client::Handler for ClientHandler {
                     }
                     Ok(true)
                 } else {
-                    *self.verdict.lock().unwrap() = Some("no se confió en la huella del servidor".into());
+                    *self
+                        .verdict
+                        .lock()
+                        .expect("mutex envenenado: otro hilo entró en pánico") =
+                        Some("no se confió en la huella del servidor".into());
                     Ok(false)
                 }
             }
@@ -181,7 +188,11 @@ impl client::Handler for ClientHandler {
                     fingerprint(key),
                     file.display()
                 ));
-                *self.verdict.lock().unwrap() = Some("la huella del servidor cambió".into());
+                *self
+                    .verdict
+                    .lock()
+                    .expect("mutex envenenado: otro hilo entró en pánico") =
+                    Some("la huella del servidor cambió".into());
                 Ok(false)
             }
         }
@@ -225,7 +236,7 @@ pub(crate) async fn connect(target: &SshTarget, ctx: &SshContext, console: &Cons
         port: target.port,
         known: ctx.known_hosts.clone(),
         console: console.clone(),
-        verdict: verdict.clone(),
+        verdict: Arc::clone(&verdict),
     };
     let tcp = tokio::net::TcpStream::connect((target.host.as_str(), target.port));
     let stream = match tokio::time::timeout(CONNECT_TIMEOUT, tcp).await {
@@ -238,7 +249,13 @@ pub(crate) async fn connect(target: &SshTarget, ctx: &SshContext, console: &Cons
     let handshake = client::connect_stream(config, stream, handler);
     let mut handle = match tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake).await {
         Err(_) => anyhow::bail!("tiempo de espera agotado"),
-        Ok(Err(e)) => anyhow::bail!(friendly(&e, verdict.lock().unwrap().take())),
+        Ok(Err(e)) => anyhow::bail!(friendly(
+            &e,
+            verdict
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .take()
+        )),
         Ok(Ok(h)) => h,
     };
 
@@ -320,17 +337,14 @@ async fn try_key_file(
     console: &Console,
     path: &Path,
 ) -> anyhow::Result<bool> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(_) => {
-            if target.key.as_deref() == Some(path) {
-                console.print(&format!(
-                    "{YELLOW}No se pudo leer la llave {}.{RESET}\n",
-                    display_key(path, ctx.home.as_deref())
-                ));
-            }
-            return Ok(false);
+    let Ok(text) = std::fs::read_to_string(path) else {
+        if target.key.as_deref() == Some(path) {
+            console.print(&format!(
+                "{YELLOW}No se pudo leer la llave {}.{RESET}\n",
+                display_key(path, ctx.home.as_deref())
+            ));
         }
+        return Ok(false);
     };
     match russh::keys::decode_secret_key(&text, None) {
         Ok(key) => return auth_with_key(handle, target, key).await,
@@ -449,5 +463,32 @@ async fn password_attempt(handle: &mut Handle<ClientHandler>, target: &SshTarget
             }
             Ok(false)
         }
+    }
+}
+
+/// Sin el almacén de secretos (`dyn SecretStore`).
+impl std::fmt::Debug for SshContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SshContext")
+            .field("home", &self.home)
+            .field("agent_pipe", &self.agent_pipe)
+            .finish_non_exhaustive()
+    }
+}
+
+/// El handle de `russh` no implementa `Debug`.
+impl std::fmt::Debug for Connection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Connection").finish_non_exhaustive()
+    }
+}
+
+/// Equipo y puerto; sin la consola ni la lista de equipos conocidos.
+impl std::fmt::Debug for ClientHandler {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientHandler")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .finish_non_exhaustive()
     }
 }

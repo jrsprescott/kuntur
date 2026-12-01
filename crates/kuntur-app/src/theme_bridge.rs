@@ -9,10 +9,10 @@ use kuntur_term::{Palette, Rgb8};
 /// Color del tema → color de GPUI, respetando el alfa.
 pub fn to_hsla(c: Rgba8) -> Hsla {
     Rgba {
-        r: c.r as f32 / 255.0,
-        g: c.g as f32 / 255.0,
-        b: c.b as f32 / 255.0,
-        a: c.a as f32 / 255.0,
+        r: f32::from(c.r) / 255.0,
+        g: f32::from(c.g) / 255.0,
+        b: f32::from(c.b) / 255.0,
+        a: f32::from(c.a) / 255.0,
     }
     .into()
 }
@@ -23,8 +23,11 @@ fn opaque(c: Rgba8) -> Rgb8 {
 
 /// Mezcla `top` (con su alfa) sobre un fondo opaco.
 fn over(top: Rgba8, bottom: Rgb8) -> Rgb8 {
-    let a = top.a as u32;
-    let mix = |t: u8, b: u8| ((t as u32 * a + b as u32 * (255 - a) + 127) / 255) as u8;
+    let a = u32::from(top.a);
+    let mix = |t: u8, b: u8| {
+        u8::try_from((u32::from(t) * a + u32::from(b) * (255 - a) + 127) / 255)
+            .expect("el promedio de dos bytes es un byte")
+    };
     Rgb8 {
         r: mix(top.r, bottom.r),
         g: mix(top.g, bottom.g),
@@ -34,7 +37,7 @@ fn over(top: Rgba8, bottom: Rgb8) -> Rgb8 {
 
 fn with_alpha(c: Rgba8, a: f32) -> Rgba8 {
     Rgba8 {
-        a: (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+        a: crate::num::round_u8(a.clamp(0.0, 1.0) * 255.0),
         ..c
     }
 }
@@ -45,8 +48,7 @@ pub fn palette_from(t: &Theme) -> Palette {
     let base =
         t.ui.window_gradient
             .first()
-            .map(|&c| opaque(c))
-            .unwrap_or_else(|| opaque(t.ui.surface));
+            .map_or_else(|| opaque(t.ui.surface), |&c| opaque(c));
     let bg = over(t.ui.terminal_bg, base);
     let ansi = t.ansi.colors.map(opaque);
     let selection = over(with_alpha(t.ui.accent, 0.30), bg);
@@ -206,12 +208,13 @@ mod contraste {
     #[test]
     fn la_prueba_detecta_un_tema_sin_contraste() {
         // Gris claro sobre blanco: 1,5:1.
-        let gris = Rgb8::hex(0xcccccc);
-        assert!(gris.contrast(Rgb8::hex(0xffffff)) < TENUE);
+        let gris = Rgb8::hex(0x00cc_cccc);
+        assert!(gris.contrast(Rgb8::hex(0x00ff_ffff)) < TENUE);
     }
 }
 
 #[cfg(test)]
+#[expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 mod tests {
     use super::*;
     use kuntur_config::{ThemeId, builtin};

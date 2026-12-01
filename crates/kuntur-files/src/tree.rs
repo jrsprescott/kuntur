@@ -391,7 +391,7 @@ mod tests {
         let sep = std::path::MAIN_SEPARATOR;
         let root = format!("raiz{sep}p");
         let src = format!("{root}{sep}src");
-        tree.set_root(Some(root.clone()));
+        tree.set_root(Some(root));
         tree.expand(&src);
         tree.expand(&format!("{src}{sep}util"));
         tree.forget(&src);

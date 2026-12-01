@@ -138,11 +138,7 @@ mod tests {
         let repo = base.join("repo");
         std::fs::create_dir_all(repo.join("src")).unwrap();
         let run = |args: &[&str]| {
-            let ok = git(&repo)
-                .args(args)
-                .output()
-                .map(|o| o.status.success())
-                .unwrap_or(false);
+            let ok = git(&repo).args(args).output().is_ok_and(|o| o.status.success());
             assert!(ok, "git {args:?}");
         };
         run(&["init", "-q"]);

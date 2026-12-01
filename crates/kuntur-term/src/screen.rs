@@ -7,6 +7,10 @@ use crate::palette::{Palette, Rgb8};
 
 /// Una celda lista para dibujar (colores ya resueltos a RGB).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "atributos independientes de una celda (negrita, cursiva, subrayado…)"
+)]
 pub struct CellView {
     pub ch: char,
     pub fg: Rgb8,
@@ -48,14 +52,16 @@ impl Screen {
         let mut cells = vec![blank; cols * rows];
 
         let content = term.renderable_content();
-        let offset = content.display_offset as i32;
+        let offset = i32::try_from(content.display_offset).unwrap_or(i32::MAX);
         let selection = content.selection;
         let cursor = content.cursor;
 
         for indexed in content.display_iter {
-            let row = indexed.point.line.0 + offset;
             let col = indexed.point.column.0;
-            if row < 0 || row as usize >= rows || col >= cols {
+            let Ok(row) = usize::try_from(indexed.point.line.0 + offset) else {
+                continue;
+            };
+            if row >= rows || col >= cols {
                 continue;
             }
             let cell = indexed.cell;
@@ -74,7 +80,7 @@ impl Screen {
             } else {
                 cell.c
             };
-            cells[row as usize * cols + col] = CellView {
+            cells[row * cols + col] = CellView {
                 ch,
                 fg,
                 bg,
@@ -88,8 +94,8 @@ impl Screen {
 
         let cursor_pos = (cursor.shape != CursorShape::Hidden)
             .then(|| (cursor.point.column.0, cursor.point.line.0 + offset))
-            .filter(|&(c, r)| r >= 0 && (r as usize) < rows && c < cols)
-            .map(|(c, r)| (c, r as usize));
+            .and_then(|(c, r)| usize::try_from(r).ok().map(|r| (c, r)))
+            .filter(|&(c, r)| r < rows && c < cols);
 
         Screen {
             cols,

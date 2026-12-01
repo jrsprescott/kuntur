@@ -144,7 +144,7 @@ mod tests {
         let big = dir.path().join("grande.log");
         let line = "0123456789abcdef\n".repeat(1024);
         let mut f = std::fs::File::create(&big).unwrap();
-        for _ in 0..(MAX_TEXT_BYTES as usize / line.len() + 2) {
+        for _ in 0..(usize::try_from(MAX_TEXT_BYTES).expect("el límite cabe en usize") / line.len() + 2) {
             std::io::Write::write_all(&mut f, line.as_bytes()).unwrap();
         }
         drop(f);

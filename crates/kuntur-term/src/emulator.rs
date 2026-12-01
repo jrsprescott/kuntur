@@ -24,18 +24,21 @@ pub const MOUSE_OFF: &[u8] = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[
 pub const MODES_RESET: &[u8] = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?1l\x1b>\x1b[?25h\x1b[0m";
 
 /// Recibe los eventos que emite el emulador (respuestas a la terminal, portapapeles, título…).
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct EventSink(Arc<Mutex<Vec<Event>>>);
 
 impl EventListener for EventSink {
     fn send_event(&self, event: Event) {
-        self.0.lock().unwrap().push(event);
+        self.0
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .push(event);
     }
 }
 
 impl EventSink {
     pub fn drain(&self) -> Vec<Event> {
-        std::mem::take(&mut *self.0.lock().unwrap())
+        std::mem::take(&mut *self.0.lock().expect("mutex envenenado: otro hilo entró en pánico"))
     }
 }
 
@@ -57,6 +60,16 @@ pub struct Emulator {
     term: Term<EventSink>,
     parser: Processor<StdSyncHandler>,
     events: EventSink,
+}
+
+/// El estado de alacritty no implementa `Debug`: se muestra el tamaño de la grilla.
+impl std::fmt::Debug for Emulator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Emulator")
+            .field("columns", &self.term.columns())
+            .field("lines", &self.term.screen_lines())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Emulator {
@@ -127,7 +140,7 @@ impl Emulator {
     pub fn line_text(&self, row: usize) -> String {
         let grid = self.term.grid();
         let cols = self.term.grid().columns();
-        let line = &grid[Line(row as i32)];
+        let line = &grid[Line(i32::try_from(row).unwrap_or(i32::MAX))];
         let s: String = (0..cols).map(|c| line[Column(c)].c).collect();
         s.trim_end().to_string()
     }
@@ -189,14 +202,14 @@ impl Emulator {
         let grid = self.term.grid();
         let p = grid.cursor.point;
         AbsPoint {
-            line: p.line.0 as i64 + grid.history_size() as i64,
+            line: i64::from(p.line.0) + to_i64(grid.history_size()),
             col: p.column.0,
         }
     }
 
     /// Fila de la pantalla visible para una línea absoluta (negativa o mayor que el alto si no se ve).
     pub fn abs_to_row(&self, line: i64) -> i64 {
-        line - self.term.grid().history_size() as i64 + self.display_offset() as i64
+        line - to_i64(self.term.grid().history_size()) + to_i64(self.display_offset())
     }
 
     /// Lo escrito desde `start` (marca `B` de OSC 133) hasta el cursor, si se puede leer con
@@ -208,12 +221,12 @@ impl Emulator {
         }
         let grid = self.term.grid();
         let cols = grid.columns();
-        let history = grid.history_size() as i64;
+        let history = to_i64(grid.history_size());
         let cursor = self.cursor_abs();
         if start > cursor || start.line < 0 || start.col > cols || cursor.line - start.line > 8 {
             return None;
         }
-        let row_of = |abs: i64| Line((abs - history) as i32);
+        let row_of = |abs: i64| Line(i32::try_from(abs - history).unwrap_or(i32::MAX));
         let mut text = String::new();
         for abs in start.line..=cursor.line {
             let row = &grid[row_of(abs)];
@@ -236,7 +249,7 @@ impl Emulator {
         Some(InputLine {
             text,
             cursor_col: cursor.col,
-            cursor_row: (cursor.line - history) as usize,
+            cursor_row: usize::try_from(cursor.line - history).unwrap_or(0),
             at_end,
         })
     }
@@ -251,6 +264,12 @@ pub struct InputLine {
     pub cursor_row: usize,
     /// No hay nada escrito a la derecha del cursor.
     pub at_end: bool,
+}
+
+/// Cantidad de filas como `i64` (las coordenadas absolutas): el historial nunca se acerca a
+/// `i64::MAX`, así que el tope solo cubre un caso imposible.
+fn to_i64(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]
@@ -294,10 +313,10 @@ mod tests {
 
     #[test]
     fn respeta_colores_ansi() {
+        use alacritty_terminal::vte::ansi::{Color, NamedColor};
         let mut emu = Emulator::new(GridSize::new(20, 2));
         emu.feed(b"\x1b[31mR\x1b[0mN");
         let grid = emu.term().grid();
-        use alacritty_terminal::vte::ansi::{Color, NamedColor};
         assert_eq!(grid[Line(0)][Column(0)].fg, Color::Named(NamedColor::Red));
         assert_eq!(grid[Line(0)][Column(1)].fg, Color::Named(NamedColor::Foreground));
     }

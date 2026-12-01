@@ -150,7 +150,8 @@ pub fn plan(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, Stri
         root.insert("statusLine".into(), value.clone());
         preview.insert("statusLine".into(), value);
     }
-    let new_text = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())? + "\n";
+    let mut new_text = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
+    new_text.push('\n');
     let preview = if preview.is_empty() {
         String::new()
     } else {
@@ -252,10 +253,10 @@ mod tests {
     fn instalar_dos_veces_no_duplica() {
         let first = plan(None, &exe()).unwrap();
         let second = plan(Some(&first.new_text), &exe()).unwrap();
-        assert!(second.added_events.is_empty());
+        assert_eq!(second.added_events, [] as [std::string::String; 0]);
         assert_eq!(second.statusline, StatusLineChange::AlreadyKuntur);
         assert!(!second.changes());
-        assert!(second.preview.is_empty());
+        assert_eq!(second.preview, "");
         assert_eq!(second.new_text, first.new_text);
     }
 
