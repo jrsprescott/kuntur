@@ -141,17 +141,6 @@ pub fn format_elapsed(secs: u64) -> String {
     }
 }
 
-/// Nombre de una ventana de límite: 300 min → "5 h", 10 080 → "semanal", 1 440 → "diario".
-pub fn window_label(mins: u64) -> String {
-    match mins {
-        10_080 => "semanal".into(),
-        1_440 => "diario".into(),
-        m if m % 1_440 == 0 => format!("{} d", m / 1_440),
-        m if m % 60 == 0 => format!("{} h", m / 60),
-        m => format!("{m} min"),
-    }
-}
-
 /// Porcentaje para el anillo (0–100) si hay dato real: el de la ventana corta (primaria).
 pub fn ring_pct(limits: Option<&Limits>) -> Option<f32> {
     limits
@@ -180,26 +169,6 @@ impl RingLevel {
             RingLevel::Normal
         }
     }
-}
-
-/// Texto del tooltip de un agente instalado: "Codex · 5 h: 12 % · semanal: 44 %" o, sin datos,
-/// "Codex · sin datos de límite".
-pub fn ring_tooltip(name: &str, limits: Option<&Limits>) -> String {
-    let mut parts = vec![name.to_string()];
-    if let Some(l) = limits {
-        let mut push = |pct: Option<f64>, mins: Option<u64>, fallback: &str| {
-            if let Some(p) = pct.filter(|p| p.is_finite()) {
-                let label = mins.map_or_else(|| fallback.to_string(), window_label);
-                parts.push(format!("{label}: {} %", p.round() as i64));
-            }
-        };
-        push(l.primary_pct, l.primary_window_mins, "5 h");
-        push(l.secondary_pct, l.secondary_window_mins, "semanal");
-    }
-    if parts.len() == 1 {
-        parts.push("sin datos de límite".into());
-    }
-    parts.join(" · ")
 }
 
 #[cfg(test)]
@@ -302,24 +271,6 @@ mod tests {
         assert_eq!(RingLevel::from_pct(89.9), RingLevel::High);
         assert_eq!(RingLevel::from_pct(90.0), RingLevel::Critical);
         assert_eq!(RingLevel::from_pct(100.0), RingLevel::Critical);
-    }
-
-    #[test]
-    fn tooltip_del_anillo() {
-        assert_eq!(
-            ring_tooltip("Codex", Some(&limits(Some(12.4), Some(44.0)))),
-            "Codex · 5 h: 12 % · semanal: 44 %"
-        );
-        assert_eq!(
-            ring_tooltip("Codex", Some(&limits(None, None))),
-            "Codex · sin datos de límite"
-        );
-        assert_eq!(ring_tooltip("Claude Code", None), "Claude Code · sin datos de límite");
-        assert_eq!(window_label(300), "5 h");
-        assert_eq!(window_label(1_440), "diario");
-        assert_eq!(window_label(10_080), "semanal");
-        assert_eq!(window_label(2_880), "2 d");
-        assert_eq!(window_label(45), "45 min");
     }
 
     #[test]

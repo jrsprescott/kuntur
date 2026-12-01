@@ -10,7 +10,7 @@ use super::files_panel::empty_note;
 use super::title_bar::state_dot;
 use super::*;
 use crate::agent_icons::{AgentIcon, IconStyle};
-use crate::agents_panel::{RingLevel, counts, filter_rows, format_elapsed, ring_pct, ring_tooltip};
+use crate::agents_panel::{RingLevel, counts, filter_rows, format_elapsed, ring_pct};
 
 /// Lado de la celda de un agente instalado; la insignia va dentro del anillo.
 const INSTALLED_TILE: f32 = 32.0;
@@ -582,18 +582,36 @@ impl Workspace {
             return Empty.into_any_element();
         };
         // Codex: sus registros; Claude Code: su línea de estado (F5b, con los ganchos instalados).
+        // Si una ventana ya se reinició, cuenta desde 0 (ver `limits_log::current`).
+        let now = super::now_secs_i64();
         let limits = match agent.usage {
             Some(AgentKind::Codex) => self.codex_limits.as_ref(),
             Some(AgentKind::ClaudeCode) => self.exact.claude_limits.as_ref(),
             _ => None,
-        };
-        let pct = ring_pct(limits);
+        }
+        .map(|l| kuntur_usage::limits_log::current(l, now));
+        let pct = ring_pct(limits.as_ref());
         let action = if agent.ide {
             "IDE · clic: abrir en la carpeta de la sesión"
         } else {
             "clic: abrir en la sesión activa"
         };
-        let tip: SharedString = format!("{} · {action}", ring_tooltip(&agent.name, limits)).into();
+        let series = match (agent.usage, limits.as_ref().and_then(|l| l.secondary_resets_at)) {
+            (Some(kind), Some(end)) => self.limits_log.week_series(kind, end),
+            _ => Vec::new(),
+        };
+        let card = super::usage_card::UsageCard {
+            name: agent.name.clone().into(),
+            icon: crate::agent_icons::for_agent(&agent.id),
+            letter: agent.letter,
+            color: agent.color,
+            usage: agent.usage,
+            limits,
+            series,
+            now,
+            action,
+            colors: self.colors.clone(),
+        };
         let hover = c.hover;
         let launch_id = agent.id.clone();
         let color = match pct.map(RingLevel::from_pct) {
@@ -613,7 +631,7 @@ impl Workspace {
             .rounded_full()
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(move |_, cx| cx.new(|_| card.clone()).into())
             .on_click(cx.listener(move |this, _, window, cx| this.launch_agent(&launch_id, window, cx)))
             .when_some(pct, |this, p| this.child(ring(p, color, track)))
             .child(icon_badge(

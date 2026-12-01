@@ -21,8 +21,9 @@ use serde::Deserialize;
 
 use crate::model::{AgentKind, Cost, UsageRecord};
 
-/// Uso de los límites de Codex (para el anillo del panel). Porcentajes 0–100.
-#[derive(Clone, Debug, PartialEq)]
+/// Uso de los límites de un agente (Codex por sus registros, Claude Code por su línea de estado):
+/// ventana corta (5 h) y semanal. Porcentajes 0–100.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, Deserialize)]
 pub struct Limits {
     pub primary_pct: Option<f64>,
     pub primary_window_mins: Option<u64>,

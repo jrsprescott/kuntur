@@ -19,6 +19,7 @@ mod side_panel;
 mod title_bar;
 mod transfers_view;
 mod update_view;
+mod usage_card;
 mod usage_view;
 
 use std::collections::{HashMap, HashSet};
@@ -131,6 +132,8 @@ pub struct Workspace {
     /// La ventana tiene el foco (si no, ninguna pestaña se está viendo).
     window_active: bool,
     codex_limits: Option<Limits>,
+    /// Historial de los límites (Claude Code y Codex): anillo desde el arranque y gráfico semanal.
+    limits_log: kuntur_usage::LimitsLog,
     /// Memoria de trabajo de Kuntur (bytes).
     ram: Option<u64>,
     /// Lo último que el monitor dibujó: si una lectura no cambia nada visible, no se redibuja.
@@ -222,6 +225,7 @@ impl Workspace {
             update: UpdateState::default(),
             window_active: window.is_window_active(),
             codex_limits: None,
+            limits_log: open_limits_log(),
             ram: None,
             visible: crate::idle::VisibleTracker::default(),
             files: FilesState::new(cx),
@@ -242,6 +246,9 @@ impl Workspace {
         };
         apply_to_kit(&this.theme, cx);
         this.preview.restore_ratio(this.settings.preview_ratio);
+        // El último dato guardado: el anillo se ve desde el arranque, antes de la primera lectura.
+        this.codex_limits = this.limits_log.latest(AgentKind::Codex).cloned();
+        this.exact.claude_limits = this.limits_log.latest(AgentKind::ClaudeCode).cloned();
         this.start_exact(window, cx);
 
         // Prueba de humo: n sesiones sin tocar la configuración guardada.
@@ -464,7 +471,7 @@ impl Workspace {
         if let Some(slow) = slow {
             self.installed = slow.installed;
             self.apply_local_ai(slow.local);
-            self.codex_limits = slow.codex_limits;
+            self.set_codex_limits(slow.codex_limits);
         }
         self.check_alerts(cx);
         self.sync_files(false, cx);
@@ -674,7 +681,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.installed = slow.installed;
-                w.codex_limits = slow.codex_limits;
+                w.set_codex_limits(slow.codex_limits);
                 cx.notify();
             });
         })
@@ -974,6 +981,20 @@ impl Workspace {
 
     /// Guarda la configuración (tema, riel, fuente y sesiones con nombre, shell y alto acoplado). En las pruebas
     /// de humo `config_path` es `None` y no se toca nada.
+    /// Límites de Codex leídos de sus registros; sin dato nuevo queda el anterior (o el guardado).
+    fn set_codex_limits(&mut self, limits: Option<Limits>) {
+        let Some(limits) = limits else {
+            return;
+        };
+        let _ = self.limits_log.record(AgentKind::Codex, &limits);
+        self.codex_limits = Some(limits);
+    }
+
+    /// Guarda la lectura de límites de Claude Code (línea de estado) en el historial.
+    pub(super) fn record_claude_limits(&mut self, limits: &Limits) {
+        let _ = self.limits_log.record(AgentKind::ClaudeCode, limits);
+    }
+
     fn persist(&mut self) {
         self.settings.sessions = self
             .sessions
@@ -1669,4 +1690,22 @@ impl Render for Workspace {
             .children(local_menu)
             .children(tab_menu)
     }
+}
+
+/// Historial de límites en la carpeta de datos local; en las pruebas de humo, uno aparte para no
+/// mezclar sus datos con los reales.
+fn open_limits_log() -> kuntur_usage::LimitsLog {
+    let dir = if crate::monitor::in_smoke_test() {
+        std::env::temp_dir().join("kuntur-smoke")
+    } else {
+        kuntur_config::dirs::local_dir()
+    };
+    kuntur_usage::LimitsLog::open(dir.join("limites.jsonl"), now_secs_i64())
+}
+
+/// Ahora en segundos Unix (como los de los límites).
+pub(super) fn now_secs_i64() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
