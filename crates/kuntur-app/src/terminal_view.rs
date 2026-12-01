@@ -647,6 +647,9 @@ impl Focusable for TerminalView {
 }
 
 impl Render for TerminalView {
+    /// Se dibuja desde caché (`dock_view::cached_terminal`): todo cambio que afecte lo que se ve
+    /// debe llamar a `cx.notify()` en esta vista; si no, la pantalla queda congelada hasta la
+    /// próxima salida del programa.
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // OSC 52: un programa (por ejemplo Claude Code por SSH) pidió copiar texto.
         if let Some(text) = self.pane.take_clipboard_request() {

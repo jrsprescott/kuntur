@@ -38,6 +38,7 @@ impl Marquee {
 
     /// Un paso. `overflow` = ancho del texto menos el ancho visible (≤ 0: entra y no se mueve).
     /// Devuelve `true` si el texto se movió: en las pausas no hace falta redibujar.
+    #[must_use = "si devuelve true hay que redibujar"]
     pub fn tick(&mut self, overflow: f32) -> bool {
         let before = self.offset;
         self.step(overflow);
@@ -89,22 +90,22 @@ mod tests {
         let mut m = Marquee::default();
         let overflow = 6.0;
         for _ in 0..HOLD {
-            m.tick(overflow);
+            let _ = m.tick(overflow);
             assert_eq!(m.offset(), 0.0, "primero se queda quieto");
         }
-        m.tick(overflow);
+        let _ = m.tick(overflow);
         assert_eq!(m.offset(), STEP);
         for _ in 0..10 {
-            m.tick(overflow);
+            let _ = m.tick(overflow);
         }
         assert_eq!(m.offset(), overflow, "no pasa del final");
         for _ in 0..HOLD {
-            m.tick(overflow);
+            let _ = m.tick(overflow);
         }
-        m.tick(overflow);
+        let _ = m.tick(overflow);
         assert!(m.offset() < overflow, "vuelve");
         for _ in 0..10 {
-            m.tick(overflow);
+            let _ = m.tick(overflow);
         }
         assert_eq!(m.offset(), 0.0, "vuelve hasta el principio");
     }
@@ -113,16 +114,16 @@ mod tests {
     fn si_el_texto_entra_no_se_mueve() {
         let mut m = Marquee::default();
         for _ in 0..100 {
-            m.tick(0.0);
+            let _ = m.tick(0.0);
         }
         assert_eq!(m.offset(), 0.0);
         // Si el título cambia a uno que entra, vuelve al principio.
         let mut m = Marquee::default();
         for _ in 0..(HOLD + 3) {
-            m.tick(50.0);
+            let _ = m.tick(50.0);
         }
         assert!(m.offset() > 0.0);
-        m.tick(-1.0);
+        let _ = m.tick(-1.0);
         assert_eq!(m.offset(), 0.0);
     }
 
