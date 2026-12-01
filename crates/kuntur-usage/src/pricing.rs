@@ -80,6 +80,7 @@ impl PriceTable {
     }
 
     /// `self` con las entradas de `user` encima (las del usuario ganan para el mismo modelo).
+    #[must_use]
     pub fn with_overrides(mut self, user: PriceTable) -> Self {
         self.prices.retain(|p| !user.prices.iter().any(|u| u.model == p.model));
         let mut prices = user.prices;

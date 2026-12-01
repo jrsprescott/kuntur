@@ -54,7 +54,7 @@ fn encode_segment(s: &str) -> String {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'+' | b'@' | b'(' | b')' => {
                 out.push(b as char);
             }
-            _ => out.push_str(&format!("%{b:02X}")),
+            _ => push_fmt(&mut out, format_args!("%{b:02X}")),
         }
     }
     out
@@ -68,6 +68,12 @@ pub fn remote_address(label: &str, path: &str) -> String {
         _ => label,
     };
     format!("{host}:{path}")
+}
+
+/// Agrega texto con formato a `out` sin crear un `String` intermedio. Escribir en un `String` no
+/// puede fallar.
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = std::fmt::Write::write_fmt(out, args);
 }
 
 #[cfg(test)]

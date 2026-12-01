@@ -99,7 +99,7 @@ fn str_map(map: &BTreeMap<String, String>) -> Value {
     Value::Object(map.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect())
 }
 
-fn headers_with_token(headers: &BTreeMap<String, String>, token: &Option<String>) -> BTreeMap<String, String> {
+fn headers_with_token(headers: &BTreeMap<String, String>, token: Option<&String>) -> BTreeMap<String, String> {
     let mut h = headers.clone();
     if let Some(t) = token {
         h.insert("Authorization".into(), format!("Bearer {t}"));
@@ -124,7 +124,7 @@ pub fn claude_json(servers: &[ResolvedServer]) -> String {
                 json!({ "type": "stdio", "command": command, "args": args, "env": str_map(&all) })
             }
             ResolvedKind::Http { url, headers, token } => {
-                let h = headers_with_token(headers, token);
+                let h = headers_with_token(headers, token.as_ref());
                 let mut o = json!({ "type": "http", "url": url });
                 if !h.is_empty() {
                     o["headers"] = str_map(&h);
@@ -226,7 +226,7 @@ pub fn opencode_json_with(
                 o
             }
             ResolvedKind::Http { url, headers, token } => {
-                let h = headers_with_token(headers, token);
+                let h = headers_with_token(headers, token.as_ref());
                 let mut o = json!({ "type": "remote", "url": url });
                 if !h.is_empty() {
                     o["headers"] = str_map(&h);

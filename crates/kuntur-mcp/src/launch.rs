@@ -104,18 +104,18 @@ fn env_script(dir: &Path, shell: ShellFlavor, vars: &[(String, String)]) -> Gene
     match shell {
         ShellFlavor::Cmd => GeneratedFile {
             path: dir.join("codex-entorno.cmd"),
-            contents: vars
-                .iter()
-                .map(|(k, v)| format!("@set \"{k}={}\"\r\n", v.replace('"', "")))
-                .collect(),
+            contents: vars.iter().fold(String::new(), |mut out, (k, v)| {
+                push_fmt(&mut out, format_args!("@set \"{k}={}\"\r\n", v.replace('"', "")));
+                out
+            }),
             bom: false,
         },
         _ => GeneratedFile {
             path: dir.join("codex-entorno.ps1"),
-            contents: vars
-                .iter()
-                .map(|(k, v)| format!("$env:{k} = {}\r\n", ps_quote(v)))
-                .collect(),
+            contents: vars.iter().fold(String::new(), |mut out, (k, v)| {
+                push_fmt(&mut out, format_args!("$env:{k} = {}\r\n", ps_quote(v)));
+                out
+            }),
             bom: true,
         },
     }
@@ -233,6 +233,12 @@ pub fn plan_launch(input: &LaunchInput) -> LaunchPlan {
     plan
 }
 
+/// Agrega texto con formato a `out` sin crear un `String` intermedio. Escribir en un `String` no
+/// puede fallar.
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = std::fmt::Write::write_fmt(out, args);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,7 +251,7 @@ mod tests {
                 kind: ResolvedKind::Stdio {
                     command: "npx".into(),
                     args: vec!["-y".into(), "srv".into()],
-                    env: Default::default(),
+                    env: std::collections::BTreeMap::default(),
                     secret_env: [("DB_PASSWORD".to_string(), "s3creto".to_string())].into(),
                 },
             },
@@ -254,8 +260,8 @@ mod tests {
                 kind: ResolvedKind::Stdio {
                     command: r"C:\h\srv.exe".into(),
                     args: vec![],
-                    env: Default::default(),
-                    secret_env: Default::default(),
+                    env: std::collections::BTreeMap::default(),
+                    secret_env: std::collections::BTreeMap::default(),
                 },
             },
         ]

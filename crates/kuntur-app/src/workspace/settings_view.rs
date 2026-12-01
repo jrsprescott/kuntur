@@ -328,6 +328,7 @@ impl Workspace {
 
     // ── Dibujo ──────────────────────────────────────────────────────────────
 
+    #[expect(clippy::too_many_lines, reason = "vista de GPUI larga; pendiente de dividir")]
     pub(super) fn render_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = self.colors.clone();
         let hover = c.hover;
@@ -576,6 +577,10 @@ impl Workspace {
             .into_any_element()
     }
 
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "helper privado de dibujo: sus usos están en este archivo"
+    )]
     fn switch_row(
         &self,
         row: Row,

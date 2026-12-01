@@ -78,7 +78,7 @@ pub fn read_response(msg: &Value) -> Option<Result<String, String>> {
         text.push_str(v);
     }
     if let Some(p) = protocol {
-        text.push_str(&format!(" (MCP {p})"));
+        push_fmt(&mut text, format_args!(" (MCP {p})"));
     }
     Some(Ok(text))
 }
@@ -434,7 +434,7 @@ fn probe_http(url: &str, headers: &[(String, String)], timeout: Duration) -> Res
         body.len()
     );
     for (k, v) in headers {
-        req.push_str(&format!("{k}: {v}\r\n"));
+        push_fmt(&mut req, format_args!("{k}: {v}\r\n"));
     }
     req.push_str("\r\n");
     req.push_str(&body);
@@ -500,6 +500,12 @@ fn probe_http(url: &str, headers: &[(String, String)], timeout: Duration) -> Res
     }
 }
 
+/// Agrega texto con formato a `out` sin crear un `String` intermedio. Escribir en un `String` no
+/// puede fallar.
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = std::fmt::Write::write_fmt(out, args);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -552,8 +558,8 @@ mod tests {
             kind: ResolvedKind::Stdio {
                 command: "kuntur-no-existe-este-programa".into(),
                 args: vec![],
-                env: Default::default(),
-                secret_env: Default::default(),
+                env: std::collections::BTreeMap::default(),
+                secret_env: std::collections::BTreeMap::default(),
             },
         };
         match probe(&s, Duration::from_secs(2)) {

@@ -32,10 +32,10 @@ fn desde_la_0_1_0_descarga_y_verifica_la_nueva() {
     eprintln!("0.1.0 → {} ({}, {} bytes)", u.version, installer.name, installer.size);
     let dir = std::env::temp_dir().join(format!("kuntur-update-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let mut last = 0;
-    let path = kuntur_update::net::download(&installer, &dir, &AtomicBool::new(false), |n, _| last = n)
+    let mut received = 0;
+    let path = kuntur_update::net::download(&installer, &dir, &AtomicBool::new(false), |n, _| received = n)
         .expect("descarga con el SHA-256 correcto");
-    assert_eq!(last, installer.size, "se descargó completo");
+    assert_eq!(received, installer.size, "se descargó completo");
     assert_eq!(
         kuntur_update::net::sha256_file(&path).unwrap(),
         installer.sha256.to_ascii_lowercase()

@@ -167,8 +167,8 @@ impl TerminalView {
         opts.size = size;
         let make = move |tx: smol::channel::Sender<()>| {
             // Si el shell guardado ya no existe, se abre el predeterminado en vez de fallar.
-            Pane::spawn(opts, notifier(tx.clone()))
-                .or_else(|_| Pane::spawn(PaneOptions::default_shell(size), notifier(tx)))
+            Pane::spawn(&opts, notifier(tx.clone()))
+                .or_else(|_| Pane::spawn(&PaneOptions::default_shell(size), notifier(tx)))
                 .expect("no se pudo abrir el shell")
         };
         Self::with_pane(window, cx, make, palette, font_family, font_size)
@@ -364,8 +364,8 @@ impl TerminalView {
         } else {
             Side::Right
         };
-        let size = self.last_size.get();
-        (col.min(size.cols as usize - 1), row.min(size.rows as usize - 1), side)
+        let grid = self.last_size.get();
+        (col.min(grid.cols as usize - 1), row.min(grid.rows as usize - 1), side)
     }
 
     fn copy_selection(&self, cx: &mut Context<Self>) -> bool {
@@ -396,7 +396,7 @@ impl TerminalView {
                 self.copy_selection(cx);
                 return;
             }
-            (true, true | false, "v") => {
+            (true, true | false, "v") | (false, true, "insert") => {
                 self.paste_clipboard(cx);
                 return;
             }
@@ -406,10 +406,6 @@ impl TerminalView {
                 return;
             }
             (true, false, "c") if self.copy_selection(cx) => return,
-            (false, true, "insert") => {
-                self.paste_clipboard(cx);
-                return;
-            }
             (false, true, "pageup") => {
                 self.pane.with_emulator(|e| e.scroll(10));
                 cx.notify();
@@ -483,13 +479,11 @@ impl TerminalView {
             // Ctrl/Alt + tecla: la letra de la tecla (Ctrl+C → 0x03, Alt+B → ESC b).
             _ => {
                 let mut chars = key.chars();
-                match (chars.next(), chars.next()) {
-                    (Some(c), None) => Key::Char(c),
-                    // Una tecla sin nombre conocido (por ejemplo, la de un IME): su texto llega aparte.
-                    _ => {
-                        delegate_char_input(cx);
-                        return;
-                    }
+                if let (Some(c), None) = (chars.next(), chars.next()) {
+                    Key::Char(c)
+                } else {
+                    delegate_char_input(cx);
+                    return;
                 }
             }
         };
@@ -560,7 +554,7 @@ impl TerminalView {
                 MouseButton::Left => MouseButtonKind::Left,
                 MouseButton::Middle => MouseButtonKind::Middle,
                 MouseButton::Right => MouseButtonKind::Right,
-                _ => return,
+                MouseButton::Navigate(_) => return,
             };
             self.pane.with_emulator(kuntur_term::Emulator::clear_selection);
             self.mouse_button = Some(button);

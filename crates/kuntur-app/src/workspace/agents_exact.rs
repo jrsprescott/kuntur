@@ -125,7 +125,7 @@ impl Workspace {
         // Prueba de humo: eventos SINTÉTICOS (nunca un agente real) que se mandan por el pipe real.
         if let Ok(path) = std::env::var("KUNTUR_SMOKE_AGENT_EVENTS") {
             self.config_path = None;
-            self.smoke_agent_events(PathBuf::from(path), window, cx);
+            Self::smoke_agent_events(std::path::Path::new(&path), window, cx);
         }
         // Prueba de humo: "Enviar a terminal" del comando sugerido en la sesión n (como el clic), a los 7 s.
         if let Some(n) = std::env::var("KUNTUR_SMOKE_SEND_SUGGESTION")
@@ -408,14 +408,14 @@ impl Workspace {
                 .spawn(async move { worktree::create_for(&dir, &agent_id) })
                 .await;
             let _ = this.update_in(cx, |w, window, cx| match result {
-                Ok(plan) => w.open_worktree_session(plan, &agent.id, window, cx),
+                Ok(plan) => w.open_worktree_session(&plan, &agent.id, window, cx),
                 Err(e) => w.show_notice(e, cx),
             });
         })
         .detach();
     }
 
-    fn open_worktree_session(&mut self, plan: WorktreePlan, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_worktree_session(&mut self, plan: &WorktreePlan, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(def) = self.catalog.get(agent).cloned() else {
             return;
         };
@@ -738,6 +738,7 @@ impl Workspace {
         out
     }
 
+    #[expect(clippy::too_many_lines, reason = "vista de GPUI larga; pendiente de dividir")]
     fn render_installer(&self, inst: &Installer, cx: &mut Context<Self>) -> AnyElement {
         let c = self.colors.clone();
         let path = kuntur_files::display_path(&inst.settings, self.home.as_deref());
@@ -902,8 +903,8 @@ impl Workspace {
 
     /// Manda por el pipe real los eventos sintéticos del archivo (una línea JSON por evento, con
     /// `"pane": "#1"` = principal de la sesión 1, `"#1d"` = su acoplada, y `"delay_ms"` opcional).
-    fn smoke_agent_events(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+    fn smoke_agent_events(path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(3)).await;
             let Ok((pipe, tokens)) = this.update(cx, |w, _| {

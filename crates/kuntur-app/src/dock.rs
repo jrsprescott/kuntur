@@ -20,7 +20,7 @@ pub enum Slot {
     Dock,
 }
 
-/// Qué hacer después de Ctrl+`.
+/// Qué hacer después de `` Ctrl+` ``.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Toggle {
     /// Estaba oculto: mostrarlo (creándolo si no existe) y enfocarlo.
@@ -58,7 +58,7 @@ impl DockState {
         }
     }
 
-    pub fn ratio(&self) -> f32 {
+    pub fn ratio(self) -> f32 {
         self.ratio
     }
 
@@ -67,12 +67,12 @@ impl DockState {
     }
 
     /// Proporción a guardar en la configuración: `None` si es la de siempre (archivo limpio).
-    pub fn saved_ratio(&self) -> Option<f32> {
+    pub fn saved_ratio(self) -> Option<f32> {
         ((self.ratio - DEFAULT_RATIO).abs() > 0.001).then_some((self.ratio * 1000.0).round() / 1000.0)
     }
 
     /// Panel que debe recibir el teclado: con el acoplado oculto, siempre la principal.
-    pub fn focus(&self) -> Slot {
+    pub fn focus(self) -> Slot {
         if self.open { self.focus } else { Slot::Main }
     }
 
@@ -81,7 +81,7 @@ impl DockState {
         self.focus = if self.open { slot } else { Slot::Main };
     }
 
-    /// Ctrl+`, como en VS Code. `focused` es el panel que tiene el teclado ahora mismo.
+    /// `` Ctrl+` ``, como en VS Code. `focused` es el panel que tiene el teclado ahora mismo.
     pub fn toggle(&mut self, focused: Slot) -> Toggle {
         let outcome = if !self.open {
             Toggle::Show
@@ -142,9 +142,14 @@ pub fn start_dir(session_cwd: Option<PathBuf>, home: Option<&Path>) -> Option<Pa
         .or_else(|| home.filter(|h| h.is_dir()).map(Path::to_path_buf))
 }
 
-/// ¿La tecla es Ctrl+`? En las distribuciones en español esa misma tecla física es la Ñ (igual
-/// que en VS Code), así que también vale Ctrl+Ñ. Con Shift, Alt (o AltGr) no.
-pub fn is_toggle_key(key: &str, control: bool, shift: bool, alt: bool) -> bool {
+/// ¿La tecla es `` Ctrl+` ``? En las distribuciones en español esa misma tecla física es la Ñ (igual
+/// que en VS Code), así que también vale `Ctrl+Ñ`. Con Shift, Alt (o `AltGr`) no.
+pub fn is_toggle_key(key: &str, mods: kuntur_term::Mods) -> bool {
+    let kuntur_term::Mods {
+        ctrl: control,
+        alt,
+        shift,
+    } = mods;
     control && !shift && !alt && matches!(key, "`" | "ñ" | "Ñ")
 }
 
@@ -246,11 +251,56 @@ mod tests {
 
     #[test]
     fn tecla_ctrl_acento_y_ctrl_enie() {
-        assert!(is_toggle_key("`", true, false, false));
-        assert!(is_toggle_key("ñ", true, false, false));
-        assert!(!is_toggle_key("`", false, false, false));
-        assert!(!is_toggle_key("`", true, true, false));
-        assert!(!is_toggle_key("ñ", true, false, true), "AltGr llega como Ctrl+Alt");
-        assert!(!is_toggle_key("n", true, false, false));
+        assert!(is_toggle_key(
+            "`",
+            kuntur_term::Mods {
+                ctrl: true,
+                shift: false,
+                alt: false
+            }
+        ));
+        assert!(is_toggle_key(
+            "ñ",
+            kuntur_term::Mods {
+                ctrl: true,
+                shift: false,
+                alt: false
+            }
+        ));
+        assert!(!is_toggle_key(
+            "`",
+            kuntur_term::Mods {
+                ctrl: false,
+                shift: false,
+                alt: false
+            }
+        ));
+        assert!(!is_toggle_key(
+            "`",
+            kuntur_term::Mods {
+                ctrl: true,
+                shift: true,
+                alt: false
+            }
+        ));
+        assert!(
+            !is_toggle_key(
+                "ñ",
+                kuntur_term::Mods {
+                    ctrl: true,
+                    shift: false,
+                    alt: true
+                }
+            ),
+            "AltGr llega como Ctrl+Alt"
+        );
+        assert!(!is_toggle_key(
+            "n",
+            kuntur_term::Mods {
+                ctrl: true,
+                shift: false,
+                alt: false
+            }
+        ));
     }
 }

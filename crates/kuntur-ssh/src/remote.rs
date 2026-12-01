@@ -83,7 +83,7 @@ impl RemoteSession {
         if let Some((c, fs)) = cached.as_ref()
             && c.same(&conn)
         {
-            return Ok(fs.clone());
+            return Ok(Arc::clone(fs));
         }
         let fs = Arc::new(block(conn.open_sftp(self.target.destination()))?);
         *cached = Some((conn, Arc::clone(&fs)));
@@ -95,8 +95,8 @@ impl RemoteSession {
     pub fn open_terminal(self: &Arc<Self>, cwd: Option<String>, size: GridSize) -> (Arc<RemoteTerminal>, OutputReader) {
         let (console, reader) = Console::new();
         let term = Arc::new_cyclic(|me| RemoteTerminal {
-            me: me.clone(),
-            session: self.clone(),
+            me: Weak::clone(me),
+            session: Arc::clone(self),
             console,
             size: Mutex::new(size),
             cwd: Mutex::new(cwd),

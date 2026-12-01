@@ -308,7 +308,12 @@ pub fn scan_lmstudio(root: &Path) -> Vec<LocalModel> {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 let lower = name.to_ascii_lowercase();
-                if !lower.ends_with(".gguf") || lower.contains("mmproj") || lower.contains("embed") {
+                if !std::path::Path::new(&lower)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"))
+                    || lower.contains("mmproj")
+                    || lower.contains("embed")
+                {
                     continue;
                 }
                 let stem = name[..name.len() - 5].to_string();

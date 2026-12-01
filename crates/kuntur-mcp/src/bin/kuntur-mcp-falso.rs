@@ -8,6 +8,10 @@
 //! - `mudo`: lee pero nunca responde (para el tiempo límite).
 //! - `--ruido`: antes, una línea que no es JSON en stdout (servidores que registran mal).
 //! - `--captura`: al inicializar, deja `captura-falsa.svg` en la carpeta `KUNTUR_MCP_SALIDA`.
+#![expect(
+    clippy::print_stderr,
+    reason = "servidor MCP falso de prueba: simula el error que imprime uno real"
+)]
 
 use std::io::{BufRead, Write};
 

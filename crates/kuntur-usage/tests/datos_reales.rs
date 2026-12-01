@@ -4,6 +4,7 @@
 //! ```text
 //! cargo test -p kuntur-usage --test datos_reales -- --ignored --nocapture
 //! ```
+#![expect(clippy::print_stdout, reason = "prueba manual: imprime los totales que mide")]
 
 use std::path::PathBuf;
 

@@ -879,7 +879,7 @@ impl Workspace {
                     self.open_terminal_at(dir, window, cx);
                 }
             }
-            MenuAction::Share => {}
+            MenuAction::Share | MenuAction::FindInFolder | MenuAction::OpenTimeline => {}
             MenuAction::CopyGithubLink => self.copy_github_link(entry, cx),
             MenuAction::CopyRemoteAddress => {
                 if let Some(label) = fs.as_ref().and_then(|f| f.remote_label()) {
@@ -889,7 +889,6 @@ impl Workspace {
                 }
             }
             // Próximamente (en gris en el menú).
-            MenuAction::FindInFolder | MenuAction::OpenTimeline => {}
             MenuAction::AddToChat => {
                 if let Some((docked, agent)) = self.active_agent() {
                     self.send_to_agent(&entry, &agent, docked, window, cx);
@@ -1313,7 +1312,7 @@ impl Workspace {
     }
 
     /// Botón del agente: elegir archivos con el diálogo del sistema.
-    fn pick_for_agent(&mut self, cx: &mut Context<Self>) {
+    fn pick_for_agent(cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -1684,7 +1683,7 @@ impl Workspace {
             .when(remote && self.files.fs.is_some(), |this| {
                 this.child(
                     icon_button("files-agent", IconName::Bot, c, "Subir archivos para el agente…")
-                        .on_click(cx.listener(|this, _, _, cx| this.pick_for_agent(cx))),
+                        .on_click(cx.listener(|_, _, _, cx| Self::pick_for_agent(cx))),
                 )
             });
 
@@ -2115,7 +2114,7 @@ impl Workspace {
                 .cursor_pointer()
                 .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(accent.opacity(0.18)).border_color(accent))
                 .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.upload_for_agent(paths.paths(), cx)))
-                .on_click(cx.listener(|this, _, _, cx| this.pick_for_agent(cx)))
+                .on_click(cx.listener(|_, _, _, cx| Self::pick_for_agent(cx)))
                 .tooltip(|window, cx| {
                     Tooltip::new("Sube a una carpeta temporal del servidor y escribe las rutas en la terminal")
                         .build(window, cx)

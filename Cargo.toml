@@ -65,6 +65,7 @@ panic_in_result_fn = "warn"              # a fn returning Result shouldn't also 
 missing_panics_doc = "allow"             # [lib] apagado en Kuntur (aplicación)
 missing_errors_doc = "allow"             # [lib] apagado en Kuntur (aplicación)
 missing_assert_message = "warn"          # assert! says what went wrong (quiet inside #[test])
+used_underscore_binding = "allow"        # Kuntur: campos `_tarea` que guardan una Task viva (convención de GPUI)
 assert_is_empty = "allow"                # Kuntur: `assert!(x.is_empty())` se lee mejor que `assert_eq!(x, [] as [T; 0])`
 
 # Suppressions must explain themselves and expire when no longer needed.

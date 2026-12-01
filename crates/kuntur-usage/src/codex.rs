@@ -63,6 +63,7 @@ struct Info {
 }
 
 #[derive(Deserialize)]
+#[expect(clippy::struct_field_names, reason = "nombres del JSON de Codex")]
 struct TokenUsage {
     #[serde(default)]
     input_tokens: u64,
@@ -83,6 +84,7 @@ struct RateLimits {
 }
 
 #[derive(Deserialize)]
+#[expect(clippy::struct_field_names, reason = "nombres del JSON de Codex")]
 struct Window {
     used_percent: Option<f64>,
     window_minutes: Option<u64>,
@@ -168,6 +170,7 @@ pub fn titles(root: &Path) -> HashMap<String, String> {
 }
 
 /// Lee un solo rollout con los títulos ya cargados (importación incremental).
+#[expect(clippy::implicit_hasher, reason = "solo se llama con el HashMap estándar")]
 pub fn read_file(path: &Path, titles: &HashMap<String, String>) -> Vec<UsageRecord> {
     let Some(text) = read_text(path) else {
         return Vec::new();

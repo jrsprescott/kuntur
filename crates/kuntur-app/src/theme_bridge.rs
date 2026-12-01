@@ -208,8 +208,8 @@ mod contraste {
     #[test]
     fn la_prueba_detecta_un_tema_sin_contraste() {
         // Gris claro sobre blanco: 1,5:1.
-        let gris = Rgb8::hex(0xcccccc);
-        assert!(gris.contrast(Rgb8::hex(0xffffff)) < TENUE);
+        let gris = Rgb8::hex(0x00cc_cccc);
+        assert!(gris.contrast(Rgb8::hex(0x00ff_ffff)) < TENUE);
     }
 }
 

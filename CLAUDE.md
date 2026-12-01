@@ -17,8 +17,11 @@ cargo test --all-features
   `[lints] workspace = true`. Silenciar uno solo con `#[expect(..., reason = "...")]`. Los lints
   pensados para librerías (`missing_docs`, `unreachable_pub`, `exhaustive_enums`,
   `missing_errors_doc`, `missing_panics_doc`) están apagados: Kuntur es una aplicación.
-- Pendiente (2026-11-30): al adoptar estos lints quedaron 1657 advertencias en el código existente;
-  se corrigen por partes. Hasta entonces, `-D warnings` aplica a lo nuevo: no sumar advertencias en
-  los archivos que se tocan.
+  También apagados, por las convenciones de GPUI o por decisión del proyecto (cada uno con su motivo
+  en `Cargo.toml` / `clippy.toml`): `wildcard_imports`, `elided_lifetimes_in_paths`,
+  `as_conversions`, `cast_precision_loss`, `assert_is_empty` y `used_underscore_binding`;
+  `max-fn-params-bools = 1` y `too-many-lines-threshold = 150`.
+- Desde 2026-12-01 el workspace pasa `clippy -- -D warnings` con 0 advertencias: mantenerlo así.
+- Decimal → entero en `kuntur-app`: usar `crate::num` (`round_u64`, `floor_usize`, `to_f32`…), no `as`.
 - Referencia de estilo: Microsoft Pragmatic Rust Guidelines,
   <https://microsoft.github.io/rust-guidelines/agents/all.txt>

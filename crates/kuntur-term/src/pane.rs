@@ -132,7 +132,7 @@ impl std::fmt::Debug for Pane {
 impl Pane {
     /// Abre el programa en un PTY local. `on_change` se llama (desde otro hilo) cada vez que hay
     /// salida nueva.
-    pub fn spawn(opts: PaneOptions, on_change: impl Fn() + Send + 'static) -> anyhow::Result<Pane> {
+    pub fn spawn(opts: &PaneOptions, on_change: impl Fn() + Send + 'static) -> anyhow::Result<Pane> {
         let pair = native_pty_system().openpty(opts.size.into())?;
 
         let mut cmd = CommandBuilder::new(&opts.program);
@@ -212,7 +212,7 @@ impl Pane {
                             match ev {
                                 OscEvent::Cwd(dir) => {
                                     *cwd.lock().expect("mutex envenenado: otro hilo entró en pánico") =
-                                        Some(PathBuf::from(dir))
+                                        Some(PathBuf::from(dir));
                                 }
                                 OscEvent::Mark(mark) => {
                                     emu.feed(&chunk[fed..end]);
@@ -231,7 +231,7 @@ impl Pane {
                                 OscEvent::Agent(signal) => {
                                     *agent_signal
                                         .lock()
-                                        .expect("mutex envenenado: otro hilo entró en pánico") = Some(signal)
+                                        .expect("mutex envenenado: otro hilo entró en pánico") = Some(signal);
                                 }
                             }
                         }
@@ -245,10 +245,10 @@ impl Pane {
                                 let _ = transport.write(s.as_bytes());
                             }
                             Event::ClipboardStore(_, text) => {
-                                *clipboard.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(text)
+                                *clipboard.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(text);
                             }
                             Event::Title(t) => {
-                                *title.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(t)
+                                *title.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(t);
                             }
                             _ => {}
                         }
@@ -473,7 +473,7 @@ mod transport_tests {
         // La respuesta del emulador (posición del cursor) vuelve por el transporte.
         assert!(
             String::from_utf8_lossy(&rec.written.lock().expect("mutex envenenado: otro hilo entró en pánico"))
-                .contains("R")
+                .contains('R')
         );
         pane.write(b"ls\r").unwrap();
         assert!(
@@ -563,7 +563,7 @@ mod tests {
             size: GridSize::new(80, 24),
             env: Vec::new(),
         };
-        let pane = Pane::spawn(opts, || {}).expect("no se pudo abrir el PTY");
+        let pane = Pane::spawn(&opts, || {}).expect("no se pudo abrir el PTY");
         assert!(wait_for(&pane, "hola-kuntur"));
     }
 
@@ -576,7 +576,7 @@ mod tests {
             size: GridSize::new(80, 24),
             env: Vec::new(),
         };
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         pane.write(b"echo teclado-ok\r").unwrap();
         assert!(wait_for(&pane, "teclado-ok"));
     }
@@ -601,7 +601,7 @@ mod tests {
             size: GridSize::new(80, 24),
             env: Vec::new(),
         };
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         assert!(pane.pid().is_some_and(|p| p > 0));
         assert_eq!(wait_cwd(&pane).as_deref(), Some(std::path::Path::new(r"C:\Windows")));
         assert!(wait_for(&pane, "listo-osc"));
@@ -618,7 +618,7 @@ mod tests {
         let mut opts = PaneOptions::default_shell(GridSize::new(120, 30));
         assert!(opts.args.iter().any(|a| a == "-NoExit"));
         opts.cwd = Some(dir.clone());
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         let got = wait_cwd(&pane).expect("PowerShell no informó la carpeta");
         let norm = |p: &std::path::Path| p.to_string_lossy().trim_end_matches('\\').to_lowercase();
         assert_eq!(norm(&got), norm(&dir));
@@ -637,7 +637,7 @@ mod tests {
         opts.program = "powershell.exe".into();
         opts.args.insert(1, "-NoProfile".into());
         opts.cwd = Some(dir.clone());
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         let got = wait_cwd(&pane).expect("Windows PowerShell no informó la carpeta");
         assert!(
             got.to_string_lossy()
@@ -657,7 +657,7 @@ mod tests {
         false
     }
 
-    /// OSC 133 de verdad a través de ConPTY con Windows PowerShell 5.1: Kuntur sabe dónde empieza
+    /// OSC 133 de verdad a través de `ConPTY` con Windows PowerShell 5.1: Kuntur sabe dónde empieza
     /// la entrada, lee lo escrito y recibe el código de salida del comando.
     #[test]
     fn powershell_marca_el_prompt_con_osc_133() {
@@ -665,7 +665,7 @@ mod tests {
         opts.program = "powershell.exe".into();
         opts.args.insert(1, "-NoProfile".into());
         opts.cwd = Some(std::env::current_dir().unwrap());
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         assert!(
             wait_until(|| pane.prompt_input().is_some()),
             "no llegó la marca B: {:?}",
@@ -719,7 +719,7 @@ mod tests {
             size: GridSize::new(80, 24),
             env: Vec::new(),
         };
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         assert!(wait_for(&pane, "PATHLEN="), "PowerShell no respondió");
         let linea = pane.with_emulator(|e| {
             (0..24)
@@ -743,7 +743,7 @@ mod tests {
             size: GridSize::new(80, 24),
             env: vec![("KUNTUR_PRUEBA".into(), "valor-123".into())],
         };
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         assert!(wait_for(&pane, "VAR=valor-123"));
         assert!(wait_for(&pane, "listo-7501"));
         let signal = pane.take_agent_signal().expect("llegó la señal");

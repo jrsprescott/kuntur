@@ -39,6 +39,10 @@ impl Marquee {
     /// Un paso. `overflow` = ancho del texto menos el ancho visible (≤ 0: entra y no se mueve).
     /// Devuelve `true` si el texto se movió: en las pausas no hace falta redibujar.
     #[must_use = "si devuelve true hay que redibujar"]
+    #[expect(
+        clippy::float_cmp,
+        reason = "se pregunta si el offset cambió, no se comparan dos cálculos"
+    )]
     pub fn tick(&mut self, overflow: f32) -> bool {
         let before = self.offset;
         self.step(overflow);

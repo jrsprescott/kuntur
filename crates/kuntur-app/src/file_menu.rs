@@ -62,6 +62,10 @@ pub enum MenuEntry {
 
 /// Lo que el menú necesita saber de la entrada y la sesión.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "datos independientes de lo que se clicó para armar el menú"
+)]
 pub struct MenuContext {
     pub is_dir: bool,
     pub remote: bool,

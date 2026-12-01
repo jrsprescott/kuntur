@@ -491,7 +491,7 @@ impl Transfers {
                 .expect("mutex envenenado: otro hilo entró en pánico")
                 .take_next();
             if let Some(id) = next {
-                self.run(id)
+                self.run(id);
             } else {
                 self.inner.worker.store(false, Ordering::SeqCst);
                 // Por si llegó algo entre "no hay nada" y soltar la marca.
@@ -553,6 +553,10 @@ impl Transfers {
         }
     }
 
+    #[expect(
+        clippy::similar_names,
+        reason = "`dst` es el sistema de archivos de destino y `dest` la ruta: el vocabulario del módulo"
+    )]
     fn run_job(&self, job: &Job, src: &dyn FileSystem, dst: &dyn FileSystem, cancel: &AtomicBool) -> io::Result<Step> {
         let id = job.id;
         let Some(origin) = src.stat(&job.source)? else {
@@ -813,6 +817,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "prueba con varios trabajos (a, b, c…) a la vista"
+    )]
     fn sube_archivo_y_carpeta_y_resuelve_conflictos() {
         let local: Arc<dyn FileSystem> = Arc::new(LocalFs);
         let mem = MemoryFs::new(Some("demo@servidor"), "/home/demo");

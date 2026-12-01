@@ -187,6 +187,10 @@ fn catalog_from(settings: &Settings) -> Catalog {
 }
 
 impl Workspace {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "arma el estado inicial de toda la ventana; pendiente de dividir"
+    )]
     pub fn new(window: &mut Window, cx: &mut Context<Self>, settings: Settings, config_path: Option<PathBuf>) -> Self {
         crate::i18n::set(crate::i18n::resolve(
             settings.language,
@@ -380,7 +384,7 @@ impl Workspace {
             this.config_path = None;
             let delay = Duration::from_millis(2_500 + 600 * smoke_commands + 1_500);
             let input = std::env::var("KUNTUR_SMOKE_DOCK_INPUT").ok();
-            this.smoke_dock(delay, input, mode == "reopen", window, cx);
+            Self::smoke_dock(delay, input, mode == "reopen", window, cx);
         }
         // Prueba de humo del gestor de conexiones (conexiones sintéticas).
         this.smoke_connections(window, cx);
@@ -568,6 +572,7 @@ impl Workspace {
     /// Compara la lectura nueva con la anterior: insignia en la pestaña y notificación de Windows
     /// para cada agente que quedó esperando o terminó en una pestaña que no se ve.
     fn check_alerts(&mut self, cx: &App) {
+        use crate::i18n::{T, t};
         let seen: Vec<Observation> = self
             .agent_rows(cx)
             .into_iter()
@@ -612,7 +617,6 @@ impl Workspace {
                     .unwrap_or_default();
                 let place = crate::agents_panel::place(&session, alert.key.docked);
                 let name = self.agent_name(&alert.agent);
-                use crate::i18n::{T, t};
                 let what = match alert.kind {
                     AlertKind::Waiting => t(T::ToastWaiting),
                     AlertKind::Permission => t(T::ToastPermission),
@@ -1164,9 +1168,8 @@ impl Workspace {
                 }
             },
             "up" => p.select_prev(),
-            "down" => p.select_next(),
             "tab" if m.shift => p.select_prev(),
-            "tab" => p.select_next(),
+            "down" | "tab" => p.select_next(),
             "backspace" if m.control => p.clear(),
             "backspace" => p.backspace(),
             "p" if m.control && m.shift => self.close_palette(window, cx),
@@ -1250,7 +1253,15 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if is_toggle_key(&ev.keystroke.key, m.control, m.shift, m.alt) && !m.platform {
+        if is_toggle_key(
+            &ev.keystroke.key,
+            kuntur_term::Mods {
+                ctrl: m.control,
+                alt: m.alt,
+                shift: m.shift,
+            },
+        ) && !m.platform
+        {
             self.toggle_dock(window, cx);
             cx.stop_propagation();
             return;
@@ -1304,7 +1315,7 @@ impl Workspace {
 
     // ── Dibujo ──────────────────────────────────────────────────────────────
 
-    fn session_title(&self, view: &Entity<TerminalView>, cx: &App) -> Option<String> {
+    fn session_title(view: &Entity<TerminalView>, cx: &App) -> Option<String> {
         view.read(cx).title().map(short_title).filter(|t| !t.is_empty())
     }
 

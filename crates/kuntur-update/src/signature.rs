@@ -200,7 +200,7 @@ mod tests {
                 Signature::Valid { signer } => assert!(signer.contains("Microsoft"), "firmante: {signer}"),
                 // Algunas imágenes de CI usan firma por catálogo: no es un error de Kuntur.
                 Signature::Unsigned => {}
-                other => panic!("inesperado: {other:?}"),
+                other @ Signature::Invalid(_) => panic!("inesperado: {other:?}"),
             }
         }
     }

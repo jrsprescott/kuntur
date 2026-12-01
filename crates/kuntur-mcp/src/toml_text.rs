@@ -19,7 +19,7 @@ pub fn string(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c if c.is_control() => push_fmt(&mut out, format_args!("\\u{:04X}", u32::from(c))),
             c => out.push(c),
         }
     }
@@ -44,6 +44,12 @@ pub fn array(items: &[String]) -> String {
 pub fn inline_table(map: &BTreeMap<String, String>) -> String {
     let parts: Vec<String> = map.iter().map(|(k, v)| format!("{}={}", key(k), string(v))).collect();
     format!("{{{}}}", parts.join(","))
+}
+
+/// Agrega texto con formato a `out` sin crear un `String` intermedio. Escribir en un `String` no
+/// puede fallar.
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = std::fmt::Write::write_fmt(out, args);
 }
 
 #[cfg(test)]

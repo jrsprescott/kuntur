@@ -243,7 +243,7 @@ impl Workspace {
                 session,
                 &def,
                 ShellFlavor::from_program(shell.as_deref()),
-                Some(extra),
+                Some(&extra),
                 cx,
             );
             if let Some(view) = w.terminal(session, docked) {

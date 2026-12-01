@@ -1,5 +1,5 @@
 //! Terminal acoplada (F4): segundo panel debajo de la terminal principal de cada sesión, con su
-//! propio PTY y el mismo shell. Ctrl+` la muestra / enfoca / oculta (como VS Code); ocultarla no
+//! propio PTY y el mismo shell. `` Ctrl+` `` la muestra / enfoca / oculta (como VS Code); ocultarla no
 //! la destruye (el historial sigue), solo se suelta si su shell termina o se cierra la sesión.
 //! La lógica (foco, límites del separador, carpeta inicial) vive en `crate::dock`, con pruebas.
 
@@ -56,9 +56,9 @@ impl Workspace {
         });
         self.register_terminal(&view, token);
         // F8: rutas y URLs de la salida (Ctrl+clic, clic derecho).
-        self.watch_links(&view, window, cx);
+        Self::watch_links(&view, window, cx);
         // Ajustes v0.2: imágenes como Warp (Ctrl+V, arrastrar, "Imagen…").
-        self.watch_paste(&view, window, cx);
+        Self::watch_paste(&view, window, cx);
         view
     }
 
@@ -72,7 +72,7 @@ impl Workspace {
         if dock_focused { Slot::Dock } else { Slot::Main }
     }
 
-    /// Ctrl+`, el botón de la barra o la paleta, sobre la sesión activa.
+    /// `` Ctrl+` ``, el botón de la barra o la paleta, sobre la sesión activa.
     pub(super) fn toggle_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.sessions.active_id() else {
             return;
@@ -109,21 +109,16 @@ impl Workspace {
         if entry.value.dock.is_some() {
             return;
         }
-        let view = match &entry.value.remote {
-            // Remota (F6): otro canal en la misma conexión, en la carpeta de la principal; sin volver
-            // a autenticar.
-            Some(r) => {
-                let (session, cwd) = (std::sync::Arc::clone(&r.session), r.main.cwd());
-                self.new_remote_terminal(&session, cwd, window, cx).0
-            }
-            None => {
-                // En el worktree del agente si la sesión se abrió en uno (F5b); si no, en la carpeta
-                // actual.
-                let here = self.session_worktree(id).or_else(|| entry.value.view.read(cx).cwd());
-                let cwd = start_dir(here, self.home.as_deref());
-                let opts = Self::pane_options(entry.value.shell.clone(), cwd);
-                self.new_terminal(opts, window, cx)
-            }
+        let view = if let Some(r) = &entry.value.remote {
+            let (session, cwd) = (std::sync::Arc::clone(&r.session), r.main.cwd());
+            self.new_remote_terminal(&session, cwd, window, cx).0
+        } else {
+            // En el worktree del agente si la sesión se abrió en uno (F5b); si no, en la carpeta
+            // actual.
+            let here = self.session_worktree(id).or_else(|| entry.value.view.read(cx).cwd());
+            let cwd = start_dir(here, self.home.as_deref());
+            let opts = Self::pane_options(entry.value.shell.clone(), cwd);
+            self.new_terminal(opts, window, cx)
         };
         let events = cx.subscribe_in(&view, window, |this, view, ev: &TerminalEvent, window, cx| match ev {
             TerminalEvent::TitleChanged => cx.notify(),
@@ -156,7 +151,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Clic en un panel: queda como el panel con foco de la sesión (para Ctrl+` y al volver a la
+    /// Clic en un panel: queda como el panel con foco de la sesión (para `` Ctrl+` `` y al volver a la
     /// pestaña). La vista misma ya tomó el teclado.
     fn remember_focus(&mut self, id: u64, slot: Slot) {
         if let Some(e) = self.sessions.get_mut(id) {
@@ -195,7 +190,6 @@ impl Workspace {
     /// de la principal, para que herede su carpeta), le escribe `input` y, con `reopen`, la oculta
     /// y la vuelve a mostrar para comprobar que el historial sigue.
     pub(super) fn smoke_dock(
-        &mut self,
         delay: Duration,
         input: Option<String>,
         reopen: bool,

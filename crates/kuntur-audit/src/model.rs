@@ -40,7 +40,7 @@ pub(crate) struct Interner(HashSet<Arc<str>>);
 impl Interner {
     pub(crate) fn get(&mut self, text: &str) -> Arc<str> {
         if let Some(found) = self.0.get(text) {
-            return found.clone();
+            return Arc::clone(found);
         }
         let shared: Arc<str> = Arc::from(text);
         self.0.insert(Arc::clone(&shared));

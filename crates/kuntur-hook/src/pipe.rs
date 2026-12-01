@@ -201,8 +201,8 @@ mod imp {
     /// Manda un mensaje y cierra. Si Kuntur no escucha vuelve enseguida con error; si todas las
     /// instancias están ocupadas reintenta durante ~1 s como mucho.
     pub fn send(name: &str, bytes: &[u8]) -> io::Result<()> {
-        let wname = wide(name);
         const ATTEMPTS: usize = 20;
+        let wname = wide(name);
         for attempt in 0..ATTEMPTS {
             match std::fs::OpenOptions::new().write(true).open(name) {
                 Ok(mut f) => {

@@ -276,7 +276,7 @@ mod tests {
         let hook = opts.args.pop().expect("el gancho del prompt va al final");
         opts.args.push(format!("{ISOLATE_PSREADLINE}{hook}"));
         opts.cwd = Some(base);
-        let pane = Pane::spawn(opts, || {}).unwrap();
+        let pane = Pane::spawn(&opts, || {}).unwrap();
         let mut ghost = Ghost::default();
         assert!(wait_until(|| pane.prompt_input().is_some()));
 

@@ -36,7 +36,7 @@ impl DirCache {
         if let Some((at, entries)) = self.map.get(dir)
             && at.elapsed() < TTL
         {
-            return entries.clone();
+            return Arc::clone(entries);
         }
         let entries: Arc<[Entry]> = read_dir(dir).into();
         if self.map.len() >= MAX_CACHED {

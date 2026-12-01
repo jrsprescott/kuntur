@@ -41,12 +41,6 @@ pub fn write_png(png: &[u8]) -> Result<(), String> {
     use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 
     const CF_DIB: u32 = 8;
-    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-        .map_err(|e| e.to_string())?
-        .to_rgba8();
-    let dib = dib_from_rgba(img.width(), img.height(), img.as_raw()).ok_or("la imagen es demasiado grande")?;
-    let name: Vec<u16> = "PNG".encode_utf16().chain(std::iter::once(0)).collect();
-
     /// Copia `data` a memoria global y se la entrega al portapapeles (que pasa a ser su dueño).
     ///
     /// # Safety
@@ -78,6 +72,11 @@ pub fn write_png(png: &[u8]) -> Result<(), String> {
         }
         true
     }
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
+    let dib = dib_from_rgba(img.width(), img.height(), img.as_raw()).ok_or("la imagen es demasiado grande")?;
+    let name: Vec<u16> = "PNG".encode_utf16().chain(std::iter::once(0)).collect();
 
     // Otro programa puede tener el portapapeles abierto un instante: se reintenta.
     let mut opened = false;

@@ -500,7 +500,7 @@ mod tests {
     use super::*;
 
     fn cmd(parts: &[&str]) -> Vec<String> {
-        parts.iter().map(|s| s.to_string()).collect()
+        parts.iter().map(std::string::ToString::to_string).collect()
     }
 
     fn id_of(c: &Catalog, name: &str, cmdline: &[String]) -> Option<String> {
@@ -611,7 +611,7 @@ mod tests {
             },
             // Inválidos o repetidos: se ignoran.
             ExtraAgent {
-                name: "".into(),
+                name: String::new(),
                 command: "nada".into(),
                 ..ExtraAgent::default()
             },

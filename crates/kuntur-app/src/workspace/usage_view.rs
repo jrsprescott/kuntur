@@ -37,7 +37,7 @@ const WEEKDAYS: [&str; 7] = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
 pub(super) struct UsageState {
     pub(super) open: bool,
     period: Period,
-    records: Option<Arc<Vec<UsageRecord>>>,
+    records: Option<Arc<[UsageRecord]>>,
     summary: Option<Arc<Summary>>,
     load: Option<Task<()>>,
     compute: Option<Task<()>>,
@@ -241,7 +241,7 @@ impl Workspace {
                 if !w.usage.open {
                     return;
                 }
-                w.usage.records = Some(Arc::new(records));
+                w.usage.records = Some(Arc::from(records));
                 if notice.is_some() {
                     w.usage.notice = notice.map(Into::into);
                 }
@@ -1007,7 +1007,10 @@ fn section(c: &UiColors, title: &'static str, right: Option<AnyElement>) -> Div 
 
 /// Tarjeta de un total: nombre, valor grande (tooltip con el detalle), % de cambio contra el
 /// período anterior (verde sube, rojo baja) y una línea extra opcional.
-#[expect(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "una tarjeta del panel de uso con todos sus datos"
+)]
 fn card(
     c: &UiColors,
     id: &'static str,

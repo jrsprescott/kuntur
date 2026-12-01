@@ -1,5 +1,5 @@
 //! Comandos que sugiere un agente: los bloques de código de shell de su último mensaje
-//! (```bash, ```sh, ```powershell…). "Enviar a terminal" los escribe en la terminal acoplada **sin
+//! (```` ```bash ````, ```` ```sh ````, ```` ```powershell ````…). "Enviar a terminal" los escribe en la terminal acoplada **sin
 //! ejecutarlos**; los peligrosos (`sudo`, `rm -rf`…) se marcan.
 
 use crate::launch::ShellFlavor;
@@ -78,10 +78,6 @@ pub fn suggested_commands(text: &str) -> Vec<String> {
 
 /// ¿El comando merece un aviso antes de enviarlo? (`sudo`, borrados recursivos, formatear…)
 pub fn is_risky(cmd: &str) -> bool {
-    let c = format!(
-        " {} ",
-        cmd.to_ascii_lowercase().replace(['\n', '\t', ';', '&', '|'], " ")
-    );
     const RISKY: &[&str] = &[
         " sudo ",
         " rm -rf ",
@@ -104,6 +100,10 @@ pub fn is_risky(cmd: &str) -> bool {
         " drop table ",
         " drop database ",
     ];
+    let c = format!(
+        " {} ",
+        cmd.to_ascii_lowercase().replace(['\n', '\t', ';', '&', '|'], " ")
+    );
     RISKY.iter().any(|r| c.contains(r))
 }
 
@@ -170,7 +170,10 @@ mod tests {
         let msg = "```console\n$ cargo build\n   Compiling x\n$ cargo test\n```\n```sh\ncargo build\n```\n```sh\ncargo build\n```";
         assert_eq!(suggested_commands(msg), ["cargo build\ncargo test", "cargo build"]);
         assert_eq!(suggested_commands("```pwsh\nPS C:\\x> dir\n```"), ["dir"]);
-        let many: String = (0..9).map(|i| format!("```sh\necho {i}\n```\n")).collect();
+        let many = (0..9)
+            .map(|i| format!("```sh\necho {i}\n```\n"))
+            .collect::<Vec<_>>()
+            .concat();
         let s = suggested_commands(&many);
         assert_eq!(s.len(), MAX_SUGGESTIONS);
         assert_eq!(s.last().map(String::as_str), Some("echo 8"));

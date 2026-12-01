@@ -168,7 +168,10 @@ mod tests {
         dir.join("opencode.db")
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "una fila de la base de OpenCode con sus columnas"
+    )]
     fn insert(
         con: &Connection,
         table: &str,

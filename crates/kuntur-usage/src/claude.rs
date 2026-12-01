@@ -40,6 +40,7 @@ struct Message {
 }
 
 #[derive(Deserialize)]
+#[expect(clippy::struct_field_names, reason = "nombres del JSON de Claude Code")]
 struct Usage {
     #[serde(default)]
     input_tokens: u64,

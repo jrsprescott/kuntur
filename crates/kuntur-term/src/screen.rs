@@ -7,6 +7,10 @@ use crate::palette::{Palette, Rgb8};
 
 /// Una celda lista para dibujar (colores ya resueltos a RGB).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "atributos independientes de una celda (negrita, cursiva, subrayado…)"
+)]
 pub struct CellView {
     pub ch: char,
     pub fg: Rgb8,

@@ -386,7 +386,13 @@ mod tests {
                 .map(|(_, c)| c.name.as_str())
                 .collect();
             assert_eq!(c.validate(others), Ok(()));
-            assert!(c.host.ends_with(".test") || c.host.starts_with("10.") || c.host == "127.0.0.1");
+            assert!(
+                std::path::Path::new(&c.host)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("test"))
+                    || c.host.starts_with("10.")
+                    || c.host == "127.0.0.1"
+            );
         }
     }
 }

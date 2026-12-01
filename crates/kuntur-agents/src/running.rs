@@ -110,7 +110,7 @@ mod tests {
             pid,
             parent: Some(parent),
             name: name.into(),
-            cmd: cmd.iter().map(|s| s.to_string()).collect(),
+            cmd: cmd.iter().map(std::string::ToString::to_string).collect(),
             start_time: start,
         }
     }

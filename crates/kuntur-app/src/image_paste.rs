@@ -98,7 +98,7 @@ pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
         return first;
     }
     let stem = name.strip_suffix(".png").unwrap_or(name);
-    (2..)
+    (2..u32::MAX)
         .map(|n| dir.join(format!("{stem}-{n}.png")))
         .find(|p| !p.exists())
         .unwrap_or(first)
@@ -168,7 +168,12 @@ pub fn save(dir: &Path, png: &[u8], name: &str) -> std::io::Result<PathBuf> {
 pub fn stale(entries: &[(String, SystemTime)], now: SystemTime) -> Vec<String> {
     entries
         .iter()
-        .filter(|(name, _)| name.starts_with(PREFIX) && name.ends_with(".png"))
+        .filter(|(name, _)| {
+            name.starts_with(PREFIX)
+                && std::path::Path::new(name)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        })
         .filter(|(_, modified)| now.duration_since(*modified).is_ok_and(|age| age > MAX_AGE))
         .map(|(name, _)| name.clone())
         .collect()

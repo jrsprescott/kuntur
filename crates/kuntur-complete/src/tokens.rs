@@ -33,7 +33,6 @@ pub fn parse(input: &str) -> Line {
                 quote = None;
                 cur.push(c);
             }
-            (Some(_), c) => cur.push(c),
             (None, '\'' | '"') => {
                 quote = Some(c);
                 cur.push(c);
@@ -49,7 +48,7 @@ pub fn parse(input: &str) -> Line {
                 cur.clear();
                 line.tokens.clear();
             }
-            (None, c) => cur.push(c),
+            (_, c) => cur.push(c),
         }
     }
     line.ends_with_space = quote.is_none() && cur.is_empty() && input.ends_with(char::is_whitespace);

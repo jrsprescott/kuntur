@@ -69,6 +69,7 @@ fn command_from(value: Option<&Value>) -> Option<String> {
 /// Comandos de un rollout desde `since` (segundos Unix), leídos de a una línea.
 /// `fallback_session` identifica la sesión si falta `session_meta` (el nombre del archivo);
 /// `titles` son los títulos de los chats por id de sesión.
+#[expect(clippy::implicit_hasher, reason = "solo se llama con el HashMap estándar")]
 pub fn parse_reader(
     reader: impl BufRead,
     fallback_session: &str,
@@ -177,6 +178,7 @@ fn file_stem(path: &Path) -> String {
 }
 
 /// Comandos de un rollout desde `since` (descomprime `.zst` al vuelo); vacío si no se puede leer.
+#[expect(clippy::implicit_hasher, reason = "solo se llama con el HashMap estándar")]
 pub fn read_file(path: &Path, since: i64, titles: &HashMap<String, String>) -> Vec<AuditRecord> {
     let Ok(file) = std::fs::File::open(path) else {
         return Vec::new();

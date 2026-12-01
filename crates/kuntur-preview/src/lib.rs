@@ -25,7 +25,7 @@ pub fn file_url(path: &std::path::Path) -> String {
     for b in s.trim_start_matches('/').bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' | b':' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
+            _ => push_fmt(&mut out, format_args!("%{b:02X}")),
         }
     }
     out
@@ -43,6 +43,12 @@ pub(crate) fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> std::proce
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     cmd
+}
+
+/// Agrega texto con formato a `out` sin crear un `String` intermedio. Escribir en un `String` no
+/// puede fallar.
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = std::fmt::Write::write_fmt(out, args);
 }
 
 #[cfg(test)]

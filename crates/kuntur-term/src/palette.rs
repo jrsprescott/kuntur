@@ -42,6 +42,7 @@ impl Rgb8 {
         clippy::cast_sign_loss,
         reason = "mezcla de dos canales 0–255 redondeada: f32 → u8 con `as` satura"
     )]
+    #[must_use]
     pub fn with_min_contrast(self, bg: Rgb8, min: f32) -> Rgb8 {
         if self.contrast(bg) >= min {
             return self;

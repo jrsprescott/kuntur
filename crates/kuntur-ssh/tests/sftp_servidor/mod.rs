@@ -76,7 +76,7 @@ impl SftpServer {
     }
 }
 
-fn code(e: std::io::Error) -> StatusCode {
+fn code(e: &std::io::Error) -> StatusCode {
     match e.kind() {
         std::io::ErrorKind::NotFound => StatusCode::NoSuchFile,
         std::io::ErrorKind::PermissionDenied => StatusCode::PermissionDenied,
@@ -85,7 +85,9 @@ fn code(e: std::io::Error) -> StatusCode {
 }
 
 fn attrs(path: &Path) -> Result<FileAttributes, StatusCode> {
-    std::fs::metadata(path).map(|m| FileAttributes::from(&m)).map_err(code)
+    std::fs::metadata(path)
+        .map(|m| FileAttributes::from(&m))
+        .map_err(|e| code(&e))
 }
 
 impl russh_sftp::server::Handler for SftpServer {
@@ -137,7 +139,7 @@ impl russh_sftp::server::Handler for SftpServer {
             SftpFile::new(".", FileAttributes::dummy()),
             SftpFile::new("..", FileAttributes::dummy()),
         ];
-        for e in std::fs::read_dir(path).map_err(code)?.flatten() {
+        for e in std::fs::read_dir(path).map_err(|e| code(&e))?.flatten() {
             if let Ok(m) = e.metadata() {
                 files.push(SftpFile::new(
                     e.file_name().to_string_lossy().into_owned(),
@@ -156,7 +158,7 @@ impl russh_sftp::server::Handler for SftpServer {
         _attrs: FileAttributes,
     ) -> Result<Handle, Self::Error> {
         let local = self.local(&filename);
-        let file = OpenOptions::from(pflags).open(&local).map_err(code)?;
+        let file = OpenOptions::from(pflags).open(&local).map_err(|e| code(&e))?;
         let handle = self.handle(Open::File(file));
         Ok(Handle { id, handle })
     }
@@ -165,9 +167,9 @@ impl russh_sftp::server::Handler for SftpServer {
         let Some(Open::File(f)) = self.handles.get_mut(handle.as_bytes()) else {
             return Err(StatusCode::Failure);
         };
-        f.seek(SeekFrom::Start(offset)).map_err(code)?;
+        f.seek(SeekFrom::Start(offset)).map_err(|e| code(&e))?;
         let mut data = vec![0u8; len as usize];
-        let n = f.read(&mut data).map_err(code)?;
+        let n = f.read(&mut data).map_err(|e| code(&e))?;
         if n == 0 {
             return Err(StatusCode::Eof);
         }
@@ -179,8 +181,8 @@ impl russh_sftp::server::Handler for SftpServer {
         let Some(Open::File(f)) = self.handles.get_mut(handle.as_bytes()) else {
             return Err(StatusCode::Failure);
         };
-        f.seek(SeekFrom::Start(offset)).map_err(code)?;
-        f.write_all(&data).map_err(code)?;
+        f.seek(SeekFrom::Start(offset)).map_err(|e| code(&e))?;
+        f.write_all(&data).map_err(|e| code(&e))?;
         Ok(Self::ok(id))
     }
 
@@ -204,7 +206,7 @@ impl russh_sftp::server::Handler for SftpServer {
         match self.handles.get(handle.as_bytes()) {
             Some(Open::File(f)) => Ok(Attrs {
                 id,
-                attrs: FileAttributes::from(&f.metadata().map_err(code)?),
+                attrs: FileAttributes::from(&f.metadata().map_err(|e| code(&e))?),
             }),
             Some(Open::Dir { path, .. }) => Ok(Attrs {
                 id,
@@ -223,22 +225,22 @@ impl russh_sftp::server::Handler for SftpServer {
     }
 
     async fn mkdir(&mut self, id: u32, path: SftpString, _attrs: FileAttributes) -> Result<Status, Self::Error> {
-        std::fs::create_dir(self.local(&path)).map_err(code)?;
+        std::fs::create_dir(self.local(&path)).map_err(|e| code(&e))?;
         Ok(Self::ok(id))
     }
 
     async fn rmdir(&mut self, id: u32, path: SftpString) -> Result<Status, Self::Error> {
-        std::fs::remove_dir(self.local(&path)).map_err(code)?;
+        std::fs::remove_dir(self.local(&path)).map_err(|e| code(&e))?;
         Ok(Self::ok(id))
     }
 
     async fn remove(&mut self, id: u32, filename: SftpString) -> Result<Status, Self::Error> {
-        std::fs::remove_file(self.local(&filename)).map_err(code)?;
+        std::fs::remove_file(self.local(&filename)).map_err(|e| code(&e))?;
         Ok(Self::ok(id))
     }
 
     async fn rename(&mut self, id: u32, oldpath: SftpString, newpath: SftpString) -> Result<Status, Self::Error> {
-        std::fs::rename(self.local(&oldpath), self.local(&newpath)).map_err(code)?;
+        std::fs::rename(self.local(&oldpath), self.local(&newpath)).map_err(|e| code(&e))?;
         Ok(Self::ok(id))
     }
 }

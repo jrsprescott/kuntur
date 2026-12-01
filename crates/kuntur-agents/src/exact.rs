@@ -295,8 +295,9 @@ impl ExactTracker {
                 p.set_state(ExactState::Done, now);
             }
             // Sin `agent_id`: se ignoran (no hay a quién atribuirlos).
-            EventKind::SubagentStart | EventKind::SubagentStop => return false,
-            EventKind::SessionEnd | EventKind::StatusLine => return false,
+            EventKind::SubagentStart | EventKind::SubagentStop | EventKind::SessionEnd | EventKind::StatusLine => {
+                return false;
+            }
         }
         true
     }

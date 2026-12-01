@@ -316,7 +316,7 @@ impl Workspace {
             .sessions
             .iter()
             .find(|e| e.id == id)
-            .and_then(|e| self.session_title(&e.value.view, cx));
+            .and_then(|e| Self::session_title(&e.value.view, cx));
         let remote = self.remote_label(id);
         let tip: SharedString = {
             let mut parts = vec![name.to_string()];

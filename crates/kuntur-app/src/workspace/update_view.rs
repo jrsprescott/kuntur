@@ -175,7 +175,7 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 w.update.poll = None;
                 match result {
-                    Ok(path) => w.run_installer(path, cx),
+                    Ok(path) => w.run_installer(&path, cx),
                     Err(e) => w.update.phase = UpdatePhase::Failed(e),
                 }
                 cx.notify();
@@ -197,7 +197,7 @@ impl Workspace {
     }
 
     /// Ejecuta el instalador verificado y cierra Kuntur (las sesiones quedan guardadas).
-    fn run_installer(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    fn run_installer(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -205,7 +205,7 @@ impl Workspace {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("kuntur.exe"));
             match std::process::Command::new("cmd")
-                .raw_arg(installer_command_line(&path, &exe))
+                .raw_arg(installer_command_line(path, &exe))
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
             {

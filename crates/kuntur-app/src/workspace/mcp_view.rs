@@ -139,7 +139,7 @@ impl Workspace {
     }
 
     fn mcp_secrets(&mut self) -> Arc<dyn SecretStore> {
-        self.mcp.secrets.get_or_insert_with(system_store).clone()
+        Arc::clone(self.mcp.secrets.get_or_insert_with(system_store))
     }
 
     /// Sesión nueva: el perfil inicial de la configuración (si hay).
@@ -221,13 +221,13 @@ impl Workspace {
         session: u64,
         def: &AgentDef,
         shell: ShellFlavor,
-        opencode_extra: Option<serde_json::Value>,
+        opencode_extra: Option<&serde_json::Value>,
         cx: &mut Context<Self>,
     ) -> String {
-        let plain = || launch_line(&def.command, &def.args, shell);
+        let plain_line = || launch_line(&def.command, &def.args, shell);
         // Remota: el agente corre en el servidor y no vería los archivos de esta PC.
         if self.sessions.get(session).is_some_and(|e| e.value.remote.is_some()) {
-            return plain();
+            return plain_line();
         }
         let list = self.mcp.lists.get(&session).cloned().unwrap_or_default();
         let options = self
@@ -240,14 +240,14 @@ impl Workspace {
         let catalog = self.settings.mcp.clone();
         let active = active_servers(&catalog, &list);
         if active.is_empty() && options.is_empty() && !self.settings.mcp_exclusivo && opencode_extra.is_none() {
-            return plain();
+            return plain_line();
         }
         let Some(dir) = self.mcp_session_dir(session) else {
             self.show_notice(
                 "No se pudo crear la carpeta temporal de MCP: el agente se abre sin MCP",
                 cx,
             );
-            return plain();
+            return plain_line();
         };
         let store = self.mcp_secrets();
         let output = dir.join(kuntur_mcp::OUTPUT_DIR);
@@ -272,7 +272,7 @@ impl Workspace {
             session_dir: &dir,
             exclusive: self.settings.mcp_exclusivo,
             opencode_v2: self.settings.mcp_opencode_v2,
-            opencode_extra: opencode_extra.as_ref(),
+            opencode_extra,
             is_batch: &kuntur_mcp::probe::is_batch,
         };
         let mut plan = plan_launch(&input);
@@ -503,9 +503,11 @@ impl Workspace {
         let Some(cmd) = shortcuts::find(
             &self.settings.comandos,
             &name,
-            m.control,
-            m.shift,
-            m.alt,
+            shortcuts::KeyMods {
+                ctrl: m.control,
+                shift: m.shift,
+                alt: m.alt,
+            },
             &ev.keystroke.key.to_ascii_lowercase(),
         )
         .cloned() else {
@@ -870,7 +872,7 @@ impl Workspace {
                     },
                     |st| missing_secrets(s, st.as_ref()),
                 );
-                self.render_server(i, s, list.contains(&s.name), missing, cx)
+                self.render_server(i, s, list.contains(&s.name), &missing, cx)
             })
             .collect();
         v_flex()
@@ -883,12 +885,13 @@ impl Workspace {
             .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "vista de GPUI larga; pendiente de dividir")]
     fn render_server(
         &self,
         index: usize,
         s: &McpServerConfig,
         on: bool,
-        missing: Vec<String>,
+        missing: &[String],
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = &self.colors;

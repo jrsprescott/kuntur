@@ -261,17 +261,16 @@ fn resolve(candidates: &[&str], cx: &App) -> SharedString {
     while let Some(choice) = choose(&installed, rest, available) {
         match choice {
             Choice::Installed(name) => return name.into(),
-            Choice::Bundled(family) => match load(family, cx) {
-                Ok(true) => return family.name.into(),
-                // No se pudo leer: se prueba con la siguiente.
-                _ => {
-                    let pos = rest
-                        .iter()
-                        .position(|c| c.eq_ignore_ascii_case(family.name))
-                        .unwrap_or(0);
-                    rest = &rest[pos + 1..];
+            Choice::Bundled(family) => {
+                if let Ok(true) = load(family, cx) {
+                    return family.name.into();
                 }
-            },
+                let pos = rest
+                    .iter()
+                    .position(|c| c.eq_ignore_ascii_case(family.name))
+                    .unwrap_or(0);
+                rest = &rest[pos + 1..];
+            }
         }
     }
     SharedString::from(candidates.last().copied().unwrap_or("").to_string())

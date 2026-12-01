@@ -12,10 +12,18 @@ fn default_port() -> u16 {
     DEFAULT_PORT
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde pide `fn(&T) -> bool` en skip_serializing_if"
+)]
 fn is_default_port(port: &u16) -> bool {
     *port == DEFAULT_PORT
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde pide `fn(&T) -> bool` en skip_serializing_if"
+)]
 fn is_false(b: &bool) -> bool {
     !*b
 }
@@ -112,6 +120,7 @@ impl ConnectionConfig {
     }
 
     /// Copia sin espacios sobrantes y sin llave vacía (lo que se guarda).
+    #[must_use]
     pub fn normalized(&self) -> ConnectionConfig {
         ConnectionConfig {
             name: self.name.trim().to_string(),

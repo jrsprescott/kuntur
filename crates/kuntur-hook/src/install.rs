@@ -150,7 +150,8 @@ pub fn plan(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, Stri
         root.insert("statusLine".into(), value.clone());
         preview.insert("statusLine".into(), value);
     }
-    let new_text = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())? + "\n";
+    let mut new_text = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
+    new_text.push('\n');
     let preview = if preview.is_empty() {
         String::new()
     } else {

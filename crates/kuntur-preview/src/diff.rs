@@ -180,9 +180,9 @@ index 1111111..2222222 100644
 
     #[test]
     fn parsea_git_diff() {
+        use DiffLineKind::*;
         let lines = parse_unified(GIT);
         let kinds: Vec<DiffLineKind> = lines.iter().map(|l| l.kind).collect();
-        use DiffLineKind::*;
         assert_eq!(
             kinds,
             vec![

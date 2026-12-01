@@ -2,6 +2,10 @@
 //! Solo imprime totales (cantidades y bytes), nunca comandos, títulos ni rutas.
 //!
 //! cargo run --release -p kuntur-audit --example `medir_memoria`
+#![expect(
+    clippy::print_stdout,
+    reason = "ejemplo de línea de comandos: su resultado es lo que imprime"
+)]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};

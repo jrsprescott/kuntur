@@ -7,7 +7,7 @@
 //! - Gana la versión semver más alta **mayor que la instalada**; el orden de la lista no importa.
 //! - El instalador es el asset `kuntur-<versión>-x86_64.msi` (o, si no, el único `.msi`).
 //! - SHA-256: el campo `digest` del asset (`sha256:<hex>`, lo calcula GitHub) y, si no está, la
-//!   línea `SHA-256: \`<hex>\`` de la nota de la versión. Sin SHA-256 no se instala.
+//!   línea ``SHA-256: `<hex>` `` de la nota de la versión. Sin SHA-256 no se instala.
 
 use semver::Version;
 use serde::Deserialize;
@@ -140,6 +140,10 @@ mod tests {
 
     const SHA: &str = "4aaa8dababf8425976c2a2b64a3c2238e0f71c03382b405002190c5f0ff9d4c0";
 
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "helper de pruebas que arma releases de GitHub"
+    )]
     fn release(tag: &str, prerelease: bool, draft: bool, assets: Vec<Asset>, body: &str) -> Release {
         Release {
             tag_name: tag.into(),

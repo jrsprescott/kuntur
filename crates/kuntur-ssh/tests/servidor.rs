@@ -3,6 +3,10 @@
 //! SFTP sobre una carpeta temporal (F7). Las pruebas usan una carpeta temporal como "home": nunca
 //! leen el `~/.ssh` real ni el Administrador de credenciales (los secretos van a `MemorySecrets`).
 #![expect(
+    clippy::unused_async_trait_impl,
+    reason = "la API de russh pide `async fn` aunque el servidor de prueba responda al instante"
+)]
+#![expect(
     clippy::unwrap_used,
     reason = "archivo de pruebas: un unwrap que falla es la aserción"
 )]

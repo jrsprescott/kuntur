@@ -95,7 +95,7 @@ impl Memory {
         if let Some(dir) = &self.dir {
             let mut text = String::new();
             for f in self.folders.entries() {
-                text.push_str(&format!("{}\t{}\t{}\n", f.path, f.visits, f.last));
+                push_fmt(&mut text, format_args!("{}\t{}\t{}\n", f.path, f.visits, f.last));
             }
             let _ = write_atomic(&dir.join(FOLDERS_FILE), &text);
         }
@@ -105,7 +105,7 @@ impl Memory {
         let Some(dir) = &self.dir else { return Ok(()) };
         let mut text = String::new();
         for e in self.history.entries() {
-            text.push_str(&format!("{}\t{}\t{}\n", e.time, e.cwd, e.command));
+            push_fmt(&mut text, format_args!("{}\t{}\t{}\n", e.time, e.cwd, e.command));
         }
         write_atomic(&dir.join(COMMANDS_FILE), &text)
     }
@@ -118,6 +118,12 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     let tmp = path.with_extension("tsv.tmp");
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, path)
+}
+
+/// Agrega texto con formato a `out` sin crear un `String` intermedio. Escribir en un `String` no
+/// puede fallar.
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = std::fmt::Write::write_fmt(out, args);
 }
 
 #[cfg(test)]
@@ -162,7 +168,10 @@ mod tests {
     fn compacta_los_repetidos_al_cargar() {
         let dir = tmp("compacta");
         std::fs::create_dir_all(&dir).unwrap();
-        let text: String = (0..500).map(|i| format!("{i}\tC:\\a\tdir\n")).collect();
+        let text = (0..500)
+            .map(|i| format!("{i}\tC:\\a\tdir\n"))
+            .collect::<Vec<_>>()
+            .concat();
         std::fs::write(dir.join(COMMANDS_FILE), text).unwrap();
         let m = Memory::open(&dir);
         assert_eq!(m.history.len(), 1);

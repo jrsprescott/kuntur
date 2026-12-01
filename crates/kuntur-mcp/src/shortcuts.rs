@@ -9,6 +9,14 @@
 use kuntur_config::ShortcutCommand;
 
 /// Teclas de Ctrl+Shift que ya usa Kuntur (sesiones, paneles, copiar/pegar, MCP…).
+/// Teclas modificadoras de una pulsación.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyMods {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
 pub const RESERVED: &[&str] = &[
     "t", "w", "b", "e", "p", "u", "a", "o", "r", "m", "c", "v", "tab", "=", "+", "-",
 ];
@@ -92,8 +100,8 @@ impl Shortcut {
         Ok(s)
     }
 
-    pub fn matches(&self, ctrl: bool, shift: bool, alt: bool, key: &str) -> bool {
-        self.ctrl == ctrl && self.shift == shift && self.alt == alt && self.key.eq_ignore_ascii_case(key)
+    pub fn matches(&self, mods: KeyMods, key: &str) -> bool {
+        self.ctrl == mods.ctrl && self.shift == mods.shift && self.alt == mods.alt && self.key.eq_ignore_ascii_case(key)
     }
 }
 
@@ -125,14 +133,12 @@ pub fn commands_for<'a>(commands: &'a [ShortcutCommand], session: &str) -> Vec<&
 pub fn find<'a>(
     commands: &'a [ShortcutCommand],
     session: &str,
-    ctrl: bool,
-    shift: bool,
-    alt: bool,
+    mods: KeyMods,
     key: &str,
 ) -> Option<&'a ShortcutCommand> {
     commands_for(commands, session)
         .into_iter()
-        .find(|c| !c.text.is_empty() && Shortcut::parse(&c.shortcut).is_ok_and(|s| s.matches(ctrl, shift, alt, key)))
+        .find(|c| !c.text.is_empty() && Shortcut::parse(&c.shortcut).is_ok_and(|s| s.matches(mods, key)))
 }
 
 #[cfg(test)]
@@ -202,10 +208,62 @@ mod tests {
             cmd("otro", "Ctrl+Shift+2", Some("web")),
             cmd("roto", "Ctrl+K", None),
         ];
-        assert_eq!(find(&all, "api", true, true, false, "1").unwrap().name, "api");
-        assert_eq!(find(&all, "web", true, true, false, "1").unwrap().name, "global");
-        assert!(find(&all, "api", true, true, false, "2").is_none());
-        assert!(find(&all, "api", true, false, false, "k").is_none());
+        assert_eq!(
+            find(
+                &all,
+                "api",
+                KeyMods {
+                    ctrl: true,
+                    shift: true,
+                    alt: false
+                },
+                "1"
+            )
+            .unwrap()
+            .name,
+            "api"
+        );
+        assert_eq!(
+            find(
+                &all,
+                "web",
+                KeyMods {
+                    ctrl: true,
+                    shift: true,
+                    alt: false
+                },
+                "1"
+            )
+            .unwrap()
+            .name,
+            "global"
+        );
+        assert!(
+            find(
+                &all,
+                "api",
+                KeyMods {
+                    ctrl: true,
+                    shift: true,
+                    alt: false
+                },
+                "2"
+            )
+            .is_none()
+        );
+        assert!(
+            find(
+                &all,
+                "api",
+                KeyMods {
+                    ctrl: true,
+                    shift: false,
+                    alt: false
+                },
+                "k"
+            )
+            .is_none()
+        );
         let names: Vec<&str> = commands_for(&all, "web").iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["otro", "global", "roto"]);
     }

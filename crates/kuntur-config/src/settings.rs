@@ -32,6 +32,10 @@ pub enum Language {
 /// solo decide cuándo además aparece la notificación.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "cada interruptor es una clave independiente de config.toml"
+)]
 pub struct NotificationSettings {
     /// El agente espera tu respuesta.
     #[serde(rename = "espera")]
@@ -126,6 +130,10 @@ pub struct AgentConfig {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "cada interruptor es una clave independiente de config.toml"
+)]
 pub struct Settings {
     pub theme: String,
     pub sidebar: SidebarMode,

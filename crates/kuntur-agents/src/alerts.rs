@@ -225,7 +225,7 @@ mod tests {
         let mut docked = obs(2, 10, Working);
         docked.key.docked = true;
         let main = obs(2, 10, Working);
-        step(&mut t, &[main.clone(), docked.clone()]);
+        step(&mut t, &[main.clone(), docked]);
         // Solo termina el de la acoplada.
         let alerts = t.update(&[main], |_| false, |_| true);
         assert_eq!(alerts.len(), 1);

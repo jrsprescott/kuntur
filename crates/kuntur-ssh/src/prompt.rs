@@ -59,17 +59,15 @@ impl LineEditor {
                     echo.extend_from_slice(b"\r\n");
                     return (echo, Some(LineEvent::Cancel));
                 }
-                '\u{1b}' => match chars.peek() {
-                    // Esc solo (la tecla) cancela; Esc + "[" u "O" es una secuencia.
-                    Some('[' | 'O' | ']') => {
+                '\u{1b}' => {
+                    if let Some('[' | 'O' | ']') = chars.peek() {
                         chars.next();
                         self.in_escape = true;
-                    }
-                    _ => {
+                    } else {
                         echo.extend_from_slice(b"\r\n");
                         return (echo, Some(LineEvent::Cancel));
                     }
-                },
+                }
                 '\u{7f}' | '\u{8}' => {
                     if self.buf.pop().is_some() && !self.secret {
                         echo.extend_from_slice(b"\x08 \x08");

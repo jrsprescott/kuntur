@@ -313,10 +313,10 @@ mod tests {
 
     #[test]
     fn respeta_colores_ansi() {
+        use alacritty_terminal::vte::ansi::{Color, NamedColor};
         let mut emu = Emulator::new(GridSize::new(20, 2));
         emu.feed(b"\x1b[31mR\x1b[0mN");
         let grid = emu.term().grid();
-        use alacritty_terminal::vte::ansi::{Color, NamedColor};
         assert_eq!(grid[Line(0)][Column(0)].fg, Color::Named(NamedColor::Red));
         assert_eq!(grid[Line(0)][Column(1)].fg, Color::Named(NamedColor::Foreground));
     }

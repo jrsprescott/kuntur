@@ -35,10 +35,18 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde pide `fn(&T) -> bool` en skip_serializing_if"
+)]
 fn is_false(b: &bool) -> bool {
     !*b
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde pide `fn(&T) -> bool` en skip_serializing_if"
+)]
 fn is_true(b: &bool) -> bool {
     *b
 }
@@ -59,6 +67,10 @@ pub enum McpTransport {
 }
 
 impl McpTransport {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde pide `fn(&T) -> bool` en skip_serializing_if"
+    )]
     fn is_stdio(&self) -> bool {
         *self == McpTransport::Stdio
     }
@@ -139,6 +151,10 @@ pub enum CommandTarget {
 }
 
 impl CommandTarget {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde pide `fn(&T) -> bool` en skip_serializing_if"
+    )]
     fn is_default(&self) -> bool {
         *self == CommandTarget::Sesion
     }
