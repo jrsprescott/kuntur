@@ -51,7 +51,7 @@ valley from above, you see every session at a glance and what each agent is doin
   conversation) replaces "PowerShell"; long titles scroll on the active tab and stop on hover.
 - **File tree like VS Code's Explorer** with its right-click menu (new file/folder, rename, delete to the Recycle
   Bin, cut/copy/paste between local and remote, copy path, reveal in File Explorer, add to chat…).
-- **Settings** (Ctrl+,): themes, terminal and interface font (with a live sample), font size, language (Spanish / English), notifications that do not nag (per type,
+- **Settings** (Ctrl+,): themes, terminal and interface font, font size, language (Spanish / English), notifications that do not nag (per type,
   at most one per session every few minutes, only in the background) and update checks.
 - **Local AI:** detects LM Studio and Ollama (and Jan, llama.cpp), lists their models and opens **OpenCode with a
   local model** in one click — an agent that runs 100 % on your machine, no cloud and no cost.
@@ -113,7 +113,7 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 | Ctrl+Shift+R | Reconnect a remote tab |
 | Ctrl+= / Ctrl+− / Ctrl+0 | Font size |
 | Ctrl+click / right-click on a link | Open / link menu |
-| Tab or → | Accept the ghost-text suggestion |
+| Tab | Accept the ghost-text suggestion |
 | Esc | Closes whatever is on top (palette, panel, menu); otherwise goes to the shell |
 
 ## Privacy

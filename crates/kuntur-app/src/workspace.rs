@@ -1104,13 +1104,6 @@ impl Workspace {
         }
     }
 
-    /// Botón de tema (§4 de la especificación): abre la paleta filtrada en los temas, con el actual
-    /// marcado; volver a pulsarlo la cierra. Elegir uno lo aplica y lo guarda.
-    fn toggle_theme_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Ajustes v0.2: abre Configuración en los temas (círculos con sus colores).
-        self.toggle_settings(Some(settings_view::Row::Theme), window, cx);
-    }
-
     /// ¿La acción describe el estado actual? (tema y panel en uso: se marcan con ✓).
     fn is_current(&self, action: PaletteAction) -> bool {
         match action {

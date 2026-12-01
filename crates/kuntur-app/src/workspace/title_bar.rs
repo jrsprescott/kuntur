@@ -245,10 +245,6 @@ impl Workspace {
                                 .on_click(cx.listener(|this, _, window, cx| this.toggle_dock(window, cx))),
                             )
                             .child(
-                                icon_button("theme", IconName::Palette, c, crate::i18n::t(crate::i18n::T::ThemeTip))
-                                    .on_click(cx.listener(|this, _, window, cx| this.toggle_theme_menu(window, cx))),
-                            )
-                            .child(
                                 icon_button(
                                     "usage",
                                     IconName::ChartColumn,

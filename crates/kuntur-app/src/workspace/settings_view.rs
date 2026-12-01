@@ -105,10 +105,6 @@ pub(super) struct SettingsPanel {
     _font_install_task: Option<Task<()>>,
 }
 
-/// Muestra en la fuente de la terminal: letras parecidas, recuadros y los símbolos que dibujan los
-/// agentes (Claude Code, Codex, Gemini).
-const FONT_SAMPLE: &str = "claude ⏺ ✻ ⎿ ✔ ⠋  0O 1lI {}[] => ─│┌┐└┘";
-
 /// Siguiente / anterior opción de fuente: `None` (la del tema) y después la lista.
 fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) -> Option<SharedString> {
     let all: Vec<Option<&SharedString>> = std::iter::once(None).chain(options.iter().map(Some)).collect();
@@ -384,7 +380,6 @@ impl Workspace {
                 self.font_picker(Row::TerminalFont, cx),
                 cx,
             ))
-            .child(self.font_sample())
             .child(self.setting_row(Row::FontSize, t(T::FontSize), None, self.font_control(cx), cx))
             .child(self.setting_row(Row::UiFont, t(T::UiFont), None, self.font_picker(Row::UiFont, cx), cx))
             .child(self.install_fonts_row(cx))
@@ -754,27 +749,6 @@ impl Workspace {
                     .child(label),
             )
             .child(arrow("font-next", IconName::ChevronRight, true, cx))
-            .into_any_element()
-    }
-
-    /// Muestra de la fuente de la terminal, con el tamaño elegido y el fondo de la terminal.
-    fn font_sample(&self) -> AnyElement {
-        let c = &self.colors;
-        div()
-            .flex_shrink_0()
-            .mx(px(8.))
-            .mb(px(4.))
-            .px(px(10.))
-            .py(px(6.))
-            .rounded(px(6.))
-            .bg(c.terminal)
-            .border_1()
-            .border_color(c.border)
-            .whitespace_nowrap()
-            .overflow_hidden()
-            .font_family(self.mono_font.clone())
-            .text_size(px(self.settings.font_size))
-            .child(FONT_SAMPLE)
             .into_any_element()
     }
 

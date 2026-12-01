@@ -131,10 +131,11 @@ impl Ghost {
         });
     }
 
-    /// Tecla sin modificadores (`tab`, `right`, `escape`, `enter`) antes de mandarla al shell.
+    /// Tecla sin modificadores (`tab`, `escape`, `enter`) antes de mandarla al shell. Solo Tab
+    /// acepta la sugerencia: la flecha derecha sigue moviendo el cursor del shell.
     pub fn on_key(&mut self, key: &str, pane: &Pane) -> KeyOutcome {
         match key {
-            "tab" | "right" => {
+            "tab" => {
                 let Some(shown) = self.shown.take() else {
                     return KeyOutcome::Pass;
                 };
@@ -210,7 +211,7 @@ pub(super) fn paint(
     }
     let run = TextRun {
         len: text.len(),
-        font: font(style.family.clone()),
+        font: super::terminal_font(style.family.clone()),
         color: style.color,
         background_color: None,
         underline: None,
@@ -299,6 +300,12 @@ mod tests {
             ghost.shown().is_some_and(|s| s.suggestion.ghost == "cto-demo\\")
         }));
 
+        // La flecha derecha no acepta: sigue al shell y la sugerencia queda visible.
+        assert_eq!(ghost.on_key("right", &pane), KeyOutcome::Pass);
+        assert!(
+            ghost.shown().is_some(),
+            "la flecha derecha no debe ocultar la sugerencia"
+        );
         assert_eq!(ghost.on_key("tab", &pane), KeyOutcome::Handled);
         assert!(wait_until(|| pane
             .prompt_input()
