@@ -64,14 +64,15 @@ mod windows {
     use super::Signature;
 
     /// Archivo sin firma (`TRUST_E_NOSIGNATURE`) y variantes "no hay firma para este tipo".
-    const TRUST_E_NOSIGNATURE: i32 = 0x800B_0100_u32 as i32;
-    const TRUST_E_SUBJECT_FORM_UNKNOWN: i32 = 0x800B_0003_u32 as i32;
-    const TRUST_E_PROVIDER_UNKNOWN: i32 = 0x800B_0001_u32 as i32;
+    /// (Los HRESULT se escriben en hexadecimal sin signo; `cast_signed` toma los mismos bits.)
+    const TRUST_E_NOSIGNATURE: i32 = 0x800B_0100_u32.cast_signed();
+    const TRUST_E_SUBJECT_FORM_UNKNOWN: i32 = 0x800B_0003_u32.cast_signed();
+    const TRUST_E_PROVIDER_UNKNOWN: i32 = 0x800B_0001_u32.cast_signed();
 
     pub(super) fn inspect(path: &Path) -> Signature {
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
         let mut file = WINTRUST_FILE_INFO {
-            cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32,
+            cbStruct: u32::try_from(size_of::<WINTRUST_FILE_INFO>()).expect("una estructura de Windows cabe en u32"),
             pcwszFilePath: wide.as_ptr(),
             hFile: std::ptr::null_mut(),
             pgKnownSubject: std::ptr::null_mut(),
@@ -79,7 +80,7 @@ mod windows {
         // SAFETY: WINTRUST_DATA es una estructura C sin invariantes; todo en cero es válido y se
         // completa abajo.
         let mut data: WINTRUST_DATA = unsafe { std::mem::zeroed() };
-        data.cbStruct = size_of::<WINTRUST_DATA>() as u32;
+        data.cbStruct = u32::try_from(size_of::<WINTRUST_DATA>()).expect("una estructura de Windows cabe en u32");
         data.dwUIChoice = WTD_UI_NONE;
         // Sin revocación en línea: no se frena la actualización sin red; el SHA-256 ya se verificó.
         data.fdwRevocationChecks = WTD_REVOKE_NONE;
@@ -95,7 +96,7 @@ mod windows {
                 signer: unsafe { signer_name(&data) }.unwrap_or_default(),
             },
             TRUST_E_NOSIGNATURE | TRUST_E_SUBJECT_FORM_UNKNOWN | TRUST_E_PROVIDER_UNKNOWN => Signature::Unsigned,
-            other => Signature::Invalid(format!("0x{:08X}", other as u32)),
+            other => Signature::Invalid(format!("0x{:08X}", other.cast_unsigned())),
         };
         data.dwStateAction = WTD_STATEACTION_CLOSE;
         // SAFETY: cierra el estado abierto por la llamada anterior (mismos punteros).
@@ -137,7 +138,7 @@ mod windows {
                 0,
                 std::ptr::null(),
                 buf.as_mut_ptr(),
-                buf.len() as u32,
+                u32::try_from(buf.len()).expect("256 caracteres caben en u32"),
             )
         };
         // `n` cuenta el 0 final.

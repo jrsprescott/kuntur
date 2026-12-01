@@ -146,7 +146,7 @@ pub fn ring_pct(limits: Option<&Limits>) -> Option<f32> {
     limits
         .and_then(|l| l.primary_pct)
         .filter(|p| p.is_finite())
-        .map(|p| p.clamp(0.0, 100.0) as f32)
+        .map(|p| crate::num::to_f32(p.clamp(0.0, 100.0)))
 }
 
 /// Nivel del anillo según el porcentaje usado: decide su color (acento / aviso / error).

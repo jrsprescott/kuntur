@@ -1167,7 +1167,7 @@ impl Workspace {
         uniform_list(("preview-text", id), count, move |range, _, _| {
             range
                 .map(|i| {
-                    let marked = target == Some(i as u32 + 1);
+                    let marked = target == Some(u32::try_from(i + 1).unwrap_or(u32::MAX));
                     h_flex()
                         .h(row_h)
                         .w_full()

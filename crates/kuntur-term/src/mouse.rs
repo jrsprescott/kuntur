@@ -76,7 +76,10 @@ pub fn encode_mouse(ev: &MouseReport, sgr: bool) -> Option<Vec<u8>> {
     if ev.action == MouseAction::Release {
         code = (code & !0b11) | 3;
     }
-    Some(vec![0x1b, b'[', b'M', 32 + code as u8, 32 + x as u8, 32 + y as u8])
+    // X10: cada valor va como un byte desde 32; lo que no entra no se puede informar.
+    let byte = |v: u8| 32u8.checked_add(v);
+    let (code, x, y) = (u8::try_from(code).ok()?, u8::try_from(x).ok()?, u8::try_from(y).ok()?);
+    Some(vec![0x1b, b'[', b'M', byte(code)?, byte(x)?, byte(y)?])
 }
 
 #[cfg(test)]

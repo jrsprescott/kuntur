@@ -1434,7 +1434,7 @@ impl Workspace {
         self.settings.sidebar = SidebarMode::Full;
         self.panel = PanelView::Files;
         if mode == "remote" {
-            let now = now_secs() as i64;
+            let now = now_secs_i64();
             let fs = MemoryFs::new(Some("demo@127.0.0.1:1"), "/home/demo");
             for (path, size, age) in [
                 ("/home/demo/proyecto/src/main.rs", 4_200, 600),
@@ -1775,7 +1775,7 @@ impl Workspace {
                 parts.push(format_size(entry.size));
             }
             if let Some(m) = entry.modified {
-                parts.push(format_modified(m, now_secs() as i64, &jiff::tz::TimeZone::system()));
+                parts.push(format_modified(m, now_secs_i64(), &jiff::tz::TimeZone::system()));
             }
             if let Some(e) = &row.error {
                 parts.push(e.clone());

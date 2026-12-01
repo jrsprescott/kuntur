@@ -207,10 +207,11 @@ pub fn summarize(records: &[UsageRecord], period: Period, now: i64, tz: &TimeZon
         let day = per_day.entry(z.date()).or_default();
         day.0 += r.input;
         day.1 += r.output;
-        let hour = z.hour() as usize;
+        let hour = usize::try_from(z.hour()).expect("la hora va de 0 a 23");
         by_hour[hour].0 += r.input;
         by_hour[hour].1 += r.output;
-        heatmap[z.weekday().to_monday_zero_offset() as usize][hour] += 1;
+        let weekday = usize::try_from(z.weekday().to_monday_zero_offset()).expect("el día va de 0 a 6");
+        heatmap[weekday][hour] += 1;
     }
     let mut by_day = Vec::new();
     let mut day = first_day;
@@ -265,7 +266,9 @@ fn totals(records: &[&UsageRecord]) -> Totals {
                 .windows(2)
                 .map(|w| w[1] - w[0])
                 .filter(|&gap| gap <= MAX_GAP_SECS)
-                .sum::<i64>() as u64
+                .sum::<i64>()
+                .try_into()
+                .unwrap_or(0)
         })
         .sum();
     t

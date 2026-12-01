@@ -32,7 +32,7 @@ pub fn compact(n: u64) -> String {
         0..1_000 => n.to_string(),
         1_000..999_950 => one_decimal(n as f64 / 1e3, "k"),
         999_950..999_950_000 => one_decimal(n as f64 / 1e6, "M"),
-        _ => format!("{} M", thousands((n as f64 / 1e6).round() as u64)),
+        _ => format!("{} M", thousands(crate::num::round_u64(n as f64 / 1e6))),
     }
 }
 
@@ -74,10 +74,10 @@ pub fn duration(secs: u64) -> String {
 /// Cambio porcentual para la tarjeta: ("+12 %", sube) o ("−8 %", baja); `None` sin base.
 pub fn change(pct: Option<f64>) -> Option<(String, bool)> {
     let p = pct.filter(|p| p.is_finite())?;
-    let rounded = p.round() as i64;
+    let rounded = crate::num::round_i64(p);
     let text = match rounded {
         0 => "0 %".to_string(),
-        r if r > 0 => format!("+{} %", thousands(r as u64)),
+        r if r > 0 => format!("+{} %", thousands(r.unsigned_abs())),
         r => format!("−{} %", thousands(r.unsigned_abs())),
     };
     Some((text, p >= 0.0))
@@ -95,7 +95,14 @@ pub fn range(s: &Summary, tz: &TimeZone) -> String {
     let first = date(s.start);
     // `end` es exclusivo (inicio de mañana): el último día es el anterior.
     let last = date(s.end - 1);
-    let fmt = |d: jiff::civil::Date| format!("{} {} {}", d.day(), MONTHS[(d.month() - 1) as usize], d.year());
+    let fmt = |d: jiff::civil::Date| {
+        format!(
+            "{} {} {}",
+            d.day(),
+            MONTHS[usize::try_from(d.month() - 1).expect("el mes va de 1 a 12")],
+            d.year()
+        )
+    };
     if first == last {
         fmt(first)
     } else if first.year() == last.year() && first.month() == last.month() {
@@ -135,7 +142,7 @@ pub fn heat_levels(heatmap: &[[u64; 24]; 7]) -> [[u8; 24]; 7] {
     if values.is_empty() {
         return out;
     }
-    let q = |f: f64| values[((values.len() - 1) as f64 * f).round() as usize];
+    let q = |f: f64| values[crate::num::round_usize((values.len() - 1) as f64 * f)];
     let (q1, q2, q3) = (q(0.25), q(0.5), q(0.75));
     for (d, row) in heatmap.iter().enumerate() {
         for (h, &v) in row.iter().enumerate() {
@@ -156,7 +163,7 @@ pub fn share(part: u64, total: u64) -> u64 {
     if total == 0 {
         0
     } else {
-        ((part as f64 / total as f64) * 100.0).round() as u64
+        crate::num::round_u64((part as f64 / total as f64) * 100.0)
     }
 }
 

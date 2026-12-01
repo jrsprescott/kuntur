@@ -377,7 +377,7 @@ mod windows_install {
         }
         let mut name = vec![0u16; 1024];
         for index in 0.. {
-            let mut len = name.len() as u32;
+            let mut len = u32::try_from(name.len()).expect("1024 caracteres caben en u32");
             // SAFETY: `key` quedó abierta arriba; `name` tiene `len` caracteres escribibles y `len`
             // vuelve con los escritos (sin el 0 final, así que el slice de abajo está en rango); los
             // demás punteros nulos son opcionales según la API.
@@ -446,19 +446,11 @@ mod windows_install {
                     }
                     let value = wide(&registry_name(family, file));
                     let data = wide(&dest.to_string_lossy());
+                    let bytes = u32::try_from(data.len() * 2).map_err(|_| format!("{file}: ruta demasiado larga"))?;
                     // SAFETY: `key` está abierta con KEY_SET_VALUE; `value` y `data` son UTF-16
                     // terminados en 0 y viven durante la llamada; el tamaño en bytes incluye el 0
                     // final, como pide REG_SZ.
-                    let r = unsafe {
-                        RegSetValueExW(
-                            key,
-                            value.as_ptr(),
-                            0,
-                            REG_SZ,
-                            data.as_ptr().cast(),
-                            (data.len() * 2) as u32,
-                        )
-                    };
+                    let r = unsafe { RegSetValueExW(key, value.as_ptr(), 0, REG_SZ, data.as_ptr().cast(), bytes) };
                     if r != ERROR_SUCCESS {
                         return Err(format!("no se pudo registrar {file} ({r})"));
                     }

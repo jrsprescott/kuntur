@@ -357,8 +357,8 @@ impl TerminalView {
         let x = f32::from(pos.x - b.origin.x).max(0.0);
         let y = f32::from(pos.y - b.origin.y).max(0.0);
         let cw = f32::from(m.cell_w);
-        let col = (x / cw) as usize;
-        let row = (y / f32::from(m.line_h)) as usize;
+        let col = crate::num::floor_usize(x / cw);
+        let row = crate::num::floor_usize(y / f32::from(m.line_h));
         let side = if x - col as f32 * cw < cw / 2.0 {
             Side::Left
         } else {
@@ -498,7 +498,7 @@ impl TerminalView {
             self.pane.with_emulator(|e: &mut Emulator| {
                 e.clear_selection();
                 if e.display_offset() > 0 {
-                    e.scroll(-(e.display_offset() as i32));
+                    e.scroll(-i32::try_from(e.display_offset()).unwrap_or(i32::MAX));
                 }
             });
             let _ = self.pane.write(&bytes);
@@ -515,7 +515,7 @@ impl TerminalView {
         self.pane.with_emulator(|e: &mut Emulator| {
             e.clear_selection();
             if e.display_offset() > 0 {
-                e.scroll(-(e.display_offset() as i32));
+                e.scroll(-i32::try_from(e.display_offset()).unwrap_or(i32::MAX));
             }
         });
         let _ = self.pane.write(text.as_bytes());
@@ -639,7 +639,7 @@ impl TerminalView {
     fn on_wheel(&mut self, ev: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = self.metrics(window);
         let dy = f32::from(ev.delta.pixel_delta(m.line_h).y);
-        let lines = (dy / f32::from(m.line_h)).round() as i32;
+        let lines = crate::num::round_i32(dy / f32::from(m.line_h));
         if lines == 0 {
             return;
         }

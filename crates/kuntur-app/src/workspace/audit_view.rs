@@ -62,7 +62,7 @@ impl AuditState {
     /// Vuelve a aplicar la búsqueda y los filtros.
     fn refilter(&mut self) {
         let shown = match &self.records {
-            Some(r) => kuntur_audit::filter(r, &self.filter, now_secs() as i64, &TimeZone::system()),
+            Some(r) => kuntur_audit::filter(r, &self.filter, now_secs_i64(), &TimeZone::system()),
             None => Vec::new(),
         };
         self.shown = Arc::new(shown);
@@ -144,7 +144,7 @@ impl Workspace {
             let (cache, records) = cx
                 .background_executor()
                 .spawn(async move {
-                    let now = now_secs() as i64;
+                    let now = now_secs_i64();
                     let since = window_start(now, &TimeZone::system());
                     let records = if synthetic {
                         let mut all = kuntur_audit::synthetic::records(now);
@@ -263,7 +263,7 @@ impl Workspace {
                 if docs.is_dir() { docs } else { h }
             },
         );
-        let today = jiff::Timestamp::from_second(now_secs() as i64)
+        let today = jiff::Timestamp::from_second(now_secs_i64())
             .map(|t| t.to_zoned_datetime(TimeZone::system()).date().to_string())
             .unwrap_or_default();
         let name = format!("kuntur-auditoria-{}-{today}.csv", slug(self.audit.filter.period));

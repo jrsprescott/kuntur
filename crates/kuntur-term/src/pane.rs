@@ -360,12 +360,13 @@ impl Pane {
             .blocks
             .clone();
         self.with_emulator(|e| {
-            let rows = e.term().screen_lines() as i64;
+            let rows = i64::try_from(e.term().screen_lines()).unwrap_or(i64::MAX);
             blocks
                 .iter()
                 .filter_map(|b| {
                     let (top, bottom) = (e.abs_to_row(b.start), e.abs_to_row(b.end));
-                    (bottom >= 0 && top < rows).then(|| (top.max(0) as usize, bottom.min(rows - 1) as usize, b.exit))
+                    let row = |r: i64| usize::try_from(r).unwrap_or(0);
+                    (bottom >= 0 && top < rows).then(|| (row(top.max(0)), row(bottom.min(rows - 1)), b.exit))
                 })
                 .collect()
         })

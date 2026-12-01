@@ -111,6 +111,11 @@ impl PriceTable {
 
     /// Costo estimado del registro en micro-dólares (`None` si el modelo no tiene precio). Los
     /// modelos locales cuestan cero.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "costo positivo redondeado a micro-dólares: f64 → entero con `as` satura (y NaN → 0)"
+    )]
     pub fn estimate(&self, r: &UsageRecord) -> Option<u64> {
         if is_local_model(&r.model) {
             return Some(0);

@@ -37,7 +37,7 @@ const MONTHS: [&str; 12] = [
 const WEEKDAYS: [&str; 7] = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
 
 fn month(d: Date) -> &'static str {
-    MONTHS[(d.month() - 1) as usize]
+    MONTHS[usize::try_from(d.month() - 1).expect("el mes va de 1 a 12")]
 }
 
 /// Agrupación que corresponde al período.
@@ -70,7 +70,7 @@ pub fn bars(s: &Summary, period: Period) -> (Bucket, Vec<Bar>) {
                 label: d.day().to_string(),
                 title: format!(
                     "{} {} {}",
-                    WEEKDAYS[d.weekday().to_monday_zero_offset() as usize],
+                    WEEKDAYS[usize::try_from(d.weekday().to_monday_zero_offset()).expect("el día va de 0 a 6")],
                     d.day(),
                     month(d)
                 ),

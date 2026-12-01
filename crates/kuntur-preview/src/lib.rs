@@ -34,7 +34,7 @@ pub fn file_url(path: &std::path::Path) -> String {
 /// Proceso sin ventana de consola (la app es de subsistema Windows: sin esto, `git` o
 /// `LibreOffice` abrirían una consola negra un instante).
 pub(crate) fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
-    #[expect(unused_mut)]
+    #[cfg_attr(not(windows), expect(unused_mut, reason = "solo en Windows se le agregan banderas"))]
     let mut cmd = std::process::Command::new(program);
     #[cfg(windows)]
     {

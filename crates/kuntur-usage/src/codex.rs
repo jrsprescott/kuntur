@@ -271,7 +271,7 @@ pub fn latest_limits(root: &Path) -> Option<Limits> {
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(i64::MAX, |d| d.as_secs() as i64)
+            .map_or(i64::MAX, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
     };
     let mut files: Vec<_> = rollouts(root).into_iter().map(|p| (mtime(&p), p)).collect();
     files.sort_by_key(|f| std::cmp::Reverse(f.0));

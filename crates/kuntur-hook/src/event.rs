@@ -95,7 +95,7 @@ pub struct HookEvent {
 pub fn now_micros() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_micros() as u64)
+        .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))
 }
 
 impl HookEvent {
@@ -243,6 +243,10 @@ pub fn from_statusline(input: &Value, pane: &str) -> Option<HookEvent> {
 }
 
 /// Texto corto que se muestra en la línea de estado de Claude Code: "Opus · contexto 23 % · 5 h 40 %".
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "porcentajes redondeados para mostrar: f64 → i64 con `as` satura"
+)]
 pub fn statusline_text(input: &Value) -> String {
     let mut parts = Vec::new();
     if let Some(model) = input.get("model").and_then(|m| text(m, "display_name")) {

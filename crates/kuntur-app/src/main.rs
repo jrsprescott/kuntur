@@ -17,6 +17,7 @@ mod keynav;
 mod marquee;
 mod monitor;
 mod notify;
+mod num;
 mod sessions;
 mod terminal_view;
 mod theme_bridge;

@@ -91,6 +91,10 @@ pub struct Job {
 
 impl Job {
     /// Avance de 0.0 a 1.0.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "fracción de 0 a 1 para la barra: f64 → f32 basta"
+    )]
     pub fn fraction(&self) -> f32 {
         if self.state == JobState::Done {
             return 1.0;

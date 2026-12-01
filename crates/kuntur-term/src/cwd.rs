@@ -112,7 +112,7 @@ fn percent_decode(s: &str) -> String {
             && i + 2 < bytes.len()
             && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
         {
-            out.push((h * 16 + l) as u8);
+            out.push(u8::try_from(h * 16 + l).expect("dos dígitos hexadecimales caben en un byte"));
             i += 3;
             continue;
         }

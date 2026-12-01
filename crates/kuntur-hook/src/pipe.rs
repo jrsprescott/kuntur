@@ -105,7 +105,7 @@ mod imp {
                 ReadFile(
                     inst.0,
                     buf.as_mut_ptr(),
-                    buf.len() as u32,
+                    u32::try_from(buf.len()).expect("el búfer de 16 KiB cabe en u32"),
                     &raw mut n,
                     std::ptr::null_mut(),
                 )
@@ -209,7 +209,7 @@ mod imp {
                     f.write_all(bytes)?;
                     return f.flush();
                 }
-                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && attempt + 1 < ATTEMPTS => {
+                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY.cast_signed()) && attempt + 1 < ATTEMPTS => {
                     // SAFETY: `wname` es UTF-16 terminado en 0 y vive durante la llamada.
                     unsafe {
                         WaitNamedPipeW(wname.as_ptr(), 50);

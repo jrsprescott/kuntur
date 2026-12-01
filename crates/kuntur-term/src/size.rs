@@ -17,6 +17,11 @@ impl GridSize {
     }
 
     /// Calcula cuántas celdas caben en un área en píxeles.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "f32 → u16 con `as` satura (y NaN → 0): es el redondeo hacia abajo buscado"
+    )]
     pub fn from_pixels(width: f32, height: f32, cell_w: f32, cell_h: f32) -> Self {
         let cols = (width / cell_w).floor().max(0.0) as u16;
         let rows = (height / cell_h).floor().max(0.0) as u16;

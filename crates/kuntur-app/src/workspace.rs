@@ -370,7 +370,7 @@ impl Workspace {
         if std::env::var_os("KUNTUR_SMOKE_BADGES").is_some() {
             let ids: Vec<u64> = this.sessions.iter().skip(1).map(|e| e.id).collect();
             for (i, id) in ids.into_iter().enumerate() {
-                this.badges.insert(id, i as u32 + 1);
+                this.badges.insert(id, u32::try_from(i + 1).unwrap_or(u32::MAX));
             }
         }
 

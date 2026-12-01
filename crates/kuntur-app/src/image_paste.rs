@@ -110,7 +110,7 @@ pub fn fit_within(w: u32, h: u32, max: u32) -> Option<(u32, u32)> {
         return None;
     }
     let scale = f64::from(max) / f64::from(w.max(h));
-    let fit = |v: u32| ((f64::from(v) * scale).round() as u32).max(1);
+    let fit = |v: u32| crate::num::round_u32(f64::from(v) * scale).max(1);
     Some((fit(w), fit(h)))
 }
 
@@ -255,7 +255,9 @@ mod tests {
     }
 
     fn synthetic(w: u32, h: u32, format: image::ImageFormat) -> Vec<u8> {
-        let img = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba([(x % 256) as u8, (y % 256) as u8, 120, 255]));
+        let img = image::RgbaImage::from_fn(w, h, |x, y| {
+            image::Rgba([x.to_le_bytes()[0], y.to_le_bytes()[0], 120, 255])
+        });
         let mut out = Vec::new();
         image::DynamicImage::ImageRgba8(img)
             .write_to(&mut std::io::Cursor::new(&mut out), format)

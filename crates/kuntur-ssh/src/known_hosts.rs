@@ -3,10 +3,6 @@
 //! Se consultan varios archivos: el de OpenSSH del usuario (`~/.ssh/known_hosts`, **solo lectura**:
 //! así un servidor que ya se usaba con `ssh` no vuelve a preguntar) y el de Kuntur
 //! (`%APPDATA%\Kuntur\known_hosts`), que es el único donde Kuntur escribe.
-#![expect(
-    clippy::unreadable_literal,
-    reason = "constantes de SHA-1 tal como las escribe la especificación"
-)]
 
 use std::path::{Path, PathBuf};
 
@@ -96,6 +92,10 @@ pub fn key_kind(key: &PublicKey) -> String {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::unreadable_literal,
+    reason = "constantes de SHA-1 tal como las escribe la especificación"
+)]
 mod tests {
     use super::*;
     use russh::keys::ssh_key::public::{Ed25519PublicKey, KeyData};

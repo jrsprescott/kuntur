@@ -222,7 +222,7 @@ impl Workspace {
                     } else {
                         load_prices()
                     };
-                    let now = now_secs() as i64;
+                    let now = now_secs_i64();
                     let since = window_start(now, &TimeZone::system());
                     let mut records = if synthetic {
                         let mut all = kuntur_usage::synthetic::records(now, &TimeZone::system());
@@ -321,7 +321,7 @@ impl Workspace {
         self.usage.compute = Some(cx.spawn(async move |this, cx| {
             let summary = cx
                 .background_executor()
-                .spawn(async move { summarize(&records, period, now_secs() as i64, &TimeZone::system()) })
+                .spawn(async move { summarize(&records, period, now_secs_i64(), &TimeZone::system()) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if w.usage.period == period {
@@ -374,7 +374,7 @@ impl Workspace {
                 if docs.is_dir() { docs } else { h }
             },
         );
-        let today = jiff::Timestamp::from_second(now_secs() as i64)
+        let today = jiff::Timestamp::from_second(now_secs_i64())
             .map(|t| t.to_zoned_datetime(TimeZone::system()).date().to_string())
             .unwrap_or_default();
         let name = format!("kuntur-uso-{}-{today}.csv", slug(self.usage.period));
@@ -521,7 +521,9 @@ impl Workspace {
         let vs = versus(self.usage.period);
         let note = no_change_note(self.usage.period, prev.is_some());
         let delta = |cur: u64, old: Option<u64>| old.and_then(|o| change(pct_change(cur, o)));
-        let cache_line = t.cache_share().map(|p| format!("{} % desde caché", p.round() as u64));
+        let cache_line = t
+            .cache_share()
+            .map(|p| format!("{} % desde caché", crate::num::round_u64(p)));
         // Mismo alto para todas (la de entrada y la de costo llevan una línea más).
         let cards = h_flex()
             .flex_shrink_0()

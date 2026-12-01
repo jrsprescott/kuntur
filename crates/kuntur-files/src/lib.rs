@@ -52,7 +52,7 @@ impl FileEntry {
                 .modified()
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs() as i64),
+                .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
         }
     }
 }
@@ -114,6 +114,11 @@ fn compare_names(a: &str, b: &str) -> Ordering {
 }
 
 /// Tamaño legible con coma decimal: "0 B", "812 B", "4,2 KB", "13 MB", "1,5 GB".
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "tamaño positivo redondeado para mostrar: f64 → u64 con `as` satura"
+)]
 pub fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     if bytes < 1024 {
@@ -157,7 +162,7 @@ pub fn format_modified(ts: i64, now: i64, tz: &TimeZone) -> String {
     if today.yesterday().is_ok_and(|y| y == day) {
         return "ayer".to_string();
     }
-    let month = MONTHS[(day.month() - 1) as usize];
+    let month = MONTHS[usize::try_from(day.month() - 1).expect("el mes va de 1 a 12")];
     if day.year() == today.year() {
         format!("{} {month}", day.day())
     } else {

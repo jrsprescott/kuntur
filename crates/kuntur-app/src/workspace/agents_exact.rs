@@ -69,7 +69,7 @@ fn limits_from(l: &StatusLimits) -> Limits {
         secondary_pct: l.seven_day_pct,
         secondary_window_mins: Some(10_080),
         secondary_resets_at: l.seven_day_resets_at,
-        ts: now_secs() as i64,
+        ts: now_secs_i64(),
     }
 }
 

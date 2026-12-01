@@ -1,5 +1,4 @@
 //! Puente entre los temas de `kuntur-config` y los colores de GPUI / la paleta de la terminal.
-#![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 
 use gpui_kit::component::{Theme as KitTheme, ThemeMode};
 // Importes explícitos: el glob de gpui_kit trae su propia macro `test` y rompe `#[test]`.
@@ -25,7 +24,10 @@ fn opaque(c: Rgba8) -> Rgb8 {
 /// Mezcla `top` (con su alfa) sobre un fondo opaco.
 fn over(top: Rgba8, bottom: Rgb8) -> Rgb8 {
     let a = u32::from(top.a);
-    let mix = |t: u8, b: u8| ((u32::from(t) * a + u32::from(b) * (255 - a) + 127) / 255) as u8;
+    let mix = |t: u8, b: u8| {
+        u8::try_from((u32::from(t) * a + u32::from(b) * (255 - a) + 127) / 255)
+            .expect("el promedio de dos bytes es un byte")
+    };
     Rgb8 {
         r: mix(top.r, bottom.r),
         g: mix(top.g, bottom.g),
@@ -35,7 +37,7 @@ fn over(top: Rgba8, bottom: Rgb8) -> Rgb8 {
 
 fn with_alpha(c: Rgba8, a: f32) -> Rgba8 {
     Rgba8 {
-        a: (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+        a: crate::num::round_u8(a.clamp(0.0, 1.0) * 255.0),
         ..c
     }
 }
@@ -212,6 +214,7 @@ mod contraste {
 }
 
 #[cfg(test)]
+#[expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 mod tests {
     use super::*;
     use kuntur_config::{ThemeId, builtin};

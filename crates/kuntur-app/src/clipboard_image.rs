@@ -6,16 +6,19 @@
 //! Linux y Mac basta el portapapeles de GPUI (PNG).
 
 /// `CF_DIB` de Windows: BITMAPINFOHEADER (40 bytes) + píxeles BGRA de abajo hacia arriba, 32 bits.
-pub fn dib_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+/// `None` si la imagen es demasiado grande para el encabezado (más de 2³¹ píxeles de lado o 4 GiB).
+pub fn dib_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+    let (bi_width, bi_height) = (i32::try_from(width).ok()?, i32::try_from(height).ok()?);
     let row = width as usize * 4;
+    let size_image = u32::try_from(row * height as usize).ok()?;
     let mut out = Vec::with_capacity(40 + row * height as usize);
     out.extend_from_slice(&40u32.to_le_bytes()); // biSize
-    out.extend_from_slice(&(width as i32).to_le_bytes()); // biWidth
-    out.extend_from_slice(&(height as i32).to_le_bytes()); // biHeight > 0: de abajo hacia arriba
+    out.extend_from_slice(&bi_width.to_le_bytes()); // biWidth
+    out.extend_from_slice(&bi_height.to_le_bytes()); // biHeight > 0: de abajo hacia arriba
     out.extend_from_slice(&1u16.to_le_bytes()); // biPlanes
     out.extend_from_slice(&32u16.to_le_bytes()); // biBitCount
     out.extend_from_slice(&0u32.to_le_bytes()); // biCompression = BI_RGB
-    out.extend_from_slice(&((row * height as usize) as u32).to_le_bytes()); // biSizeImage
+    out.extend_from_slice(&size_image.to_le_bytes()); // biSizeImage
     out.extend_from_slice(&2835i32.to_le_bytes()); // 72 ppp
     out.extend_from_slice(&2835i32.to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes()); // biClrUsed
@@ -25,7 +28,7 @@ pub fn dib_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
             out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
         }
     }
-    out
+    Some(out)
 }
 
 /// Escribe el PNG en el portapapeles de Windows como `CF_DIB` y "PNG".
@@ -41,7 +44,7 @@ pub fn write_png(png: &[u8]) -> Result<(), String> {
     let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
         .map_err(|e| e.to_string())?
         .to_rgba8();
-    let dib = dib_from_rgba(img.width(), img.height(), img.as_raw());
+    let dib = dib_from_rgba(img.width(), img.height(), img.as_raw()).ok_or("la imagen es demasiado grande")?;
     let name: Vec<u16> = "PNG".encode_utf16().chain(std::iter::once(0)).collect();
 
     /// Copia `data` a memoria global y se la entrega al portapapeles (que pasa a ser su dueño).
@@ -119,7 +122,7 @@ mod tests {
             255, 0, 0, 255, 0, 255, 0, 255, //
             0, 0, 255, 255, 255, 255, 255, 128,
         ];
-        let dib = dib_from_rgba(2, 2, &rgba);
+        let dib = dib_from_rgba(2, 2, &rgba).expect("2×2 cabe");
         assert_eq!(dib.len(), 40 + 16);
         assert_eq!(u32::from_le_bytes(dib[0..4].try_into().unwrap()), 40);
         assert_eq!(i32::from_le_bytes(dib[4..8].try_into().unwrap()), 2);

@@ -695,7 +695,7 @@ impl Workspace {
                     .w(px(30.))
                     .text_center()
                     .text_size(px(12.))
-                    .child(format!("{}", self.settings.font_size.round() as i32)),
+                    .child(format!("{}", crate::num::round_i32(self.settings.font_size))),
             )
             .child(button("font-bigger", IconName::Plus, t(T::FontBigger), FONT_STEP, cx))
             .into_any_element()

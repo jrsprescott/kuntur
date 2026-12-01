@@ -81,8 +81,9 @@ fn read_table(con: &Connection, table: &str) -> rusqlite::Result<Vec<(i64, Usage
     let sql = format!("SELECT {} FROM {table}", select.join(", "));
     let mut stmt = con.prepare(&sql)?;
     let rows = stmt.query_map([], |row| {
-        let count =
-            |i: usize| -> rusqlite::Result<u64> { Ok(row.get::<_, Option<i64>>(i)?.unwrap_or(0).max(0) as u64) };
+        let count = |i: usize| -> rusqlite::Result<u64> {
+            Ok(u64::try_from(row.get::<_, Option<i64>>(i)?.unwrap_or(0)).unwrap_or(0))
+        };
         let created = to_seconds(row.get::<_, Option<i64>>(8)?.unwrap_or(0));
         let updated = row.get::<_, Option<i64>>(9)?.map_or(created, to_seconds);
         let record = UsageRecord {
@@ -105,6 +106,11 @@ fn read_table(con: &Connection, table: &str) -> rusqlite::Result<Vec<(i64, Usage
 }
 
 /// Costo real en micro-dólares si `OpenCode` lo registró (> 0).
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "dólares positivos a micro-dólares redondeados: f64 → entero con `as` satura (y NaN → 0)"
+)]
 fn real_cost(usd: Option<f64>) -> Cost {
     match usd {
         Some(v) if v.is_finite() && v > 0.0 => Cost::Real((v * 1e6).round() as u64),

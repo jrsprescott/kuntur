@@ -385,7 +385,7 @@ impl Workspace {
             .map(kuntur_agents::PaneAgent::subagent_counts)
             .filter(|(_, n)| *n > 0);
         let main = h_flex()
-            .id(("agent", r.key() as usize))
+            .id(("agent", usize::try_from(r.key()).unwrap_or(usize::MAX)))
             .relative()
             .h(px(44.))
             .px(px(8.))
@@ -663,7 +663,7 @@ impl Workspace {
                 let is_active = Some(sid) == active;
                 let tip: SharedString = format!("{} · {} · {}", r.name(), r.place(), r.detail()).into();
                 div()
-                    .id(("compact-agent", r.key() as usize))
+                    .id(("compact-agent", usize::try_from(r.key()).unwrap_or(usize::MAX)))
                     .relative()
                     .w(px(PANEL_COMPACT))
                     .h(px(38.))

@@ -11,11 +11,8 @@ pub struct Rgb8 {
 
 impl Rgb8 {
     pub const fn hex(v: u32) -> Self {
-        Self {
-            r: (v >> 16) as u8,
-            g: (v >> 8) as u8,
-            b: v as u8,
-        }
+        let [_, r, g, b] = v.to_be_bytes();
+        Self { r, g, b }
     }
 
     /// Luminancia relativa (WCAG 2), de 0 (negro) a 1 (blanco).
@@ -40,6 +37,11 @@ impl Rgb8 {
     /// Si este color de texto no se lee sobre `bg`, lo acerca a negro o a blanco (lo que más
     /// contraste dé con el fondo) hasta llegar a `min`. Así un tema claro sigue leyendo bien el
     /// "blanco" ANSI que usan `PSReadLine` y otros programas.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "mezcla de dos canales 0–255 redondeada: f32 → u8 con `as` satura"
+    )]
     pub fn with_min_contrast(self, bg: Rgb8, min: f32) -> Rgb8 {
         if self.contrast(bg) >= min {
             return self;
@@ -68,7 +70,7 @@ impl Rgb8 {
     }
 
     fn dim(self) -> Self {
-        let f = |c: u8| (u16::from(c) * 2 / 3) as u8;
+        let f = |c: u8| u8::try_from(u16::from(c) * 2 / 3).expect("2/3 de un byte cabe en un byte");
         Self {
             r: f(self.r),
             g: f(self.g),

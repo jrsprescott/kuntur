@@ -29,7 +29,7 @@ pub fn slow_due(since_last: Option<Duration>) -> bool {
 
 /// MB que muestra la línea de estado ("Kuntur · N MB").
 pub fn ram_mb(bytes: Option<u64>) -> Option<u64> {
-    bytes.map(|b| (b as f64 / (1024.0 * 1024.0)).round() as u64)
+    bytes.map(|b| crate::num::round_u64(b as f64 / (1024.0 * 1024.0)))
 }
 
 /// Lo que se ve de las lecturas del monitor y de lo que cambia sin avisar (carpeta, estado de las

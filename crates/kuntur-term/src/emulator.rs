@@ -140,7 +140,7 @@ impl Emulator {
     pub fn line_text(&self, row: usize) -> String {
         let grid = self.term.grid();
         let cols = self.term.grid().columns();
-        let line = &grid[Line(row as i32)];
+        let line = &grid[Line(i32::try_from(row).unwrap_or(i32::MAX))];
         let s: String = (0..cols).map(|c| line[Column(c)].c).collect();
         s.trim_end().to_string()
     }
@@ -202,14 +202,14 @@ impl Emulator {
         let grid = self.term.grid();
         let p = grid.cursor.point;
         AbsPoint {
-            line: i64::from(p.line.0) + grid.history_size() as i64,
+            line: i64::from(p.line.0) + to_i64(grid.history_size()),
             col: p.column.0,
         }
     }
 
     /// Fila de la pantalla visible para una línea absoluta (negativa o mayor que el alto si no se ve).
     pub fn abs_to_row(&self, line: i64) -> i64 {
-        line - self.term.grid().history_size() as i64 + self.display_offset() as i64
+        line - to_i64(self.term.grid().history_size()) + to_i64(self.display_offset())
     }
 
     /// Lo escrito desde `start` (marca `B` de OSC 133) hasta el cursor, si se puede leer con
@@ -221,12 +221,12 @@ impl Emulator {
         }
         let grid = self.term.grid();
         let cols = grid.columns();
-        let history = grid.history_size() as i64;
+        let history = to_i64(grid.history_size());
         let cursor = self.cursor_abs();
         if start > cursor || start.line < 0 || start.col > cols || cursor.line - start.line > 8 {
             return None;
         }
-        let row_of = |abs: i64| Line((abs - history) as i32);
+        let row_of = |abs: i64| Line(i32::try_from(abs - history).unwrap_or(i32::MAX));
         let mut text = String::new();
         for abs in start.line..=cursor.line {
             let row = &grid[row_of(abs)];
@@ -249,7 +249,7 @@ impl Emulator {
         Some(InputLine {
             text,
             cursor_col: cursor.col,
-            cursor_row: (cursor.line - history) as usize,
+            cursor_row: usize::try_from(cursor.line - history).unwrap_or(0),
             at_end,
         })
     }
@@ -264,6 +264,12 @@ pub struct InputLine {
     pub cursor_row: usize,
     /// No hay nada escrito a la derecha del cursor.
     pub at_end: bool,
+}
+
+/// Cantidad de filas como `i64` (las coordenadas absolutas): el historial nunca se acerca a
+/// `i64::MAX`, así que el tope solo cubre un caso imposible.
+fn to_i64(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]
