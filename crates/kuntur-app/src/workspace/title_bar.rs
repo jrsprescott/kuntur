@@ -87,7 +87,7 @@ impl Workspace {
     pub(super) fn panel_width(&self) -> f32 {
         match self.settings.sidebar {
             SidebarMode::Icons => PANEL_COMPACT,
-            SidebarMode::Full => PANEL_FULL,
+            SidebarMode::Full => super::side_panel::full_panel_width(self.settings.panel_width),
         }
     }
 

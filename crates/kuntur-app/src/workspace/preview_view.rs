@@ -2,7 +2,8 @@
 //! vista previa a la derecha— con pestañas para varios archivos. Formatos: Markdown, imágenes,
 //! texto/código con números de línea, diff a colores, y PDF/HTML (y Office convertido a PDF con
 //! LibreOffice) en un WebView2 (`wry`) que se crea al abrir una pestaña web y se destruye al cerrar
-//! la última. Los archivos abiertos se recargan solos (`notify`).
+//! la última. Los archivos abiertos se recargan solos (`notify`). Con Ctrl+clic, las páginas de esta
+//! PC (`localhost:3000`…) también se abren aquí, con atrás, adelante, recargar y su dirección.
 //!
 //! La lógica (tipo de archivo, lectura, diff, vigilancia) vive en `kuntur-preview`, con pruebas.
 //! El resultado del spike de `wry` está en `docs/plans/f8-spike-wry.md`.
@@ -21,7 +22,6 @@ use kuntur_term::Link;
 use super::*;
 use crate::terminal_view::LinkEvent;
 
-const SASH: f32 = 5.0;
 const TAB_BAR: f32 = 32.0;
 const TOOLBAR: f32 = 30.0;
 /// Ancho de la vista previa como fracción del área central.
@@ -44,6 +44,7 @@ pub(super) fn ratio_for_pointer(origin_x: f32, width: f32, pointer_x: f32) -> f3
 }
 
 /// Valor que viaja mientras se arrastra el separador de la vista previa.
+#[derive(Clone, Copy, Debug)]
 pub(super) struct PreviewDrag;
 
 impl Render for PreviewDrag {
@@ -66,6 +67,14 @@ enum MenuAction {
     Reveal,
     Copy,
     OpenUrl,
+}
+
+/// Botones de navegación de una página web.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PageStep {
+    Back,
+    Forward,
+    Reload,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,8 +111,18 @@ enum TabState {
     },
 }
 
+/// Qué muestra una pestaña.
+enum TabSource {
+    File(PathBuf),
+    /// Página web de esta PC (`localhost:3000`…); `url` sigue la navegación dentro de la página.
+    Page {
+        url: String,
+        title: Option<String>,
+    },
+}
+
 struct PreviewTab {
-    path: PathBuf,
+    source: TabSource,
     kind: FileKind,
     state: TabState,
     /// Identificador único (ids de elementos y descartar cargas viejas).
@@ -121,13 +140,66 @@ struct PreviewTab {
     temp_pdf: Option<PathBuf>,
 }
 
-/// El WebView2 de la ventana (uno solo, compartido por las pestañas PDF/HTML).
+impl PreviewTab {
+    /// Archivo de la pestaña (`None` en una página web).
+    fn file(&self) -> Option<&Path> {
+        match &self.source {
+            TabSource::File(path) => Some(path),
+            TabSource::Page { .. } => None,
+        }
+    }
+
+    /// Dirección que muestra el visor web: la página, o el PDF/HTML del archivo.
+    fn web_url(&self) -> Option<String> {
+        match &self.source {
+            TabSource::Page { url, .. } => Some(url.clone()),
+            TabSource::File(_) => self.web_file.as_deref().map(kuntur_preview::file_url),
+        }
+    }
+
+    fn uses_web(&self) -> bool {
+        matches!(self.source, TabSource::Page { .. }) || self.web_file.is_some()
+    }
+
+    /// Nombre corto de la pestaña.
+    fn label(&self) -> String {
+        match &self.source {
+            TabSource::File(path) => path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            TabSource::Page { url, title } => title
+                .clone()
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| kuntur_preview::page_label(url)),
+        }
+    }
+
+    /// Texto completo del tooltip de la pestaña.
+    fn full_label(&self) -> String {
+        match &self.source {
+            TabSource::File(path) => path.display().to_string(),
+            TabSource::Page { url, .. } => url.clone(),
+        }
+    }
+}
+
+/// Lo que avisa el WebView2 (desde sus propios callbacks) a la vista.
+enum WebEvent {
+    /// Terminó de cargar una dirección (también al navegar dentro de la página).
+    Loaded(String),
+    Title(String),
+}
+
+/// El WebView2 de la ventana (uno solo, compartido por las pestañas web).
 struct WebHost {
     view: wry::WebView,
     _context: wry::WebContext,
     url: String,
     visible: bool,
     bounds: Bounds<Pixels>,
+    /// Pasa los [`WebEvent`] a la vista mientras viva el visor.
+    _events: Task<()>,
 }
 
 #[derive(Default)]
@@ -153,6 +225,16 @@ impl PreviewState {
 
     fn ratio(&self) -> f32 {
         self.ratio.unwrap_or(DEFAULT_RATIO)
+    }
+
+    /// Ancho guardado en la configuración (fuera de los límites o roto → el de siempre).
+    pub(super) fn restore_ratio(&mut self, saved: Option<f32>) {
+        self.ratio = saved.filter(|r| r.is_finite()).map(|r| r.clamp(MIN_RATIO, MAX_RATIO));
+    }
+
+    /// Ancho para guardar en la configuración (`None` si nunca se movió el separador).
+    pub(super) fn ratio_to_save(&self) -> Option<f32> {
+        self.ratio
     }
 
     /// Devuelve el teclado a la ventana GPUI si lo tenía el WebView2.
@@ -246,9 +328,11 @@ impl Workspace {
         }
     }
 
-    /// Ctrl+clic: URL → navegador; carpeta → Explorador; archivo → vista previa.
+    /// Ctrl+clic: página de esta PC → vista previa; otra URL → navegador; carpeta → Explorador;
+    /// archivo → vista previa.
     fn open_link(&mut self, link: Link, window: &mut Window, cx: &mut Context<Self>) {
         match link {
+            Link::Url(url) if kuntur_preview::is_local_url(&url) => self.open_page(url, window, cx),
             Link::Url(url) => cx.open_url(&url),
             Link::File { path, .. } if path.is_dir() => cx.open_with_system(&path),
             Link::File { path, line, .. } => self.open_preview(path, line, window, cx),
@@ -262,6 +346,7 @@ impl Workspace {
         match (action, menu.link) {
             (MenuAction::Copy, link) => cx.write_to_clipboard(ClipboardItem::new_string(link.display())),
             (MenuAction::OpenUrl, Link::Url(url)) => cx.open_url(&url),
+            (MenuAction::Preview, Link::Url(url)) => self.open_page(url, window, cx),
             (MenuAction::Preview, Link::File { path, line, .. }) => self.open_preview(path, line, window, cx),
             (MenuAction::OpenWithSystem, Link::File { path, .. }) => cx.open_with_system(&path),
             (MenuAction::Reveal, Link::File { path, .. }) => cx.reveal_path(&path),
@@ -281,7 +366,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(i) = self.preview.tabs.iter().position(|t| same_file(&t.path, &path)) {
+        if let Some(i) = self
+            .preview
+            .tabs
+            .iter()
+            .position(|t| t.file().is_some_and(|p| same_file(p, &path)))
+        {
             self.preview.active = i;
             self.preview.tabs[i].line = line.or(self.preview.tabs[i].line);
             self.sync_web(window, cx);
@@ -292,7 +382,7 @@ impl Workspace {
         let id = self.preview.next_id;
         self.preview.tabs.push(PreviewTab {
             kind: kuntur_preview::kind_for(&path, b""),
-            path: path.clone(),
+            source: TabSource::File(path.clone()),
             state: TabState::Loading,
             id,
             version: 0,
@@ -312,6 +402,41 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Abre una página web (de esta PC) en una pestaña, o activa la que ya la muestra.
+    pub(super) fn open_page(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        let existing = self
+            .preview
+            .tabs
+            .iter()
+            .position(|t| matches!(&t.source, TabSource::Page { url: u, .. } if *u == url));
+        if let Some(i) = existing {
+            self.activate_tab(i, window, cx);
+            return;
+        }
+        self.preview.next_id += 1;
+        let id = self.preview.next_id;
+        self.preview.tabs.push(PreviewTab {
+            source: TabSource::Page { url, title: None },
+            kind: FileKind::Html,
+            state: TabState::Ready {
+                content: Content::Web,
+                lines: Rc::new(Vec::new()),
+                image: None,
+            },
+            id,
+            version: 0,
+            line: None,
+            diff_mode: false,
+            diff: None,
+            previous: None,
+            web_file: None,
+            temp_pdf: None,
+        });
+        self.preview.active = self.preview.tabs.len() - 1;
+        self.sync_web(window, cx);
+        cx.notify();
+    }
+
     fn tab_index(&self, id: u64) -> Option<usize> {
         self.preview.tabs.iter().position(|t| t.id == id)
     }
@@ -321,7 +446,9 @@ impl Workspace {
         let Some(i) = self.tab_index(id) else {
             return;
         };
-        let path = self.preview.tabs[i].path.clone();
+        let Some(path) = self.preview.tabs[i].file().map(Path::to_path_buf) else {
+            return;
+        };
         let libreoffice = match kuntur_preview::kind_for(&path, b"") {
             FileKind::Office => self
                 .preview
@@ -367,7 +494,7 @@ impl Workspace {
                 let image = r
                     .image
                     .map(|(format, bytes)| Arc::new(Image::from_bytes(format, bytes)));
-                if r.web_file.as_ref() != Some(&tab.path) && r.web_file.is_some() {
+                if r.web_file.is_some() && r.web_file.as_deref() != tab.file() {
                     tab.temp_pdf = r.web_file.clone();
                 }
                 tab.kind = r.kind;
@@ -400,8 +527,8 @@ impl Workspace {
             return;
         }
         let tab = self.preview.tabs.remove(i);
-        if let Some(w) = self.preview.watcher.as_mut() {
-            w.unwatch(&tab.path);
+        if let (Some(w), Some(path)) = (self.preview.watcher.as_mut(), tab.file()) {
+            w.unwatch(path);
         }
         if let Some(pdf) = &tab.temp_pdf {
             let _ = std::fs::remove_file(pdf);
@@ -444,7 +571,9 @@ impl Workspace {
             return;
         };
         let tab = &self.preview.tabs[i];
-        let path = tab.path.clone();
+        let Some(path) = tab.file().map(Path::to_path_buf) else {
+            return;
+        };
         let current = match &tab.state {
             TabState::Ready { content, .. } => content.text().map(str::to_owned),
             _ => None,
@@ -516,7 +645,7 @@ impl Workspace {
             .preview
             .tabs
             .iter()
-            .filter(|t| changed.iter().any(|p| same_file(p, &t.path)))
+            .filter(|t| t.file().is_some_and(|f| changed.iter().any(|p| same_file(p, f))))
             .map(|t| t.id)
             .collect();
         for id in ids {
@@ -527,18 +656,17 @@ impl Workspace {
     // ── Visor web (WebView2) ────────────────────────────────────────────────
 
     /// Crea, navega o destruye el WebView2 según las pestañas: existe solo mientras haya alguna
-    /// pestaña PDF/HTML; muestra la activa si es web.
-    fn sync_web(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
-        let any_web = self.preview.tabs.iter().any(|t| t.web_file.is_some());
+    /// pestaña web (PDF/HTML o página); muestra la activa si es web.
+    fn sync_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let any_web = self.preview.tabs.iter().any(PreviewTab::uses_web);
         if !any_web {
             // Soltarlo destruye la ventana hija y sus procesos.
             self.preview.web.borrow_mut().take();
             return;
         }
-        let Some(file) = self.preview.active_tab().and_then(|t| t.web_file.clone()) else {
+        let Some(url) = self.preview.active_tab().and_then(PreviewTab::web_url) else {
             return;
         };
-        let url = kuntur_preview::file_url(&file);
         let mut web = self.preview.web.borrow_mut();
         match web.as_mut() {
             Some(h) if h.url == url => {}
@@ -547,22 +675,70 @@ impl Workspace {
                 h.url = url;
             }
             None => {
+                let (tx, rx) = smol::channel::unbounded::<WebEvent>();
+                let title_tx = tx.clone();
                 let mut context = wry::WebContext::new(webview_data_dir());
                 let built = wry::WebViewBuilder::new_with_web_context(&mut context)
                     .with_url(&url)
                     .with_visible(false)
                     .with_focused(false)
+                    .with_on_page_load_handler(move |event, url| {
+                        if matches!(event, wry::PageLoadEvent::Finished) {
+                            let _ = tx.try_send(WebEvent::Loaded(url));
+                        }
+                    })
+                    .with_document_title_changed_handler(move |title| {
+                        let _ = title_tx.try_send(WebEvent::Title(title));
+                    })
                     .build_as_child(&*window);
                 if let Ok(view) = built {
+                    let events = cx.spawn(async move |this, cx| {
+                        while let Ok(event) = rx.recv().await {
+                            if this.update(cx, |w, cx| w.on_web_event(event, cx)).is_err() {
+                                break;
+                            }
+                        }
+                    });
                     *web = Some(WebHost {
                         view,
                         _context: context,
                         url,
                         visible: false,
                         bounds: Bounds::default(),
+                        _events: events,
                     });
                 }
             }
+        }
+    }
+
+    /// La página de la pestaña activa navegó o cambió de título: la pestaña y la barra lo siguen.
+    /// (Un archivo PDF/HTML activo no cambia: su dirección es la del archivo.)
+    fn on_web_event(&mut self, event: WebEvent, cx: &mut Context<Self>) {
+        let active = self.preview.active;
+        let Some(TabSource::Page { url, title }) = self.preview.tabs.get_mut(active).map(|t| &mut t.source) else {
+            return;
+        };
+        match event {
+            WebEvent::Loaded(loaded) => {
+                if let Some(h) = self.preview.web.borrow_mut().as_mut() {
+                    h.url.clone_from(&loaded);
+                }
+                *url = loaded;
+            }
+            WebEvent::Title(new_title) => *title = Some(new_title),
+        }
+        cx.notify();
+    }
+
+    /// Atrás, adelante o recargar en la página activa.
+    fn navigate(&self, step: PageStep) {
+        if let Some(h) = self.preview.web.borrow().as_ref() {
+            let _ = match step {
+                PageStep::Back => h.view.evaluate_script("history.back()"),
+                PageStep::Forward => h.view.evaluate_script("history.forward()"),
+                PageStep::Reload => h.view.reload(),
+            };
         }
     }
 
@@ -579,7 +755,9 @@ impl Workspace {
         true
     }
 
-    pub(super) fn sync_web_visibility(&self) {
+    /// Mientras se arrastra un separador (u otra cosa), el visor web se oculta: si no, su ventana
+    /// se queda con el mouse al pasar por encima y el arrastre se corta.
+    pub(super) fn sync_web_visibility(&self, cx: &App) {
         let mut web = self.preview.web.borrow_mut();
         let Some(h) = web.as_mut() else {
             return;
@@ -593,7 +771,8 @@ impl Workspace {
             && !self.exact.installer_open()
             && self.palette.is_none()
             && self.preview.link_menu.is_none()
-            && self.preview.active_tab().is_some_and(|t| t.web_file.is_some())
+            && !cx.has_active_drag()
+            && self.preview.active_tab().is_some_and(PreviewTab::uses_web)
             && h.bounds.size.width > px(1.)
             && h.bounds.size.height > px(1.);
         if want != h.visible {
@@ -611,23 +790,16 @@ impl Workspace {
             return terminals;
         }
         let c = &self.colors;
-        let (border, accent) = (c.border, c.accent);
         let ratio = self.preview.ratio();
-        let sash = div()
-            .id("preview-sash")
-            .w(px(SASH))
-            .h_full()
-            .flex_shrink_0()
-            .flex()
-            .justify_center()
-            .cursor_ew_resize()
-            .bg(c.terminal)
-            .hover(move |s| s.bg(accent.opacity(0.3)))
-            .on_drag(PreviewDrag, |_, _, _, cx| {
-                cx.stop_propagation();
-                cx.new(|_| PreviewDrag)
-            })
-            .child(div().w(px(1.)).h_full().bg(border));
+        let sash = super::sash::vertical_sash(
+            "preview-sash",
+            PreviewDrag,
+            super::sash::SashColors {
+                background: c.terminal,
+                line: c.border,
+                accent: c.accent,
+            },
+        );
 
         h_flex()
             .id("preview-split")
@@ -682,12 +854,8 @@ impl Workspace {
             .enumerate()
             .map(|(i, t)| {
                 let active = i == self.preview.active;
-                let name = t
-                    .path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let full: SharedString = t.path.display().to_string().into();
+                let name = t.label();
+                let full: SharedString = t.full_label().into();
                 h_flex()
                     .id(("preview-tab", t.id))
                     .h_full()
@@ -751,7 +919,10 @@ impl Workspace {
             return div().into_any_element();
         };
         let i = self.preview.active;
-        let path = tab.path.clone();
+        let path = match &tab.source {
+            TabSource::File(path) => path.clone(),
+            TabSource::Page { url, .. } => return self.render_page_toolbar(url, cx),
+        };
         let shown = kuntur_files::display_path(&path, self.home.as_deref());
         let textual = tab.kind.is_textual();
         let truncated = matches!(&tab.state, TabState::Ready { content: Content::Text(d) | Content::Markdown(d), .. } if d.truncated);
@@ -819,6 +990,74 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Barra de una página web: atrás, adelante, recargar, la dirección (clic: copiarla), abrir en
+    /// el navegador y cerrar.
+    fn render_page_toolbar(&self, url: &str, cx: &mut Context<Self>) -> AnyElement {
+        let c = self.colors.clone();
+        let hover = c.hover;
+        let (to_copy, to_open) = (url.to_string(), url.to_string());
+        h_flex()
+            .h(px(TOOLBAR))
+            .flex_shrink_0()
+            .w_full()
+            .px(px(4.))
+            .gap(px(2.))
+            .items_center()
+            .border_b_1()
+            .border_color(c.border)
+            .text_size(px(11.5))
+            .text_color(c.muted)
+            .child(
+                icon_button("page-back", IconName::ChevronLeft, &c, "Atrás")
+                    .on_click(cx.listener(|this, _, _, _| this.navigate(PageStep::Back))),
+            )
+            .child(
+                icon_button("page-forward", IconName::ChevronRight, &c, "Adelante")
+                    .on_click(cx.listener(|this, _, _, _| this.navigate(PageStep::Forward))),
+            )
+            .child(
+                icon_button("page-reload", IconName::RefreshCw, &c, "Recargar")
+                    .on_click(cx.listener(|this, _, _, _| this.navigate(PageStep::Reload))),
+            )
+            .child(
+                div()
+                    .id("page-address")
+                    .flex_1()
+                    .min_w_0()
+                    .mx(px(4.))
+                    .px(px(8.))
+                    .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(5.))
+                    .bg(c.surface)
+                    .text_color(c.text)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .tooltip(|window, cx| Tooltip::new("Copiar la dirección").build(window, cx))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(to_copy.clone()));
+                    }))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(kuntur_preview::page_label(url)),
+                    ),
+            )
+            .child(
+                icon_button("page-open", IconName::ExternalLink, &c, "Abrir en el navegador")
+                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&to_open))),
+            )
+            .child(
+                icon_button("preview-close-all", IconName::Close, &c, "Cerrar la vista previa")
+                    .on_click(cx.listener(|this, _, window, cx| this.close_all_tabs(window, cx))),
+            )
+            .into_any_element()
+    }
+
     fn render_preview_body(&self) -> AnyElement {
         let c = self.colors.clone();
         let Some(tab) = self.preview.active_tab() else {
@@ -873,7 +1112,7 @@ impl Workspace {
                         .into_any_element(),
                     None => message("Imagen no disponible".into(), &c),
                 },
-                Content::Web | Content::Office if tab.web_file.is_some() => {
+                Content::Web | Content::Office if tab.uses_web() => {
                     // El WebView2 se coloca sobre este rectángulo (en píxeles lógicos de la ventana).
                     let web = self.preview.web.clone();
                     div()
@@ -1038,6 +1277,7 @@ impl Workspace {
         let c = self.colors.clone();
         let items: Vec<(MenuAction, IconName, &str)> = match &menu.link {
             Link::Url(_) => vec![
+                (MenuAction::Preview, IconName::Eye, "Ver en Kuntur"),
                 (MenuAction::OpenUrl, IconName::Globe, "Abrir en el navegador"),
                 (MenuAction::Copy, IconName::Copy, "Copiar URL"),
             ],

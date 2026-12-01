@@ -1,5 +1,6 @@
 //! Panel izquierdo: agentes corriendo (buscador, filtros, lista), agentes instalados con anillo de
-//! límite y "Archivos". Completo (240 px) ↔ compacto (56 px, solo íconos); nunca se oculta.
+//! límite y "Archivos". Completo (240 px, o el ancho que se le dé arrastrando su borde) ↔ compacto
+//! (56 px, solo íconos); nunca se oculta.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -14,6 +15,33 @@ use crate::agents_panel::{RingLevel, counts, filter_rows, format_elapsed, ring_p
 /// Lado de la celda de un agente instalado; la insignia va dentro del anillo.
 const INSTALLED_TILE: f32 = 32.0;
 const INSTALLED_BADGE: f32 = 24.0;
+
+/// Ancho mínimo del panel completo al arrastrar su borde (px).
+const PANEL_MIN: f32 = 200.0;
+/// Ancho máximo del panel completo al arrastrar su borde (px).
+const PANEL_MAX: f32 = 480.0;
+
+/// Valor que viaja mientras se arrastra el borde del panel izquierdo.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PanelDrag;
+
+impl Render for PanelDrag {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
+}
+
+/// Ancho del panel completo: el guardado (dentro de los límites) o el de siempre.
+pub(super) fn full_panel_width(saved: Option<f32>) -> f32 {
+    saved
+        .filter(|w| w.is_finite())
+        .map_or(PANEL_FULL, |w| w.clamp(PANEL_MIN, PANEL_MAX))
+}
+
+/// Ancho del panel según el mouse al arrastrar su borde; `origin_x` = borde izquierdo del panel.
+pub(super) fn panel_width_for_pointer(origin_x: f32, pointer_x: f32) -> f32 {
+    full_panel_width(Some(pointer_x - origin_x))
+}
 
 /// Color de marca 0xRRGGBB → GPUI.
 pub(super) fn brand(color: u32) -> Hsla {
@@ -132,13 +160,30 @@ impl Workspace {
                 .w(px(PANEL_COMPACT))
                 .child(self.render_compact(cx))
                 .into_any_element(),
-            SidebarMode::Full => panel
-                .w(px(PANEL_FULL))
-                .child(match self.panel {
-                    PanelView::Agents => self.render_agents_view(window, cx),
-                    PanelView::Files => self.render_files_view(cx),
-                })
-                .child(self.render_panel_footer(cx))
+            // El borde derecho es un separador que se arrastra (ver `sash.rs`); el ancho total
+            // (panel + separador) es el de `panel_width`, con el que se alinea la barra de título.
+            SidebarMode::Full => h_flex()
+                .h_full()
+                .flex_shrink_0()
+                .child(
+                    panel
+                        .border_r_0()
+                        .w(px(self.panel_width() - sash::HIT_WIDTH))
+                        .child(match self.panel {
+                            PanelView::Agents => self.render_agents_view(window, cx),
+                            PanelView::Files => self.render_files_view(cx),
+                        })
+                        .child(self.render_panel_footer(cx)),
+                )
+                .child(sash::vertical_sash(
+                    "panel-sash",
+                    PanelDrag,
+                    sash::SashColors {
+                        background: c.surface,
+                        line: c.border,
+                        accent: c.accent,
+                    },
+                ))
                 .into_any_element(),
         }
     }
@@ -683,5 +728,31 @@ impl Workspace {
                     .when(files_on, |this| this.text_color(c.text))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_files(cx))),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Sin `super::*`: GPUI exporta su propio atributo `test`, que taparía el de Rust.
+    use super::{PANEL_FULL, PANEL_MAX, PANEL_MIN, full_panel_width, panel_width_for_pointer};
+
+    #[test]
+    fn el_ancho_guardado_respeta_los_limites() {
+        assert_eq!(full_panel_width(None), PANEL_FULL);
+        assert_eq!(full_panel_width(Some(300.0)), 300.0);
+        assert_eq!(full_panel_width(Some(50.0)), PANEL_MIN);
+        assert_eq!(full_panel_width(Some(9_000.0)), PANEL_MAX);
+        assert_eq!(
+            full_panel_width(Some(f32::NAN)),
+            PANEL_FULL,
+            "un valor roto vuelve al de siempre"
+        );
+    }
+
+    #[test]
+    fn el_ancho_sigue_al_mouse_desde_el_borde_izquierdo() {
+        assert_eq!(panel_width_for_pointer(0.0, 320.0), 320.0);
+        assert_eq!(panel_width_for_pointer(10.0, 320.0), 310.0);
+        assert_eq!(panel_width_for_pointer(0.0, 20.0), PANEL_MIN);
     }
 }

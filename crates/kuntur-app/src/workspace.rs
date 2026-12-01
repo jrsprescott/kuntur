@@ -13,6 +13,7 @@ mod image_paste_view;
 mod local_ai_view;
 mod mcp_view;
 mod preview_view;
+mod sash;
 mod settings_view;
 mod side_panel;
 mod title_bar;
@@ -240,6 +241,7 @@ impl Workspace {
             }),
         };
         apply_to_kit(&this.theme, cx);
+        this.preview.restore_ratio(this.settings.preview_ratio);
         this.start_exact(window, cx);
 
         // Prueba de humo: n sesiones sin tocar la configuración guardada.
@@ -1592,7 +1594,7 @@ impl Render for Workspace {
         let link_menu = self.render_link_menu(cx);
         let local_menu = self.render_local_menu(cx);
         let tab_menu = self.render_tab_menu(cx);
-        self.sync_web_visibility();
+        self.sync_web_visibility(cx);
         // Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
         let keyboard_taken =
             self.palette.is_some() || self.connections.open || self.mcp.open || self.settings_panel.open;
@@ -1614,12 +1616,30 @@ impl Render for Workspace {
                 this.persist();
                 cx.notify();
             }))
+            // Soltar el borde del panel izquierdo o de la vista previa: se guarda su ancho.
+            .on_drop(cx.listener(|this, _: &side_panel::PanelDrag, _, cx| {
+                this.persist();
+                cx.notify();
+            }))
+            .on_drop(cx.listener(|this, _: &preview_view::PreviewDrag, _, cx| {
+                this.settings.preview_ratio = this.preview.ratio_to_save();
+                this.persist();
+                cx.notify();
+            }))
             .child(self.render_title_bar(cx))
             .child(
                 h_flex()
+                    .id("main-row")
                     .w_full()
                     .flex_1()
                     .min_h_0()
+                    .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<side_panel::PanelDrag>, _, cx| {
+                        this.settings.panel_width = Some(side_panel::panel_width_for_pointer(
+                            f32::from(ev.bounds.origin.x),
+                            f32::from(ev.event.position.x),
+                        ));
+                        cx.notify();
+                    }))
                     .child(self.render_side_panel(window, cx))
                     .child(
                         v_flex()
