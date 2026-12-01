@@ -24,7 +24,7 @@ pub const MOUSE_OFF: &[u8] = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[
 pub const MODES_RESET: &[u8] = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?1l\x1b>\x1b[?25h\x1b[0m";
 
 /// Recibe los eventos que emite el emulador (respuestas a la terminal, portapapeles, título…).
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct EventSink(Arc<Mutex<Vec<Event>>>);
 
 impl EventListener for EventSink {
@@ -60,6 +60,16 @@ pub struct Emulator {
     term: Term<EventSink>,
     parser: Processor<StdSyncHandler>,
     events: EventSink,
+}
+
+/// El estado de alacritty no implementa `Debug`: se muestra el tamaño de la grilla.
+impl std::fmt::Debug for Emulator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Emulator")
+            .field("columns", &self.term.columns())
+            .field("lines", &self.term.screen_lines())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Emulator {

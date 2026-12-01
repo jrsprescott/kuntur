@@ -11,6 +11,8 @@ struct Contador;
 static VIVO: AtomicUsize = AtomicUsize::new(0);
 static PICO: AtomicUsize = AtomicUsize::new(0);
 
+// SAFETY: cada reserva y liberación se delega en `System` con el mismo `Layout`; solo se cuentan
+// los bytes, sin tocar la memoria.
 unsafe impl GlobalAlloc for Contador {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         // SAFETY: se delega en el asignador del sistema con el mismo `Layout`.

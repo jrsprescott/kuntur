@@ -357,3 +357,22 @@ impl Transport for RemoteTerminal {
         }
     }
 }
+
+/// El destino (equipo, puerto, usuario, ruta de la llave); sin la conexión ni la sesión SFTP.
+impl std::fmt::Debug for RemoteSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemoteSession")
+            .field("target", &self.target)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Estado de la terminal remota; sin la sesión ni la consola.
+impl std::fmt::Debug for RemoteTerminal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemoteTerminal")
+            .field("finished", &self.finished)
+            .field("killed", &self.killed)
+            .finish_non_exhaustive()
+    }
+}

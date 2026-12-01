@@ -13,7 +13,7 @@ pub struct HistoryEntry {
     pub time: u64,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct History {
     /// Del más viejo al más nuevo; sin repetir el mismo comando en la misma carpeta.
     entries: Vec<HistoryEntry>,

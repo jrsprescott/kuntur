@@ -465,3 +465,30 @@ async fn password_attempt(handle: &mut Handle<ClientHandler>, target: &SshTarget
         }
     }
 }
+
+/// Sin el almacén de secretos (`dyn SecretStore`).
+impl std::fmt::Debug for SshContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SshContext")
+            .field("home", &self.home)
+            .field("agent_pipe", &self.agent_pipe)
+            .finish_non_exhaustive()
+    }
+}
+
+/// El handle de `russh` no implementa `Debug`.
+impl std::fmt::Debug for Connection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Connection").finish_non_exhaustive()
+    }
+}
+
+/// Equipo y puerto; sin la consola ni la lista de equipos conocidos.
+impl std::fmt::Debug for ClientHandler {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientHandler")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .finish_non_exhaustive()
+    }
+}

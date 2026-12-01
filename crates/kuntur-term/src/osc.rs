@@ -23,7 +23,7 @@ enum State {
     OscEsc,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct OscScanner {
     state: State,
     buf: Vec<u8>,

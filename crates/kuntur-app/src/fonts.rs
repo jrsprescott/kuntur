@@ -370,12 +370,17 @@ mod windows_install {
         let mut out = Vec::new();
         let mut key: HKEY = std::ptr::null_mut();
         let path = wide(FONTS_KEY);
+        // SAFETY: `path` es UTF-16 terminado en 0 y vive durante la llamada; `key` es un HKEY válido
+        // para la salida; `root` es una de las raíces predefinidas.
         if unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, KEY_READ, &raw mut key) } != ERROR_SUCCESS {
             return out;
         }
         let mut name = vec![0u16; 1024];
         for index in 0.. {
             let mut len = name.len() as u32;
+            // SAFETY: `key` quedó abierta arriba; `name` tiene `len` caracteres escribibles y `len`
+            // vuelve con los escritos (sin el 0 final, así que el slice de abajo está en rango); los
+            // demás punteros nulos son opcionales según la API.
             let r = unsafe {
                 RegEnumValueW(
                     key,
@@ -393,6 +398,7 @@ mod windows_install {
             }
             out.push(String::from_utf16_lossy(&name[..len as usize]));
         }
+        // SAFETY: `key` se abrió con éxito arriba y se cierra una sola vez.
         unsafe { RegCloseKey(key) };
         out
     }
@@ -406,6 +412,8 @@ mod windows_install {
 
         let mut key: HKEY = std::ptr::null_mut();
         let path = wide(FONTS_KEY);
+        // SAFETY: `path` es UTF-16 terminado en 0 y vive durante la llamada; `key` es un HKEY válido
+        // para la salida; clase, seguridad y disposición nulas son opcionales según la API.
         let r = unsafe {
             RegCreateKeyExW(
                 HKEY_CURRENT_USER,
@@ -438,6 +446,9 @@ mod windows_install {
                     }
                     let value = wide(&registry_name(family, file));
                     let data = wide(&dest.to_string_lossy());
+                    // SAFETY: `key` está abierta con KEY_SET_VALUE; `value` y `data` son UTF-16
+                    // terminados en 0 y viven durante la llamada; el tamaño en bytes incluye el 0
+                    // final, como pide REG_SZ.
                     let r = unsafe {
                         RegSetValueExW(
                             key,
@@ -452,16 +463,20 @@ mod windows_install {
                         return Err(format!("no se pudo registrar {file} ({r})"));
                     }
                     // Disponible ya en esta sesión, sin cerrar sesión.
+                    // SAFETY: `data` es la ruta en UTF-16 terminada en 0 y vive durante la llamada.
                     unsafe { AddFontResourceW(data.as_ptr()) };
                     report.installed += 1;
                 }
             }
             Ok(())
         })();
+        // SAFETY: `key` se creó con éxito arriba y se cierra una sola vez, después de usarla.
         unsafe { RegCloseKey(key) };
         result?;
         if report.installed > 0 {
             // Avisa a los demás programas abiertos (sin esperar a los que no responden).
+            // SAFETY: difusión estándar de WM_FONTCHANGE sin parámetros; el resultado es opcional
+            // (puntero nulo) y SMTO_ABORTIFHUNG evita quedar esperando.
             unsafe {
                 SendMessageTimeoutW(
                     HWND_BROADCAST,

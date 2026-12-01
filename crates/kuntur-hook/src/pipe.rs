@@ -41,11 +41,14 @@ mod imp {
 
     /// Handle de una instancia del pipe (se cierra al soltarlo).
     struct Instance(HANDLE);
-    // El handle es de este proceso y solo lo usa un hilo a la vez.
+    // SAFETY: el HANDLE es de este proceso y no está atado a un hilo; `Instance` no se clona y
+    // cada instancia la usa un solo hilo a la vez (la que se le mueve al crearlo).
     unsafe impl Send for Instance {}
 
     impl Drop for Instance {
         fn drop(&mut self) {
+            // SAFETY: `self.0` es un handle válido devuelto por `CreateNamedPipeW` (nunca
+            // `INVALID_HANDLE_VALUE`: `create` no construye `Instance` en ese caso) y solo se cierra aquí.
             unsafe {
                 CloseHandle(self.0);
             }
@@ -58,6 +61,8 @@ mod imp {
             open |= FILE_FLAG_FIRST_PIPE_INSTANCE;
         }
         let mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
+        // SAFETY: `name` es UTF-16 terminado en 0 (de `wide`) y vive durante la llamada; el
+        // descriptor de seguridad nulo es válido (seguridad por defecto).
         let h = unsafe {
             CreateNamedPipeW(
                 name.as_ptr(),
@@ -81,7 +86,10 @@ mod imp {
     /// escribir y cerrar antes de `ConnectNamedPipe` (`ERROR_PIPE_CONNECTED` / `ERROR_NO_DATA`): lo
     /// que escribió sigue en el búfer y se lee igual.
     fn connect(inst: &Instance) -> bool {
+        // SAFETY: `inst.0` es un handle de pipe válido mientras viva `inst`; OVERLAPPED nulo es
+        // válido porque el pipe no se abrió en modo superpuesto.
         let ok = unsafe { ConnectNamedPipe(inst.0, std::ptr::null_mut()) };
+        // SAFETY: `GetLastError` solo lee el último error de este hilo; no tiene precondiciones.
         ok != 0 || matches!(unsafe { GetLastError() }, ERROR_PIPE_CONNECTED | ERROR_NO_DATA)
     }
 
@@ -91,6 +99,8 @@ mod imp {
         let mut buf = vec![0u8; 16 * 1024];
         loop {
             let mut n = 0u32;
+            // SAFETY: `buf` tiene `buf.len()` bytes escribibles y vive durante la llamada (16 KiB,
+            // cabe en u32); `n` es un u32 válido para la salida; sin OVERLAPPED (pipe síncrono).
             let ok = unsafe {
                 ReadFile(
                     inst.0,
@@ -120,6 +130,7 @@ mod imp {
     pub const LISTENERS: usize = 4;
 
     /// Servidor del pipe; al soltarlo deja de escuchar.
+    #[derive(Debug)]
     pub struct PipeServer {
         name: String,
         stop: Arc<AtomicBool>,
@@ -149,6 +160,7 @@ mod imp {
                             break;
                         }
                         let msg = if connected { read_all(&inst) } else { Vec::new() };
+                        // SAFETY: `inst.0` es el handle válido de esta instancia, que es de este hilo.
                         unsafe {
                             DisconnectNamedPipe(inst.0);
                         }
@@ -197,9 +209,12 @@ mod imp {
                     f.write_all(bytes)?;
                     return f.flush();
                 }
-                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && attempt + 1 < ATTEMPTS => unsafe {
-                    WaitNamedPipeW(wname.as_ptr(), 50);
-                },
+                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && attempt + 1 < ATTEMPTS => {
+                    // SAFETY: `wname` es UTF-16 terminado en 0 y vive durante la llamada.
+                    unsafe {
+                        WaitNamedPipeW(wname.as_ptr(), 50);
+                    }
+                }
                 Err(e) => return Err(e),
             }
         }

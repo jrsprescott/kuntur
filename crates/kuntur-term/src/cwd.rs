@@ -37,7 +37,7 @@ impl OscEvent {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct CwdScanner {
     osc: OscScanner,
 }

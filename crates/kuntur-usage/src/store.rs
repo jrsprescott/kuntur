@@ -63,6 +63,7 @@ struct Unit {
     kind: Kind,
 }
 
+#[derive(Debug)]
 pub struct UsageStore {
     con: Connection,
 }

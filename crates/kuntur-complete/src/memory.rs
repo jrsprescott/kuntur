@@ -14,7 +14,7 @@ use crate::history::{History, MAX_COMMANDS};
 const COMMANDS_FILE: &str = "comandos.tsv";
 const FOLDERS_FILE: &str = "carpetas.tsv";
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Memory {
     pub history: History,
     pub folders: Folders,

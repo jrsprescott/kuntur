@@ -224,3 +224,12 @@ impl Drop for SftpWriter {
 /// SFTP en caché de una [`crate::RemoteSession`]: se rehace si la conexión cambió.
 #[derive(Default)]
 pub(crate) struct SftpSlot(pub(crate) Mutex<Option<(crate::client::Connection, Arc<SftpFs>)>>);
+
+/// La sesión de `russh-sftp` no implementa `Debug`: se muestra `usuario@host`.
+impl std::fmt::Debug for SftpFs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SftpFs")
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}

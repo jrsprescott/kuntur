@@ -119,6 +119,16 @@ pub struct Pane {
     shell: Arc<Mutex<ShellState>>,
 }
 
+/// El transporte es un `dyn Transport`: se muestra si el programa sigue vivo y su carpeta.
+impl std::fmt::Debug for Pane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pane")
+            .field("exited", &self.exited.load(Ordering::SeqCst))
+            .field("cwd", &self.cwd.lock().ok().and_then(|c| c.clone()))
+            .finish_non_exhaustive()
+    }
+}
+
 impl Pane {
     /// Abre el programa en un PTY local. `on_change` se llama (desde otro hilo) cada vez que hay
     /// salida nueva.

@@ -63,7 +63,7 @@ fn fingerprint(path: &Path) -> Option<Fingerprint> {
     Some((meta.len(), modified))
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct AuditCache {
     files: HashMap<PathBuf, (Fingerprint, Vec<Arc<AuditRecord>>)>,
     /// Huella del índice de títulos de Codex: si cambia, se releen sus rollouts (cambió un título).

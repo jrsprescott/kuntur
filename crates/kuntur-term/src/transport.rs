@@ -36,6 +36,15 @@ pub struct LocalPty {
     pid: Option<u32>,
 }
 
+/// Los handles del PTY son objetos de rasgo sin `Debug`: se muestra el PID.
+impl std::fmt::Debug for LocalPty {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalPty")
+            .field("pid", &self.pid)
+            .finish_non_exhaustive()
+    }
+}
+
 impl LocalPty {
     pub fn new(
         master: Box<dyn MasterPty + Send>,

@@ -26,7 +26,7 @@ pub struct Entry {
 }
 
 /// Lecturas recientes de carpetas: escribir letra a letra no relee la carpeta cada vez.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct DirCache {
     map: HashMap<PathBuf, (Instant, Arc<[Entry]>)>,
 }
@@ -81,6 +81,7 @@ fn is_hidden(_meta: &std::fs::Metadata) -> bool {
     false
 }
 
+#[derive(Debug)]
 pub struct PathContext<'a> {
     pub cwd: Option<&'a Path>,
     pub home: Option<&'a Path>,

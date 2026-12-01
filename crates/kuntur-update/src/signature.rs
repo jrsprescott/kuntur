@@ -108,32 +108,40 @@ mod windows {
     /// # Safety
     /// `data.hWVTStateData` debe venir de un `WTD_STATEACTION_VERIFY` correcto y no cerrado.
     unsafe fn signer_name(data: &WINTRUST_DATA) -> Option<String> {
-        // SAFETY: lo garantiza quien llama; cada puntero se comprueba antes de usarlo.
-        unsafe {
-            let prov = WTHelperProvDataFromStateData(data.hWVTStateData);
-            if prov.is_null() {
-                return None;
-            }
-            let sgnr = WTHelperGetProvSignerFromChain(prov, 0, 0, 0);
-            if sgnr.is_null() || (*sgnr).csCertChain == 0 || (*sgnr).pasCertChain.is_null() {
-                return None;
-            }
-            let cert = (*(*sgnr).pasCertChain).pCert;
-            if cert.is_null() {
-                return None;
-            }
-            let mut buf = [0u16; 256];
-            let n = CertGetNameStringW(
+        // SAFETY: `hWVTStateData` viene de una verificación correcta y no cerrada (precondición).
+        let prov = unsafe { WTHelperProvDataFromStateData(data.hWVTStateData) };
+        if prov.is_null() {
+            return None;
+        }
+        // SAFETY: `prov` no es nulo y pertenece al estado abierto.
+        let sgnr = unsafe { WTHelperGetProvSignerFromChain(prov, 0, 0, 0) };
+        if sgnr.is_null() {
+            return None;
+        }
+        // SAFETY: `sgnr` no es nulo y vive mientras el estado siga abierto (no se cierra aquí).
+        let signer = unsafe { &*sgnr };
+        if signer.csCertChain == 0 || signer.pasCertChain.is_null() {
+            return None;
+        }
+        // SAFETY: la cadena tiene al menos un elemento (`csCertChain > 0`) y su puntero no es nulo.
+        let cert = unsafe { (*signer.pasCertChain).pCert };
+        if cert.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 256];
+        // SAFETY: `cert` no es nulo; `buf` tiene `buf.len()` caracteres escribibles.
+        let n = unsafe {
+            CertGetNameStringW(
                 cert,
                 CERT_NAME_SIMPLE_DISPLAY_TYPE,
                 0,
                 std::ptr::null(),
                 buf.as_mut_ptr(),
                 buf.len() as u32,
-            );
-            // `n` cuenta el 0 final.
-            (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
-        }
+            )
+        };
+        // `n` cuenta el 0 final.
+        (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
     }
 }
 

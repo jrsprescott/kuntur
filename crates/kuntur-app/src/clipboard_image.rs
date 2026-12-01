@@ -46,26 +46,34 @@ pub fn write_png(png: &[u8]) -> Result<(), String> {
 
     /// Copia `data` a memoria global y se la entrega al portapapeles (que pasa a ser su dueño).
     ///
-    /// SAFETY: el portapapeles está abierto por este hilo.
+    /// # Safety
+    ///
+    /// El portapapeles debe estar abierto por este hilo.
     unsafe fn put(format: u32, data: &[u8]) -> bool {
-        unsafe {
-            let mem = GlobalAlloc(GMEM_MOVEABLE, data.len());
-            if mem.is_null() {
-                return false;
-            }
-            let dst = GlobalLock(mem).cast::<u8>();
-            if dst.is_null() {
-                GlobalFree(mem);
-                return false;
-            }
-            std::ptr::copy_nonoverlapping(data.as_ptr(), dst, data.len());
-            GlobalUnlock(mem);
-            if SetClipboardData(format, mem).is_null() {
-                GlobalFree(mem);
-                return false;
-            }
-            true
+        // SAFETY: `GlobalAlloc` no tiene precondiciones; el resultado se comprueba abajo.
+        let mem = unsafe { GlobalAlloc(GMEM_MOVEABLE, data.len()) };
+        if mem.is_null() {
+            return false;
         }
+        // SAFETY: `mem` es un bloque válido recién reservado.
+        let dst = unsafe { GlobalLock(mem) }.cast::<u8>();
+        if dst.is_null() {
+            // SAFETY: `mem` es nuestro y nadie más lo tiene.
+            unsafe { GlobalFree(mem) };
+            return false;
+        }
+        // SAFETY: `dst` apunta a `data.len()` bytes bloqueados que no se solapan con `data`.
+        unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), dst, data.len()) };
+        // SAFETY: `mem` quedó bloqueado arriba.
+        unsafe { GlobalUnlock(mem) };
+        // SAFETY: el portapapeles está abierto por este hilo (precondición); si acepta `mem`, pasa
+        // a ser su dueño.
+        if unsafe { SetClipboardData(format, mem) }.is_null() {
+            // SAFETY: el portapapeles no lo tomó: sigue siendo nuestro.
+            unsafe { GlobalFree(mem) };
+            return false;
+        }
+        true
     }
 
     // Otro programa puede tener el portapapeles abierto un instante: se reintenta.
@@ -81,16 +89,18 @@ pub fn write_png(png: &[u8]) -> Result<(), String> {
     if !opened {
         return Err("el portapapeles está ocupado".into());
     }
-    // SAFETY: el portapapeles quedó abierto por este hilo; `name` termina en 0.
-    let ok = unsafe {
-        let ok = EmptyClipboard() != 0 && put(CF_DIB, &dib);
-        let png_format = RegisterClipboardFormatW(name.as_ptr());
-        if png_format != 0 {
-            put(png_format, png);
-        }
-        CloseClipboard();
-        ok
-    };
+    // SAFETY: el portapapeles quedó abierto por este hilo.
+    let emptied = unsafe { EmptyClipboard() } != 0;
+    // SAFETY: abierto por este hilo (precondición de `put`).
+    let ok = emptied && unsafe { put(CF_DIB, &dib) };
+    // SAFETY: `name` es UTF-16 terminado en 0 y vive durante la llamada.
+    let png_format = unsafe { RegisterClipboardFormatW(name.as_ptr()) };
+    if png_format != 0 {
+        // SAFETY: el portapapeles sigue abierto por este hilo.
+        unsafe { put(png_format, png) };
+    }
+    // SAFETY: se abrió arriba y se cierra una sola vez.
+    unsafe { CloseClipboard() };
     if ok {
         Ok(())
     } else {

@@ -117,7 +117,7 @@ pub struct Summary {
 }
 
 /// La cola en sí (sin hilos ni archivos).
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Queue {
     jobs: Vec<Job>,
     next_id: JobId,
@@ -316,8 +316,18 @@ struct Inner {
     worker: AtomicBool,
 }
 
+/// Los extremos son `dyn FileSystem`: se muestran la cola y si el trabajador está activo.
+impl std::fmt::Debug for Inner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Inner")
+            .field("queue", &self.queue)
+            .field("worker", &self.worker)
+            .finish_non_exhaustive()
+    }
+}
+
 /// La cola con su hilo trabajador. Clonar comparte la misma cola.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Transfers {
     inner: Arc<Inner>,
 }

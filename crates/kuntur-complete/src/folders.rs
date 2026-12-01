@@ -42,7 +42,7 @@ impl Folder {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Folders {
     entries: Vec<Folder>,
 }

@@ -15,6 +15,7 @@ pub trait SecretStore: Send + Sync {
 }
 
 #[cfg(windows)]
+#[derive(Debug)]
 pub struct WindowsCredentials {
     store: Arc<keyring_core::CredentialStore>,
 }
@@ -56,6 +57,14 @@ impl SecretStore for WindowsCredentials {
 #[derive(Default)]
 pub struct MemorySecrets {
     map: Mutex<HashMap<String, String>>,
+}
+
+/// Sin los valores: solo cuántos hay (un `Debug` derivado imprimiría los secretos en un log).
+impl std::fmt::Debug for MemorySecrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let count = self.map.lock().map_or(0, |m| m.len());
+        f.debug_struct("MemorySecrets").field("secretos", &count).finish()
+    }
 }
 
 impl MemorySecrets {

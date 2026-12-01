@@ -216,6 +216,7 @@ impl Console {
 }
 
 /// Lado de lectura para el emulador (`Pane::with_transport`): fin = la sesión terminó.
+#[derive(Debug)]
 pub struct OutputReader {
     rx: Receiver<Vec<u8>>,
     pending: Vec<u8>,

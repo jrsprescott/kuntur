@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
+#[derive(Debug)]
 pub struct FileWatcher {
     inner: RecommendedWatcher,
     /// Carpeta vigilada → cuántos archivos abiertos hay en ella.

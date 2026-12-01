@@ -62,6 +62,7 @@ pub fn is_cd_command(word: &str) -> bool {
 }
 
 /// Motor de sugerencias: memoria (historial + carpetas) y caché de carpetas leídas.
+#[derive(Debug)]
 pub struct Completer {
     pub memory: Memory,
     cache: DirCache,

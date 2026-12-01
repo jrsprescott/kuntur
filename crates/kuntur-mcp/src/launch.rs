@@ -60,6 +60,24 @@ pub struct LaunchInput<'a> {
     pub is_batch: &'a dyn Fn(&str) -> bool,
 }
 
+/// `is_batch` es una función: se muestran los demás campos.
+impl std::fmt::Debug for LaunchInput<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LaunchInput")
+            .field("cli", &self.cli)
+            .field("command", &self.command)
+            .field("args", &self.args)
+            .field("shell", &self.shell)
+            .field("servers", &self.servers)
+            .field("options", &self.options)
+            .field("session_dir", &self.session_dir)
+            .field("exclusive", &self.exclusive)
+            .field("opencode_v2", &self.opencode_v2)
+            .field("opencode_extra", &self.opencode_extra)
+            .finish_non_exhaustive()
+    }
+}
+
 fn ps_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }

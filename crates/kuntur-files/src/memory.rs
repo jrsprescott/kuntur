@@ -16,7 +16,7 @@ enum Node {
 }
 
 /// Árbol en memoria con rutas POSIX absolutas. Clonar comparte el mismo árbol.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct MemoryFs {
     nodes: Arc<Mutex<BTreeMap<String, Node>>>,
     label: Option<String>,
