@@ -1,8 +1,8 @@
 # Estado del proyecto — nota de traspaso
 
-> Última actualización: 2026-11-30. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
+> Última actualización: 2026-12-01. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
 
-## Para retomar (2026-11-30)
+## Para retomar (2026-12-01)
 - **Publicadas:** 0.2.0, 0.2.1 y **0.2.2** (Releases de GitHub, preliminares). El actualizador de la app avisa de
   las versiones nuevas. La 0.2.2 salió del merge del PR #4 (`5f49edd`); MSI SHA-256
   `8FB8703C995B625015A6BB6775A78AA7E1FDEA0C27443779C84945F398E34BE3`.
@@ -29,6 +29,19 @@
   bajar `wix314-binaries.zip` a una carpeta temporal y apuntar `$env:WIX` ahí. Pendiente: probar a mano el botón
   "Instalar" y la app en el servidor donde se vio el problema. Agregar una fuente: copiarla a
   `assets/fonts/<Carpeta>/` con su licencia, sumarla a `BUNDLED` en `fonts.rs` y a `main.wxs` (una prueba lo exige).
+- **0.2.6** (PR #14, #16 y #17 integrados + PR de versión `release/v0.2.6`):
+  - **#14 rendimiento:** la marquesina solo redibuja si el texto se mueve; las terminales son vistas cacheadas
+    (`dock_view::cached_terminal`: todo cambio visible de `TerminalView` debe llamar a `cx.notify()`); fuentes y
+    contraste se calculan una vez por cuadro / por par de colores.
+  - **#16 funciones:** tarjeta de uso al pasar el mouse por un agente instalado (`workspace/usage_card.rs`) con el
+    historial de límites en `limites.jsonl` (`kuntur_usage::LimitsLog`); Ctrl+clic en `localhost` abre la página en
+    la vista previa (`TabSource::Page`, `kuntur_preview::is_local_url`); panel izquierdo con ancho ajustable y
+    separador común (`workspace/sash.rs`), anchos en `ancho_panel` / `ancho_vista_previa`; Tab acepta la sugerencia
+    (→ ya no); fuera el botón de tema y la muestra de fuente; Segoe UI Symbol como respaldo de símbolos.
+  - **#17 lints:** configuración de BeautifulRust (`[workspace.lints]`, `clippy.toml`) con las excepciones anotadas;
+    0 advertencias con `clippy -- -D warnings` (regla de `CLAUDE.md`). Decimal → entero en la app con `crate::num`.
+  - Pendiente: probar a mano la tarjeta de uso con datos reales, arrastrar los bordes sobre el visor web y Ctrl+clic
+    en un servidor local; medir la CPU en reposo antes/después (`smoke.ps1 -Measure`).
 - **Firma:** SignPath Foundation **rechazó** la solicitud (2026-11-25): el programa pide visibilidad pública
   (estrellas, forks, colaboradores, menciones externas); se puede volver a postular cuando el proyecto la tenga.
   Mientras tanto las versiones salen **sin firma** (SmartScreen: "Editor desconocido"; el actualizador igual

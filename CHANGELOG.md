@@ -6,6 +6,42 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.2.6] — El uso de cada agente a la vista, páginas locales dentro de Kuntur y paneles a tu medida
+
+### Added
+- **Usage card for each installed agent.** Hovering an agent icon in the left panel shows how much of the week is
+  left (large %, bar), how much was used and when it resets, a chart of the week with a dotted projection ("At this
+  pace, X % used by the reset") and the 5-hour session with its own bar and reset time.
+- **The 5-hour session ring shows from startup.** The last known limits (Claude Code through its status line, Codex
+  through its logs) are kept in `limites.jsonl` in the local data folder — at most one line every 10 minutes per agent,
+  nothing older than 8 days — so the ring and the weekly chart no longer wait for the first reading. A window that has
+  already reset counts from 0 %.
+- **Local web pages in the preview.** Ctrl+click on a link to this PC (`localhost`, `127.x`, `[::1]`, `0.0.0.0`) opens
+  it inside Kuntur, with back, forward, reload, its address (click to copy) and "Open in browser"; the tab follows the
+  page's navigation and title. Other URLs still open in the browser; the link's right-click menu adds "Ver en Kuntur".
+- **Resizable left panel** (200–480 px) by dragging its border. The panel and preview borders are now a 7 px strip
+  with a line and an accent grip on hover. Both widths are saved in `config.toml` (`ancho_panel`,
+  `ancho_vista_previa`).
+
+### Changed
+- **Only Tab accepts the ghost-text suggestion**; → moves the shell cursor again.
+- Removed the "Theme and appearance" button from the title bar (themes are in Settings) and the font sample in
+  Settings.
+- **Less redraw work while idle.** The tab-title marquee only redraws when the text moves (it redrew 12.5 times a
+  second, pauses included); terminals are cached views, so redrawing the rest of the window no longer repaints the
+  grid; the four font variants are built once per frame and the minimum-contrast color once per (text, background)
+  pair instead of once per cell.
+- Code quality: the workspace adopts the [BeautifulRust](https://github.com/morganlinton/BeautifulRust) lints and
+  passes `cargo clippy -- -D warnings` (from 1657 warnings to 0). Every `unsafe` block documents why it is sound, and
+  the in-memory secret stores no longer print their values in `Debug`.
+
+### Fixed
+- **Claude Code symbols drawn as color emoji on Windows** (⏺ as a blue square, ✔ as a purple check): none of the
+  monospaced fonts has them and Windows took them from Segoe UI Emoji. Segoe UI Symbol is now the terminal's symbol
+  fallback, so they take the text color, as in Windows Terminal.
+- Copying an image too large for the Windows clipboard header now reports an error instead of writing a truncated
+  size; X10 mouse coordinates that do not fit in a byte are no longer sent with a wrong value.
+
 ## [0.2.5] — Fuentes incluidas: la terminal se ve igual en cualquier equipo
 
 ### Added
