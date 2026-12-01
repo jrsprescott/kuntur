@@ -42,7 +42,7 @@ pub(super) struct ConnectionsState {
     confirm_delete: Option<String>,
     /// Fila elegida con el teclado (F11: ↑/↓, Enter, F2, Supr).
     selected: usize,
-    /// Contexto SSH (known_hosts, secretos): se crea con la primera sesión remota.
+    /// Contexto SSH (`known_hosts`, secretos): se crea con la primera sesión remota.
     ctx: Option<SshContext>,
 }
 
@@ -94,7 +94,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> (Entity<TerminalView>, Arc<RemoteTerminal>) {
         let (term, reader) = session.open_terminal(cwd, INITIAL_SIZE);
-        let transport = term.clone();
+        let transport = Arc::clone(&term);
         let palette = palette_from(&self.theme);
         let (family, size_pt, background) = (self.mono_font.clone(), self.settings.font_size, self.colors.terminal);
         let view = cx.new(|cx| {
@@ -151,7 +151,7 @@ impl Workspace {
                 dock: None,
                 dock_state: DockState::with_ratio(dock_ratio),
                 remote: Some(RemoteTab {
-                    connection: conn.name.clone(),
+                    connection: conn.name,
                     session,
                     main,
                 }),
@@ -258,7 +258,7 @@ impl Workspace {
                             .and_then(|e| e.value.remote.as_mut())
                             .filter(|r| &r.connection == old)
                         {
-                            r.connection = conn.name.clone();
+                            r.connection.clone_from(&conn.name);
                         }
                     }
                 }

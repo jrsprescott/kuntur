@@ -113,7 +113,7 @@ impl Workspace {
             // Remota (F6): otro canal en la misma conexión, en la carpeta de la principal; sin volver
             // a autenticar.
             Some(r) => {
-                let (session, cwd) = (r.session.clone(), r.main.cwd());
+                let (session, cwd) = (std::sync::Arc::clone(&r.session), r.main.cwd());
                 self.new_remote_terminal(&session, cwd, window, cx).0
             }
             None => {
@@ -217,9 +217,9 @@ impl Workspace {
             // send_smoke_input espera 2,5 s y 0,6 s por comando.
             let wait = 2_500 + 600 * typed + 1_000;
             cx.background_executor().timer(Duration::from_millis(wait)).await;
-            let _ = this.update_in(cx, |w, window, cx| w.toggle_dock(window, cx));
+            let _ = this.update_in(cx, super::Workspace::toggle_dock);
             cx.background_executor().timer(Duration::from_millis(800)).await;
-            let _ = this.update_in(cx, |w, window, cx| w.toggle_dock(window, cx));
+            let _ = this.update_in(cx, super::Workspace::toggle_dock);
         })
         .detach();
     }
@@ -276,8 +276,7 @@ impl Workspace {
             self.sessions
                 .get(id)
                 .and_then(|e| e.value.shell.clone())
-                .map(|s| short_title(&s))
-                .unwrap_or_else(|| "PowerShell".into())
+                .map_or_else(|| "PowerShell".into(), |s| short_title(&s))
         });
         let cwd = dock.read(cx).cwd().map(|p| match remote {
             Some(_) => p.display().to_string(),

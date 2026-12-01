@@ -21,7 +21,7 @@ pub struct Totals {
     pub agent_time_secs: u64,
     /// Costo conocido (real + estimado), en micro-dólares.
     pub cost_micros: u64,
-    /// Parte del costo que informó la propia fuente (OpenCode).
+    /// Parte del costo que informó la propia fuente (`OpenCode`).
     pub real_cost_micros: u64,
     /// Turnos de modelos sin precio (no suman al costo).
     pub unpriced_turns: u64,
@@ -103,7 +103,7 @@ const MAX_GAP_SECS: i64 = 5 * 60;
 const TOP_TASKS: usize = 10;
 
 /// Proveedor según el prefijo del modelo. Si el nombre no lo dice, mira un prefijo `proveedor/`
-/// (como los de OpenCode: `anthropic/claude-…`).
+/// (como los de `OpenCode`: `anthropic/claude-…`).
 pub fn provider_of(model: &str) -> &'static str {
     if crate::pricing::is_local_model(model) {
         return "Local";
@@ -156,8 +156,7 @@ fn zoned(ts: i64, tz: &TimeZone) -> jiff::ZonedDateTime {
 /// Comienzo (segundos Unix) del día local `date`.
 fn day_start(date: Date, tz: &TimeZone) -> i64 {
     date.to_zoned_datetime(tz.clone())
-        .map(|z| z.timestamp().as_second())
-        .unwrap_or(0)
+        .map_or(0, |z| z.timestamp().as_second())
 }
 
 fn next_day(date: Date) -> Date {

@@ -233,7 +233,7 @@ fn start_server_with(allowed_key: Option<PublicKey>, sftp_root: Option<PathBuf>)
     });
     let seen = Arc::new(Seen::default());
     let mut srv = TestServer {
-        seen: seen.clone(),
+        seen: Arc::clone(&seen),
         allowed_key,
         sftp_root,
         channels: Arc::default(),
@@ -279,7 +279,13 @@ fn target(port: u16, key: Option<PathBuf>) -> SshTarget {
 fn open(session: &Arc<RemoteSession>, cwd: Option<&str>) -> (Arc<kuntur_ssh::RemoteTerminal>, Pane) {
     let size = GridSize::new(80, 24);
     let (term, reader) = session.open_terminal(cwd.map(String::from), size);
-    let pane = Pane::with_transport(term.clone(), Box::new(reader), size, || {}).unwrap();
+    let pane = Pane::with_transport(
+        Arc::<kuntur_ssh::RemoteTerminal>::clone(&term),
+        Box::new(reader),
+        size,
+        || {},
+    )
+    .unwrap();
     (term, pane)
 }
 
@@ -314,7 +320,7 @@ fn contrasena_huella_nueva_shell_y_segundo_canal_sin_reautenticar() {
     let srv = start_server(None);
     let home = tmp("contrasena");
     let secrets = Arc::new(MemorySecrets::new());
-    let session = RemoteSession::new(target(srv.port, None), context(&home, secrets.clone()));
+    let session = RemoteSession::new(target(srv.port, None), context(&home, Arc::clone(&secrets)));
     let (term, pane) = open(&session, None);
 
     // Huella nueva: se muestra SHA256 y se pide confirmación.
@@ -388,7 +394,7 @@ fn llave_cifrada_pide_passphrase_y_la_recuerda() {
     let secrets = Arc::new(MemorySecrets::new());
     let session = RemoteSession::new(
         target(srv.port, Some(key_path.clone())),
-        context(&home, secrets.clone()),
+        context(&home, Arc::clone(&secrets)),
     );
     let (_term, pane) = open(&session, None);
     wait_text(&pane, "Passphrase de la llave");
@@ -589,14 +595,14 @@ fn sftp_lista_opera_sube_descarga_y_resuelve_conflictos() {
     let bytes: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
     std::fs::write(&big, &bytes).unwrap();
     let local: Arc<dyn FileSystem> = Arc::new(LocalFs);
-    let remote: Arc<dyn FileSystem> = fs.clone();
+    let remote: Arc<dyn FileSystem> = fs;
     let t = Transfers::new();
     let big_s = big.to_string_lossy().into_owned();
     let up = t.enqueue(
         Direction::Upload,
-        local.clone(),
+        Arc::clone(&local),
         &big_s,
-        remote.clone(),
+        Arc::clone(&remote),
         "/home/kuntur/proyecto",
     );
     wait_job(&t, up, "subida", |s| *s == JobState::Done);
@@ -609,9 +615,9 @@ fn sftp_lista_opera_sube_descarga_y_resuelve_conflictos() {
     // Conflicto: el destino existe → pregunta; "Renombrar" sube como "datos (1).bin".
     let again = t.enqueue(
         Direction::Upload,
-        local.clone(),
+        Arc::clone(&local),
         &big_s,
-        remote.clone(),
+        Arc::clone(&remote),
         "/home/kuntur/proyecto",
     );
     wait_job(&t, again, "pregunta", |s| *s == JobState::Asking);
@@ -621,7 +627,13 @@ fn sftp_lista_opera_sube_descarga_y_resuelve_conflictos() {
 
     // Carpeta temporal "para el agente": se crea sola.
     let agent = kuntur_files::agent_dir("Sesión 1");
-    let to_agent = t.enqueue(Direction::Upload, local.clone(), &big_s, remote.clone(), &agent);
+    let to_agent = t.enqueue(
+        Direction::Upload,
+        Arc::clone(&local),
+        &big_s,
+        Arc::clone(&remote),
+        &agent,
+    );
     wait_job(&t, to_agent, "carpeta del agente", |s| *s == JobState::Done);
     assert!(root.join("tmp").join("kuntur-sesion-1").join("datos.bin").exists());
 

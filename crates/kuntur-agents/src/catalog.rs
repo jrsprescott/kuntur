@@ -1,5 +1,6 @@
-//! Catálogo de agentes: los conocidos (Claude Code, Codex, OpenCode, Qwen, Gemini, Kimi, DeepSeek,
+//! Catálogo de agentes: los conocidos (Claude Code, Codex, `OpenCode`, Qwen, Gemini, Kimi, `DeepSeek`,
 //! Antigravity) más los que el usuario agrega en `config.toml`, y la detección de los instalados.
+#![expect(clippy::unreadable_literal, reason = "colores de marca 0xRRGGBB")]
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -83,7 +84,7 @@ impl ImagePaste {
         }
         let (modifier, key) = t.split_once('+')?;
         let mut chars = key.chars();
-        let c = chars.next().filter(|c| c.is_ascii_alphabetic())?;
+        let c = chars.next().filter(char::is_ascii_alphabetic)?;
         if chars.next().is_some() {
             return None;
         }
@@ -231,9 +232,9 @@ impl Builtin {
             id: self.id.into(),
             name: self.name.into(),
             command: self.command.into(),
-            args: self.args.iter().map(|s| s.to_string()).collect(),
+            args: self.args.iter().map(std::string::ToString::to_string).collect(),
             exe_names: vec![self.command.into()],
-            script_names: self.script_names.iter().map(|s| s.to_string()).collect(),
+            script_names: self.script_names.iter().map(std::string::ToString::to_string).collect(),
             color: self.color,
             letter: self.letter,
             usage: self.usage,
@@ -295,7 +296,7 @@ impl Catalog {
                 if known.extra {
                     continue;
                 }
-                known.args = e.args.clone();
+                known.args.clone_from(&e.args);
                 known.name = name.to_string();
                 if command != known.command && (command.contains(['\\', '/'])) {
                     known.command = command.to_string();
@@ -315,8 +316,7 @@ impl Catalog {
                 color: color.unwrap_or(0x8A8F98),
                 letter: letter
                     .or_else(|| name.chars().find(|c| c.is_alphanumeric()))
-                    .map(|c| c.to_uppercase().next().unwrap_or(c))
-                    .unwrap_or('?'),
+                    .map_or('?', |c| c.to_uppercase().next().unwrap_or(c)),
                 usage: None,
                 ide: false,
                 extra: true,

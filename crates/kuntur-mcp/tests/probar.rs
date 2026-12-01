@@ -15,7 +15,7 @@ fn stdio(args: &[&str], env: &[(&str, &str)]) -> ResolvedServer {
         name: "falso".into(),
         kind: ResolvedKind::Stdio {
             command: FALSO.into(),
-            args: args.iter().map(|s| s.to_string()).collect(),
+            args: args.iter().map(std::string::ToString::to_string).collect(),
             env: env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             secret_env: BTreeMap::new(),
         },

@@ -8,7 +8,7 @@
 //!   la línea: se reenvían con `env_vars` / `bearer_token_env_var` desde variables que pone un
 //!   script de la sesión. Opciones: `--model`, `-c model_reasoning_effort=…`, `--sandbox`,
 //!   `--ask-for-approval`, `--dangerously-bypass-approvals-and-sandbox`.
-//! - **OpenCode**: archivo JSON para `OPENCODE_CONFIG` (`mcp.<nombre>` en V1, `mcp.servers.<nombre>`
+//! - **`OpenCode`**: archivo JSON para `OPENCODE_CONFIG` (`mcp.<nombre>` en V1, `mcp.servers.<nombre>`
 //!   en V2) con `type: local|remote`, `command` (lista), `environment`, `url`, `headers`.
 //!   Opciones: `--model`, `--agent plan`, `--auto`, `permission` en el archivo (V1).
 
@@ -193,7 +193,7 @@ pub fn codex_overrides(servers: &[ResolvedServer]) -> CodexOverrides {
     out
 }
 
-/// OpenCode: contenido del archivo de `OPENCODE_CONFIG` (`None` si no hay nada que escribir).
+/// `OpenCode`: contenido del archivo de `OPENCODE_CONFIG` (`None` si no hay nada que escribir).
 pub fn opencode_json(servers: &[ResolvedServer], v2: bool, permissions: Option<PermissionMode>) -> Option<String> {
     opencode_json_with(servers, v2, permissions, None)
 }
@@ -263,7 +263,7 @@ pub fn opencode_json_with(
     serde_json::to_string_pretty(&Value::Object(root)).ok()
 }
 
-/// Permisos de OpenCode (V1): `edit` / `bash` con `ask` o `allow`. Plan y Total van por flags.
+/// Permisos de `OpenCode` (V1): `edit` / `bash` con `ask` o `allow`. Plan y Total van por flags.
 fn opencode_permission(p: Option<PermissionMode>) -> Option<Value> {
     match p? {
         PermissionMode::Preguntar => Some(json!({ "edit": "ask", "bash": "ask" })),

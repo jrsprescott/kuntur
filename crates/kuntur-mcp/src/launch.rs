@@ -53,7 +53,7 @@ pub struct LaunchInput<'a> {
     /// Claude Code: `--strict-mcp-config`.
     pub exclusive: bool,
     pub opencode_v2: bool,
-    /// OpenCode: claves extra para su configuración de la sesión (ajustes v0.2.1: proveedor y
+    /// `OpenCode`: claves extra para su configuración de la sesión (ajustes v0.2.1: proveedor y
     /// modelo de una IA local). Se combinan con los MCP en el mismo `opencode.json`.
     pub opencode_extra: Option<&'a serde_json::Value>,
     /// ¿El comando es un `.cmd`/`.bat` (como `npx` en Windows)? Entonces va con `cmd /c`.
@@ -116,12 +116,11 @@ fn unset(shell: ShellFlavor, names: &[String]) -> Vec<String> {
     if names.is_empty() {
         return Vec::new();
     }
-    match shell {
-        ShellFlavor::Cmd => names.iter().map(|n| format!("set \"{n}=\"")).collect(),
-        _ => {
-            let list: Vec<String> = names.iter().map(|n| format!("Env:{n}")).collect();
-            vec![format!("Remove-Item {} -ErrorAction SilentlyContinue", list.join(", "))]
-        }
+    if shell == ShellFlavor::Cmd {
+        names.iter().map(|n| format!("set \"{n}=\"")).collect()
+    } else {
+        let list: Vec<String> = names.iter().map(|n| format!("Env:{n}")).collect();
+        vec![format!("Remove-Item {} -ErrorAction SilentlyContinue", list.join(", "))]
     }
 }
 

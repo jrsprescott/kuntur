@@ -53,7 +53,7 @@ pub fn write_png(png: &[u8]) -> Result<(), String> {
             if mem.is_null() {
                 return false;
             }
-            let dst = GlobalLock(mem) as *mut u8;
+            let dst = GlobalLock(mem).cast::<u8>();
             if dst.is_null() {
                 GlobalFree(mem);
                 return false;

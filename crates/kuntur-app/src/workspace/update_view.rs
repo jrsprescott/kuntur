@@ -147,9 +147,9 @@ impl Workspace {
             Arc::new(AtomicU64::new(0)),
             Arc::new(AtomicU64::new(installer.size)),
         );
-        self.update.cancel = cancel.clone();
-        self.update.done = done.clone();
-        self.update.total = total.clone();
+        self.update.cancel = Arc::clone(&cancel);
+        self.update.done = Arc::clone(&done);
+        self.update.total = Arc::clone(&total);
         self.update.phase = UpdatePhase::Downloading(update);
         let dir = kuntur_config::dirs::local_dir().join("actualizacion");
         self.update.download = Some(cx.spawn(async move |this, cx| {
@@ -164,9 +164,7 @@ impl Workspace {
                     })
                     .map_err(|e| e.to_string())?;
                     // Firma: la del kuntur.exe en uso decide qué se exige al instalador.
-                    let current = std::env::current_exe()
-                        .map(|p| signature::inspect(&p))
-                        .unwrap_or(Signature::Unsigned);
+                    let current = std::env::current_exe().map_or(Signature::Unsigned, |p| signature::inspect(&p));
                     if let Err(e) = signature::check_policy(&current, &signature::inspect(&path)) {
                         let _ = std::fs::remove_file(&path);
                         return Err(e);

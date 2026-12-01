@@ -38,7 +38,7 @@ impl Folder {
         } else {
             0.25
         };
-        self.visits as f64 * weight
+        f64::from(self.visits) * weight
     }
 }
 

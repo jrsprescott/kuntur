@@ -1,7 +1,7 @@
 //! Lo que el shell (o un agente) informa por OSC en la salida, con un único escáner
 //! ([`OscScanner`]):
 //! - OSC 7: `ESC ] 7 ; file://host/C:/ruta` (estándar de facto; bash/zsh/fish, ruta en URL).
-//! - OSC 9;9: `ESC ] 9 ; 9 ; "C:\ruta"` (Windows Terminal / ConEmu; PowerShell, cmd con `prompt`).
+//! - OSC 9;9: `ESC ] 9 ; 9 ; "C:\ruta"` (Windows Terminal / `ConEmu`; PowerShell, cmd con `prompt`).
 //! - OSC 133: marcas de integración de shell (`A` prompt, `B` entrada, `C` comando, `D;código`
 //!   fin), ver [`crate::shell`].
 //! - OSC 7501: estado de un agente, ver [`crate::agent_signal`].

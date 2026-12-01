@@ -412,7 +412,7 @@ impl Workspace {
             let mut sampler = Sampler::new();
             let mut last_slow: Option<std::time::Instant> = None;
             loop {
-                let Ok((shells, catalog)) = this.update(cx, |w, cx| (w.shell_pids(cx), w.catalog.clone())) else {
+                let Ok((shells, catalog)) = this.update(cx, |w, cx| (w.shell_pids(cx), Arc::clone(&w.catalog))) else {
                     break;
                 };
                 let slow = crate::idle::slow_due(last_slow.map(|t| t.elapsed()));
@@ -642,13 +642,12 @@ impl Workspace {
         };
         let target = self.sessions.active_id().map(|sid| (sid, self.dock_has_focus(sid)));
         let free = target.filter(|t| !self.busy.contains(t));
-        let (session, docked, delay) = match free {
-            Some((sid, docked)) => (sid, docked, Duration::ZERO),
-            None => {
-                self.new_session(window, cx);
-                let Some(sid) = self.sessions.active_id() else { return };
-                (sid, false, Duration::from_millis(1_500))
-            }
+        let (session, docked, delay) = if let Some((sid, docked)) = free {
+            (sid, docked, Duration::ZERO)
+        } else {
+            self.new_session(window, cx);
+            let Some(sid) = self.sessions.active_id() else { return };
+            (sid, false, Duration::from_millis(1_500))
         };
         let shell = self.sessions.get(session).and_then(|e| e.value.shell.clone());
         // F10: con la configuración MCP y las opciones del perfil de la sesión.
@@ -673,7 +672,7 @@ impl Workspace {
             self.settings.alerts = saved.alerts;
         }
         self.catalog = Arc::new(catalog_from(&self.settings));
-        let catalog = self.catalog.clone();
+        let catalog = Arc::clone(&self.catalog);
         cx.spawn(async move |this, cx| {
             let slow = cx
                 .background_executor()
@@ -932,7 +931,7 @@ impl Workspace {
         self.ui_font = crate::fonts::resolve_ui(self.settings.ui_font.as_deref(), &self.theme.fonts.ui, cx);
         for view in self.all_terminals() {
             view.update(cx, |v, cx| {
-                v.set_font(self.mono_font.clone(), self.settings.font_size, cx)
+                v.set_font(self.mono_font.clone(), self.settings.font_size, cx);
             });
         }
         cx.notify();
@@ -1422,8 +1421,8 @@ impl Workspace {
                     }),
             );
 
-        let body: AnyElement = match renaming {
-            Some(current) => h_flex()
+        let body: AnyElement = if let Some(current) = renaming {
+            h_flex()
                 .h(px(40.))
                 .px(px(16.))
                 .items_center()
@@ -1432,32 +1431,31 @@ impl Workspace {
                 .text_color(c.muted)
                 .child(format!("Renombrar «{current}»"))
                 .child(div().text_size(px(11.5)).child("Enter guarda · Esc cancela"))
-                .into_any_element(),
-            None => {
-                let items = p.filtered();
-                if items.is_empty() {
-                    div()
-                        .py(px(18.))
-                        .text_center()
-                        .text_size(px(12.5))
-                        .text_color(c.muted)
-                        .child("Sin resultados")
-                        .into_any_element()
-                } else {
-                    let rows: Vec<AnyElement> = items
-                        .iter()
-                        .enumerate()
-                        .map(|(i, item)| self.palette_row(i, item, i == p.selected, cx))
-                        .collect();
-                    v_flex()
-                        .id("palette-list")
-                        .max_h(px(430.))
-                        .overflow_y_scroll()
-                        .p(px(6.))
-                        .gap(px(1.))
-                        .children(rows)
-                        .into_any_element()
-                }
+                .into_any_element()
+        } else {
+            let items = p.filtered();
+            if items.is_empty() {
+                div()
+                    .py(px(18.))
+                    .text_center()
+                    .text_size(px(12.5))
+                    .text_color(c.muted)
+                    .child("Sin resultados")
+                    .into_any_element()
+            } else {
+                let rows: Vec<AnyElement> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| self.palette_row(i, item, i == p.selected, cx))
+                    .collect();
+                v_flex()
+                    .id("palette-list")
+                    .max_h(px(430.))
+                    .overflow_y_scroll()
+                    .p(px(6.))
+                    .gap(px(1.))
+                    .children(rows)
+                    .into_any_element()
             }
         };
 

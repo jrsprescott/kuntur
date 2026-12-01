@@ -52,7 +52,7 @@ fn varios_clientes_a_la_vez() {
         .collect();
     let ok = threads
         .into_iter()
-        .map(|t| t.join())
+        .map(std::thread::JoinHandle::join)
         .filter(|r| matches!(r, Ok(Ok(()))))
         .count();
     assert_eq!(ok, 24, "ningún gancho debe perder su mensaje");

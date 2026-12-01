@@ -11,11 +11,11 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Signature {
     Unsigned,
-    /// Firma válida; `signer` = nombre simple del certificado (p. ej. "SignPath Foundation").
+    /// Firma válida; `signer` = nombre simple del certificado (p. ej. "`SignPath` Foundation").
     Valid {
         signer: String,
     },
-    /// Firma presente pero no válida (código de WinVerifyTrust).
+    /// Firma presente pero no válida (código de `WinVerifyTrust`).
     Invalid(String),
 }
 
@@ -36,7 +36,7 @@ pub fn check_policy(current: &Signature, new: &Signature) -> Result<(), String> 
     }
 }
 
-/// Firma de un archivo (Windows: WinVerifyTrust). En Linux/Mac no hay Authenticode: `Unsigned`.
+/// Firma de un archivo (Windows: `WinVerifyTrust`). En Linux/Mac no hay Authenticode: `Unsigned`.
 pub fn inspect(path: &std::path::Path) -> Signature {
     #[cfg(windows)]
     {
@@ -63,7 +63,7 @@ mod windows {
 
     use super::Signature;
 
-    /// Archivo sin firma (TRUST_E_NOSIGNATURE) y variantes "no hay firma para este tipo".
+    /// Archivo sin firma (`TRUST_E_NOSIGNATURE`) y variantes "no hay firma para este tipo".
     const TRUST_E_NOSIGNATURE: i32 = 0x800B_0100_u32 as i32;
     const TRUST_E_SUBJECT_FORM_UNKNOWN: i32 = 0x800B_0003_u32 as i32;
     const TRUST_E_PROVIDER_UNKNOWN: i32 = 0x800B_0001_u32 as i32;
@@ -84,17 +84,11 @@ mod windows {
         // Sin revocación en línea: no se frena la actualización sin red; el SHA-256 ya se verificó.
         data.fdwRevocationChecks = WTD_REVOKE_NONE;
         data.dwUnionChoice = WTD_CHOICE_FILE;
-        data.Anonymous = WINTRUST_DATA_0 { pFile: &mut file };
+        data.Anonymous = WINTRUST_DATA_0 { pFile: &raw mut file };
         data.dwStateAction = WTD_STATEACTION_VERIFY;
         let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
         // SAFETY: `data` y `file` (y la ruta en `wide`) viven durante la llamada; sin ventana (UI_NONE).
-        let status = unsafe {
-            WinVerifyTrust(
-                std::ptr::null_mut(),
-                &mut action,
-                (&mut data as *mut WINTRUST_DATA).cast(),
-            )
-        };
+        let status = unsafe { WinVerifyTrust(std::ptr::null_mut(), &raw mut action, (&raw mut data).cast()) };
         let result = match status {
             0 => Signature::Valid {
                 // SAFETY: con VERIFY correcto, `hWVTStateData` es válido hasta el CLOSE de abajo.
@@ -105,13 +99,7 @@ mod windows {
         };
         data.dwStateAction = WTD_STATEACTION_CLOSE;
         // SAFETY: cierra el estado abierto por la llamada anterior (mismos punteros).
-        unsafe {
-            WinVerifyTrust(
-                std::ptr::null_mut(),
-                &mut action,
-                (&mut data as *mut WINTRUST_DATA).cast(),
-            )
-        };
+        unsafe { WinVerifyTrust(std::ptr::null_mut(), &raw mut action, (&raw mut data).cast()) };
         result
     }
 

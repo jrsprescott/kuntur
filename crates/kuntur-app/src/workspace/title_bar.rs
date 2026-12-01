@@ -1,6 +1,7 @@
 //! Barra de título (34 px): botón del panel · pestañas de sesiones · `+` · espacio de arrastre ·
 //! botones de ícono (Terminal acoplada, Tema, Uso de agentes, Auditoría, Conexiones, MCP, Acciones) ·
 //! botones de Windows.
+#![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 
 use gpui_kit::component::TitleBar;
 use kuntur_agents::AgentState;
@@ -77,7 +78,7 @@ impl Workspace {
         }
     }
 
-    /// Ctrl+Shift+RePág / AvPág: corre la pestaña activa.
+    /// Ctrl+Shift+RePág / `AvPág`: corre la pestaña activa.
     pub(super) fn shift_active_session(&mut self, delta: isize, cx: &mut Context<Self>) {
         if let Some(id) = self.sessions.active_id() {
             self.shift_session(id, delta, cx);

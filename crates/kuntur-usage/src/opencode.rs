@@ -1,15 +1,15 @@
-//! Lector de OpenCode: `~/.local/share/opencode/opencode.db` (SQLite), **solo lectura**.
+//! Lector de `OpenCode`: `~/.local/share/opencode/opencode.db` (SQLite), **solo lectura**.
 //!
 //! Solo se consultan las tablas `session` y `session_v2` (nunca `credential`, `account` ni
 //! `control_account`). Columnas usadas (2026-11): `id, title, directory, model, tokens_input,
 //! tokens_output, tokens_cache_read, tokens_cache_write, time_created, time_updated, cost`.
-//! - `cost` (USD, REAL) es el costo que OpenCode registró: se usa como costo **real**.
+//! - `cost` (USD, REAL) es el costo que `OpenCode` registró: se usa como costo **real**.
 //! - `model` es JSON `{"id", "providerID", "variant"?}` (o `NULL`); se acepta también texto plano.
 //! - `time_created` / `time_updated` vienen en milisegundos: se normalizan a segundos.
 //! - La mayoría de los `id` están en ambas tablas: se cuenta cada sesión una vez (la fila con
 //!   `time_updated` más reciente; a igualdad, la de `session_v2`).
 //!
-//! OpenCode solo guarda totales por sesión: un registro por sesión con la fecha de creación.
+//! `OpenCode` solo guarda totales por sesión: un registro por sesión con la fecha de creación.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -34,7 +34,7 @@ const COLUMNS: [&str; 11] = [
     "cost",
 ];
 
-/// Lee las sesiones de la base de OpenCode. Base inexistente o ilegible → vacío.
+/// Lee las sesiones de la base de `OpenCode`. Base inexistente o ilegible → vacío.
 pub fn read_db(path: &Path) -> Vec<UsageRecord> {
     if !path.is_file() {
         return Vec::new();
@@ -59,7 +59,7 @@ pub fn read_db(path: &Path) -> Vec<UsageRecord> {
     by_id.into_values().map(|(_, r)| r).collect()
 }
 
-/// Filas de una tabla como (time_updated en segundos, registro). Columnas ausentes → `NULL`.
+/// Filas de una tabla como (`time_updated` en segundos, registro). Columnas ausentes → `NULL`.
 fn read_table(con: &Connection, table: &str) -> rusqlite::Result<Vec<(i64, UsageRecord)>> {
     let present: Vec<String> = con
         .prepare(&format!("PRAGMA table_info({table})"))?
@@ -84,7 +84,7 @@ fn read_table(con: &Connection, table: &str) -> rusqlite::Result<Vec<(i64, Usage
         let count =
             |i: usize| -> rusqlite::Result<u64> { Ok(row.get::<_, Option<i64>>(i)?.unwrap_or(0).max(0) as u64) };
         let created = to_seconds(row.get::<_, Option<i64>>(8)?.unwrap_or(0));
-        let updated = row.get::<_, Option<i64>>(9)?.map(to_seconds).unwrap_or(created);
+        let updated = row.get::<_, Option<i64>>(9)?.map_or(created, to_seconds);
         let record = UsageRecord {
             agent: AgentKind::OpenCode,
             model: model_name(row.get::<_, Option<String>>(3)?.as_deref()),
@@ -104,7 +104,7 @@ fn read_table(con: &Connection, table: &str) -> rusqlite::Result<Vec<(i64, Usage
     Ok(rows.filter_map(Result::ok).collect())
 }
 
-/// Costo real en micro-dólares si OpenCode lo registró (> 0).
+/// Costo real en micro-dólares si `OpenCode` lo registró (> 0).
 fn real_cost(usd: Option<f64>) -> Cost {
     match usd {
         Some(v) if v.is_finite() && v > 0.0 => Cost::Real((v * 1e6).round() as u64),
@@ -112,7 +112,7 @@ fn real_cost(usd: Option<f64>) -> Cost {
     }
 }
 
-/// OpenCode guarda milisegundos; si el valor parece estar en segundos se deja igual.
+/// `OpenCode` guarda milisegundos; si el valor parece estar en segundos se deja igual.
 fn to_seconds(t: i64) -> i64 {
     if t.abs() >= 100_000_000_000 { t / 1000 } else { t }
 }

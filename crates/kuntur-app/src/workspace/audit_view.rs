@@ -255,15 +255,14 @@ impl Workspace {
             cx.notify();
             return;
         };
-        let shown = self.audit.shown.clone();
-        let dir = self
-            .home
-            .clone()
-            .map(|h| {
+        let shown = Arc::clone(&self.audit.shown);
+        let dir = self.home.clone().map_or_else(
+            || PathBuf::from("."),
+            |h| {
                 let docs = h.join("Documents");
                 if docs.is_dir() { docs } else { h }
-            })
-            .unwrap_or_else(|| PathBuf::from("."));
+            },
+        );
         let today = jiff::Timestamp::from_second(now_secs() as i64)
             .map(|t| t.to_zoned_datetime(TimeZone::system()).date().to_string())
             .unwrap_or_default();
@@ -278,7 +277,7 @@ impl Workspace {
                 .spawn(async move {
                     let rows = shown.iter().filter_map(|&i| records.get(i)).map(|r| &**r);
                     let csv = kuntur_audit::export::to_csv(rows, &TimeZone::system());
-                    std::fs::write(&path, csv).map(|_| path)
+                    std::fs::write(&path, csv).map(|()| path)
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
@@ -572,7 +571,7 @@ impl Workspace {
         range
             .filter_map(|row| {
                 let r = records.get(*self.audit.shown.get(row)?)?;
-                let folder = r.folder.as_deref().map(folder_name).unwrap_or("").to_string();
+                let folder = r.folder.as_deref().map_or("", folder_name).to_string();
                 let tip: SharedString = format!(
                     "{}{} · {} · {} · {}{}\n{}",
                     r.chat.as_deref().map(|t| format!("Chat: {t}\n")).unwrap_or_default(),

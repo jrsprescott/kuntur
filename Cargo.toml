@@ -51,6 +51,7 @@ missing_debug_implementations = "warn"   # every public type implements Debug
 missing_docs = "allow"                   # [lib] Kuntur es una aplicación: apagado
 unreachable_pub = "allow"                # [lib] apagado en Kuntur (aplicación)
 rust_2018_idioms = { level = "warn", priority = -1 } # 2018-edition idioms, e.g. Formatter<'_>
+elided_lifetimes_in_paths = "allow"     # Kuntur: GPUI escribe `Context<Self>`, no `Context<'_, Self>`
 
 [workspace.lints.clippy]
 # Groups first, at lower priority so the individual settings below win.
@@ -85,7 +86,7 @@ exhaustive_enums = "allow"               # [lib] apagado en Kuntur (aplicación)
 
 # Idioms.
 string_add = "warn"                      # build strings with format! or push_str, not +
-wildcard_imports = "warn"                # no glob imports (use super::* in tests is allowed)
+wildcard_imports = "allow"               # Kuntur: `gpui_kit::*` es el preludio de GPUI y `use super::*` une los módulos de `workspace`
 
 # Output and debugging leftovers.
 dbg_macro = "warn"

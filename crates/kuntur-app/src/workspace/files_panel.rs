@@ -260,7 +260,7 @@ impl Workspace {
         let entry = self.sessions.active()?;
         let source = match &entry.value.remote {
             Some(r) => FilesSource::Remote {
-                session: r.session.clone(),
+                session: Arc::clone(&r.session),
                 cwd: r.main.cwd(),
             },
             None => FilesSource::Local {
@@ -299,8 +299,8 @@ impl Workspace {
             self.files.task = None;
         }
         if cwd.is_some() && cwd != self.files.follow {
-            self.files.follow = cwd.clone();
-            self.files.dir = cwd.clone();
+            self.files.follow.clone_from(&cwd);
+            self.files.dir.clone_from(&cwd);
             self.files.tree.set_root(cwd);
             self.files.selected = None;
             self.files.edit = None;
@@ -349,12 +349,11 @@ impl Workspace {
                         (Some(_), Some(fake)) => fake,
                         (Some(session), None) => session.sftp().map_err(|e| e.to_string())?,
                     };
-                    let (root, dirs) = match root {
-                        Some(r) => (r, dirs),
-                        None => {
-                            let home = fs.home().map_err(|e| e.to_string())?;
-                            (home.clone(), vec![home])
-                        }
+                    let (root, dirs) = if let Some(r) = root {
+                        (r, dirs)
+                    } else {
+                        let home = fs.home().map_err(|e| e.to_string())?;
+                        (home.clone(), vec![home])
                     };
                     let listings: Vec<(String, Result<Listing, String>)> = dirs
                         .into_iter()
@@ -762,7 +761,7 @@ impl Workspace {
             }
         };
         let target = fs.join(&parent, &name);
-        let kind = edit.kind.clone();
+        let kind = edit.kind;
         let (target_bg, old_bg) = (target.clone(), old.clone());
         cx.spawn(async move |this, cx| {
             let result: Result<(), Option<String>> = cx
@@ -1038,7 +1037,7 @@ impl Workspace {
         if self.files.remote || !entry.is_dir {
             return;
         }
-        let dir = entry.path.clone();
+        let dir = entry.path;
         cx.spawn_in(window, async move |this, cx| {
             let images: Vec<PathBuf> = cx
                 .background_executor()
@@ -1092,7 +1091,7 @@ impl Workspace {
                 self.files_notice(t(T::NoticeMoveInside), cx);
                 return;
             }
-            let entries = clip.entries.clone();
+            let entries = clip.entries;
             self.files.clip = None;
             cx.spawn(async move |this, cx| {
                 let result = cx
@@ -1136,14 +1135,14 @@ impl Workspace {
             _ => Direction::Copy,
         };
         for e in &clip.entries {
-            let job = self
-                .files
-                .transfers
-                .enqueue(direction, clip.fs.clone(), &e.path, dst.clone(), &dest_dir);
+            let job =
+                self.files
+                    .transfers
+                    .enqueue(direction, Arc::clone(&clip.fs), &e.path, Arc::clone(&dst), &dest_dir);
             if clip.cut {
                 self.files.cut_jobs.push(CutJob {
                     job,
-                    fs: clip.fs.clone(),
+                    fs: Arc::clone(&clip.fs),
                     path: e.path.clone(),
                 });
             }
@@ -1234,9 +1233,13 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 let local: Arc<dyn FileSystem> = Arc::new(LocalFs);
                 for p in paths {
-                    w.files
-                        .transfers
-                        .enqueue(Direction::Upload, local.clone(), &p.to_string_lossy(), fs.clone(), &dir);
+                    w.files.transfers.enqueue(
+                        Direction::Upload,
+                        Arc::clone(&local),
+                        &p.to_string_lossy(),
+                        Arc::clone(&fs),
+                        &dir,
+                    );
                 }
                 w.start_transfer_poll(cx);
                 cx.notify();
@@ -1265,9 +1268,13 @@ impl Workspace {
         };
         let local: Arc<dyn FileSystem> = Arc::new(LocalFs);
         for p in paths {
-            self.files
-                .transfers
-                .enqueue(direction, local.clone(), &p.to_string_lossy(), fs.clone(), &dest);
+            self.files.transfers.enqueue(
+                direction,
+                Arc::clone(&local),
+                &p.to_string_lossy(),
+                Arc::clone(&fs),
+                &dest,
+            );
         }
         self.start_transfer_poll(cx);
         cx.notify();
@@ -1289,9 +1296,9 @@ impl Workspace {
             .map(|p| {
                 self.files.transfers.enqueue(
                     Direction::Upload,
-                    local.clone(),
+                    Arc::clone(&local),
                     &p.to_string_lossy(),
-                    fs.clone(),
+                    Arc::clone(&fs),
                     &dest_dir,
                 )
             })
@@ -1587,7 +1594,7 @@ impl Workspace {
             .flex_col()
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(accent.opacity(0.08)))
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
-                this.drop_paths(paths.paths(), Some(drop_dir.clone()), cx)
+                this.drop_paths(paths.paths(), Some(drop_dir.clone()), cx);
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -1618,9 +1625,10 @@ impl Workspace {
     fn render_files_header(&self, dir: Option<&str>, tag: &str, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let fs = self.files.fs.as_ref();
-        let name = dir
-            .map(|d| fs.and_then(|f| f.file_name(d)).unwrap_or_else(|| d.to_string()))
-            .unwrap_or_else(|| t(T::FilesTitle).into());
+        let name = dir.map_or_else(
+            || t(T::FilesTitle).into(),
+            |d| fs.and_then(|f| f.file_name(d)).unwrap_or_else(|| d.to_string()),
+        );
         let full = dir
             .map(|d| {
                 if self.files.remote {
@@ -1821,7 +1829,7 @@ impl Workspace {
             .when(entry.is_dir, |this| {
                 this.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(accent.opacity(0.24)))
                     .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
-                        this.drop_paths(paths.paths(), Some(target.clone()), cx)
+                        this.drop_paths(paths.paths(), Some(target.clone()), cx);
                     }))
             })
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| this.on_row_click(&click, ev, window, cx)))
@@ -1829,7 +1837,7 @@ impl Workspace {
                 MouseButton::Right,
                 cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_file_menu(right.clone(), ev.position, window, cx)
+                    this.open_file_menu(right.clone(), ev.position, window, cx);
                 }),
             )
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))

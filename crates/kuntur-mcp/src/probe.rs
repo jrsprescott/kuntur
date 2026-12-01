@@ -115,7 +115,7 @@ pub fn find_program(command: &str) -> Option<PathBuf> {
         .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into())
         .split(';')
         .filter(|e| !e.is_empty())
-        .map(|e| e.to_ascii_lowercase())
+        .map(str::to_ascii_lowercase)
         .collect();
     let with_ext = |base: &Path| -> Option<PathBuf> {
         if base.extension().is_some() && base.is_file() {
@@ -134,7 +134,7 @@ pub fn find_program(command: &str) -> Option<PathBuf> {
 /// ¿Es un `.cmd` / `.bat`? (`npx`, `uvx.cmd`… en Windows): hay que lanzarlo con `cmd /c`.
 pub fn is_batch(command: &str) -> bool {
     find_program(command)
-        .and_then(|p| p.extension().map(|e| e.to_ascii_lowercase()))
+        .and_then(|p| p.extension().map(std::ffi::OsStr::to_ascii_lowercase))
         .is_some_and(|e| e == "cmd" || e == "bat")
 }
 
@@ -142,7 +142,7 @@ fn spawn_command(command: &str, args: &[String]) -> Command {
     let program = find_program(command);
     let batch = program
         .as_ref()
-        .and_then(|p| p.extension().map(|e| e.to_ascii_lowercase()))
+        .and_then(|p| p.extension().map(std::ffi::OsStr::to_ascii_lowercase))
         .is_some_and(|e| e == "cmd" || e == "bat");
     let mut cmd = if batch {
         let mut c = Command::new("cmd.exe");
@@ -226,7 +226,7 @@ fn talk_stdio(child: &mut Child, timeout: Duration) -> Result<String, String> {
     });
     // Últimas líneas de stderr: el mensaje de error si el servidor se cae.
     let err_tail = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let tail = err_tail.clone();
+    let tail = Arc::clone(&err_tail);
     std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             let mut t = tail.lock().unwrap();
@@ -245,7 +245,7 @@ fn talk_stdio(child: &mut Child, timeout: Duration) -> Result<String, String> {
     msg.push('\n');
     stdin
         .write_all(msg.as_bytes())
-        .and_then(|_| stdin.flush())
+        .and_then(|()| stdin.flush())
         .map_err(|e| format!("no se pudo escribir al servidor: {e}"))?;
 
     loop {
@@ -434,7 +434,7 @@ fn probe_http(url: &str, headers: &[(String, String)], timeout: Duration) -> Res
     req.push_str(&body);
     stream
         .write_all(req.as_bytes())
-        .and_then(|_| stream.flush())
+        .and_then(|()| stream.flush())
         .map_err(|e| format!("no se pudo enviar: {e}"))?;
 
     let mut raw: Vec<u8> = Vec::new();

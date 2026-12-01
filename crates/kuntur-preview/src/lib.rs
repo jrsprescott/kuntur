@@ -1,6 +1,6 @@
 //! Vista previa de archivos de Kuntur (especificación §9 y §14), sin UI: qué tipo de archivo es,
 //! cómo leerlo con límites, el diff a colores (parseo de diff unificado, diff entre dos versiones y
-//! `git diff`), la vigilancia de cambios (`notify`), la detección de LibreOffice y qué páginas web
+//! `git diff`), la vigilancia de cambios (`notify`), la detección de `LibreOffice` y qué páginas web
 //! locales se abren dentro de Kuntur.
 
 pub mod diff;
@@ -32,9 +32,9 @@ pub fn file_url(path: &std::path::Path) -> String {
 }
 
 /// Proceso sin ventana de consola (la app es de subsistema Windows: sin esto, `git` o
-/// LibreOffice abrirían una consola negra un instante).
+/// `LibreOffice` abrirían una consola negra un instante).
 pub(crate) fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
-    #[allow(unused_mut)]
+    #[expect(unused_mut)]
     let mut cmd = std::process::Command::new(program);
     #[cfg(windows)]
     {

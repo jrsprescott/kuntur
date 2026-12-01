@@ -7,6 +7,7 @@
 //! Memoria: solo se leen los últimos 30 días y, al cerrar la vista, se sueltan los registros y el
 //! resumen; al abrirla se vuelven a pedir al almacén incremental (`usage.db`), que solo relee los
 //! archivos que cambiaron.
+#![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 
 use std::path::Path;
 use std::sync::Arc;
@@ -261,7 +262,7 @@ impl Workspace {
             let written = path
                 .parent()
                 .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|_| std::fs::write(&path, kuntur_usage::pricing::BUILTIN));
+                .and_then(|()| std::fs::write(&path, kuntur_usage::pricing::BUILTIN));
             if let Err(e) = written {
                 self.usage.notice = Some(format!("No se pudo crear pricing.toml: {e}").into());
                 cx.notify();
@@ -366,14 +367,13 @@ impl Workspace {
             cx.notify();
             return;
         };
-        let dir = self
-            .home
-            .clone()
-            .map(|h| {
+        let dir = self.home.clone().map_or_else(
+            || PathBuf::from("."),
+            |h| {
                 let docs = h.join("Documents");
                 if docs.is_dir() { docs } else { h }
-            })
-            .unwrap_or_else(|| PathBuf::from("."));
+            },
+        );
         let today = jiff::Timestamp::from_second(now_secs() as i64)
             .map(|t| t.to_zoned_datetime(TimeZone::system()).date().to_string())
             .unwrap_or_default();
@@ -388,7 +388,7 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let csv = kuntur_usage::export::to_csv(&records, start, end, &TimeZone::system());
-                    std::fs::write(&path, csv).map(|_| path)
+                    std::fs::write(&path, csv).map(|()| path)
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
@@ -533,7 +533,7 @@ impl Workspace {
                 "Tokens de entrada",
                 compact(t.input_with_cache()),
                 thousands(t.input_with_cache()),
-                delta(t.input_with_cache(), prev.map(|p| p.input_with_cache())),
+                delta(t.input_with_cache(), prev.map(kuntur_usage::Totals::input_with_cache)),
                 (vs, note),
                 cache_line,
             ))
@@ -588,7 +588,7 @@ impl Workspace {
             ));
 
         // Resumen en una línea (§10): agente más usado · agentes usados · sesiones.
-        let top_agent = s.agents.first().map(|a| a.agent.name()).unwrap_or("—");
+        let top_agent = s.agents.first().map_or("—", |a| a.agent.name());
         let agents_used = s.agents.len();
         let facts = format!(
             "Agente más usado: {top_agent} · {agents_used} {} · {} {}",
@@ -1005,7 +1005,7 @@ fn section(c: &UiColors, title: &'static str, right: Option<AnyElement>) -> Div 
 
 /// Tarjeta de un total: nombre, valor grande (tooltip con el detalle), % de cambio contra el
 /// período anterior (verde sube, rojo baja) y una línea extra opcional.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn card(
     c: &UiColors,
     id: &'static str,

@@ -252,10 +252,10 @@ mod tests {
     fn instalar_dos_veces_no_duplica() {
         let first = plan(None, &exe()).unwrap();
         let second = plan(Some(&first.new_text), &exe()).unwrap();
-        assert!(second.added_events.is_empty());
+        assert_eq!(second.added_events, [] as [std::string::String; 0]);
         assert_eq!(second.statusline, StatusLineChange::AlreadyKuntur);
         assert!(!second.changes());
-        assert!(second.preview.is_empty());
+        assert_eq!(second.preview, "");
         assert_eq!(second.new_text, first.new_text);
     }
 

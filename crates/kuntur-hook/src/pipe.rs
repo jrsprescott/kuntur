@@ -91,7 +91,15 @@ mod imp {
         let mut buf = vec![0u8; 16 * 1024];
         loop {
             let mut n = 0u32;
-            let ok = unsafe { ReadFile(inst.0, buf.as_mut_ptr(), buf.len() as u32, &mut n, std::ptr::null_mut()) };
+            let ok = unsafe {
+                ReadFile(
+                    inst.0,
+                    buf.as_mut_ptr(),
+                    buf.len() as u32,
+                    &raw mut n,
+                    std::ptr::null_mut(),
+                )
+            };
             if ok == 0 {
                 // ERROR_BROKEN_PIPE: el cliente cerró (fin normal); cualquier otro error también termina.
                 break;
@@ -132,7 +140,7 @@ mod imp {
             let on_message: Arc<dyn Fn(Vec<u8>) + Send + Sync> = Arc::new(on_message);
             let mut threads = Vec::new();
             for inst in instances {
-                let (stop, on_message) = (stop.clone(), on_message.clone());
+                let (stop, on_message) = (Arc::clone(&stop), Arc::clone(&on_message));
                 threads.push(std::thread::Builder::new().name("kuntur-pipe".into()).spawn(move || {
                     // Cada hilo reutiliza su instancia: conectar, leer, desconectar.
                     loop {

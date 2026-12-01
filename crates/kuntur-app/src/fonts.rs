@@ -2,7 +2,7 @@
 //!
 //! Antes, si la fuente del tema no estaba instalada (Windows Server, Windows 10 sin Windows
 //! Terminal), la terminal caía en una fuente proporcional (Segoe UI) y las letras quedaban
-//! separadas en la cuadrícula. Ahora Kuntur trae sus propias fuentes, como WezTerm, Ghostty, Zed
+//! separadas en la cuadrícula. Ahora Kuntur trae sus propias fuentes, como `WezTerm`, Ghostty, Zed
 //! o Warp: el MSI las copia a `Program Files\Kuntur\fonts\<Familia>\` y Kuntur las carga **solo
 //! para sí mismo** (sin registrarlas en Windows) la primera vez que hacen falta. Así se ven igual en
 //! cualquier equipo, aunque no haya permisos ni fuentes de desarrollador instaladas.
@@ -219,7 +219,7 @@ pub fn available(family: &Family) -> bool {
 /// Carga una familia incluida en el sistema de texto (solo para Kuntur). `Ok(false)` si sus
 /// archivos no están en el disco.
 fn load(family: &'static Family, cx: &App) -> Result<bool, String> {
-    let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut loaded = LOADED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if loaded.contains(&family.name) {
         return Ok(true);
     }
@@ -324,7 +324,7 @@ pub struct InstallReport {
     pub skipped: usize,
 }
 
-/// Nombre que Windows muestra en el registro: "JetBrains Mono Bold Italic (TrueType)".
+/// Nombre que Windows muestra en el registro: "`JetBrains` Mono Bold Italic (TrueType)".
 pub fn registry_name(family: &Family, file: &str) -> String {
     let stem = file.trim_end_matches(".ttf");
     let style = stem.rsplit('-').next().unwrap_or("Regular");
@@ -370,7 +370,7 @@ mod windows_install {
         let mut out = Vec::new();
         let mut key: HKEY = std::ptr::null_mut();
         let path = wide(FONTS_KEY);
-        if unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, KEY_READ, &mut key) } != ERROR_SUCCESS {
+        if unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, KEY_READ, &raw mut key) } != ERROR_SUCCESS {
             return out;
         }
         let mut name = vec![0u16; 1024];
@@ -381,7 +381,7 @@ mod windows_install {
                     key,
                     index,
                     name.as_mut_ptr(),
-                    &mut len,
+                    &raw mut len,
                     std::ptr::null(),
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
@@ -415,7 +415,7 @@ mod windows_install {
                 0,
                 KEY_SET_VALUE,
                 std::ptr::null(),
-                &mut key,
+                &raw mut key,
                 std::ptr::null_mut(),
             )
         };
@@ -497,7 +497,7 @@ mod tests {
     use super::*;
 
     fn names(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
+        v.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[test]

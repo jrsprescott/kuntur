@@ -189,7 +189,7 @@ impl Emulator {
         let grid = self.term.grid();
         let p = grid.cursor.point;
         AbsPoint {
-            line: p.line.0 as i64 + grid.history_size() as i64,
+            line: i64::from(p.line.0) + grid.history_size() as i64,
             col: p.column.0,
         }
     }

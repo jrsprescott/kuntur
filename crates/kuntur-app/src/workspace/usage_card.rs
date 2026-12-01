@@ -176,7 +176,7 @@ impl UsageCard {
 
         let chart = canvas(
             |_, _, _| {},
-            move |bounds, _, window, _| {
+            move |bounds, (), window, _| {
                 let at = |x: f32, y: f32| {
                     point(
                         bounds.origin.x + bounds.size.width * x,

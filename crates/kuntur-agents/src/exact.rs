@@ -103,30 +103,29 @@ impl PaneAgent {
     }
 
     fn subagent(&mut self, id: &str, kind: Option<&str>, now: u64) -> &mut SubAgent {
-        let pos = match self.subagents.iter().position(|s| s.id == id) {
-            Some(p) => p,
-            None => {
-                if self.subagents.len() >= MAX_SUBAGENTS
-                    && let Some(old) = self
-                        .subagents
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, s)| !s.working)
-                        .min_by_key(|(_, s)| s.since)
-                        .map(|(i, _)| i)
-                {
-                    self.subagents.remove(old);
-                }
-                self.subagents.push(SubAgent {
-                    id: id.to_string(),
-                    kind: kind.unwrap_or("subagente").to_string(),
-                    action: None,
-                    working: true,
-                    since: now,
-                    last_ts: 0,
-                });
-                self.subagents.len() - 1
+        let pos = if let Some(p) = self.subagents.iter().position(|s| s.id == id) {
+            p
+        } else {
+            if self.subagents.len() >= MAX_SUBAGENTS
+                && let Some(old) = self
+                    .subagents
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| !s.working)
+                    .min_by_key(|(_, s)| s.since)
+                    .map(|(i, _)| i)
+            {
+                self.subagents.remove(old);
             }
+            self.subagents.push(SubAgent {
+                id: id.to_string(),
+                kind: kind.unwrap_or("subagente").to_string(),
+                action: None,
+                working: true,
+                since: now,
+                last_ts: 0,
+            });
+            self.subagents.len() - 1
         };
         let sub = &mut self.subagents[pos];
         if let Some(k) = kind {
@@ -219,7 +218,7 @@ impl ExactTracker {
                 }
                 EventKind::PreTool => {
                     sub.working = true;
-                    sub.action = action.clone();
+                    sub.action.clone_from(&action);
                 }
                 EventKind::PostTool => sub.action = None,
                 EventKind::SubagentStop => {

@@ -1,4 +1,4 @@
-//! Uso de los agentes de código: lectores del historial local (Claude Code, Codex, OpenCode) y
+//! Uso de los agentes de código: lectores del historial local (Claude Code, Codex, `OpenCode`) y
 //! agregaciones por período para la vista "Uso de agentes". Sin UI: la app lo llama en un hilo aparte.
 
 pub mod aggregate;
@@ -20,7 +20,7 @@ pub use pricing::is_local_model;
 
 use std::path::{Path, PathBuf};
 
-/// El historial local de los agentes con lector (Claude Code, Codex y OpenCode) bajo la carpeta
+/// El historial local de los agentes con lector (Claude Code, Codex y `OpenCode`) bajo la carpeta
 /// personal `home`, desde `since` (segundos Unix). Lo que falte o no se pueda leer simplemente no
 /// aporta registros.
 pub fn load_local(home: &Path, since: i64) -> Vec<UsageRecord> {
@@ -65,5 +65,5 @@ pub(crate) fn files_under(root: &Path, suffixes: &[&str]) -> Vec<PathBuf> {
 
 /// Segundos Unix de una fecha ISO 8601 (`2026-11-20T10:00:00.000Z`).
 pub(crate) fn parse_iso(s: &str) -> Option<i64> {
-    s.parse::<jiff::Timestamp>().ok().map(|t| t.as_second())
+    s.parse::<jiff::Timestamp>().ok().map(jiff::Timestamp::as_second)
 }

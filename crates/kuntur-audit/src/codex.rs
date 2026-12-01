@@ -143,7 +143,7 @@ pub fn parse_reader(
                 out.push(AuditRecord {
                     ts,
                     agent: AgentKind::Codex,
-                    session: session.clone(),
+                    session: std::sync::Arc::clone(&session),
                     chat: None,
                     host: LOCAL_HOST,
                     folder: folder.or_else(|| cwd.clone()),

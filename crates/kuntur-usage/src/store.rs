@@ -1,6 +1,6 @@
 //! Almacén incremental del historial de uso (`%APPDATA%\Kuntur\usage.db`, SQLite).
 //!
-//! Cada archivo de origen (un JSONL de Claude Code, un rollout de Codex, la base de OpenCode) se
+//! Cada archivo de origen (un JSONL de Claude Code, un rollout de Codex, la base de `OpenCode`) se
 //! guarda con su "huella" (tamaño + fecha de modificación). Al importar, solo se releen los archivos
 //! cuya huella cambió; los que desaparecieron se borran. Así, abrir "Uso de agentes" no vuelve a
 //! leer todo el historial cada vez.
@@ -8,7 +8,7 @@
 //! - Las respuestas que Claude Code repite en varios archivos (al reanudar una sesión) se cuentan
 //!   una vez al leer, por `key`.
 //! - El costo estimado **no** se guarda: se calcula al leer con la tabla de precios vigente, así un
-//!   cambio en `pricing.toml` se ve sin reimportar. Sí se guarda el costo real de OpenCode.
+//!   cambio en `pricing.toml` se ve sin reimportar. Sí se guarda el costo real de `OpenCode`.
 //! - Si cambia el esquema (`SCHEMA_VERSION`), se borra y se vuelve a importar todo.
 
 use std::collections::{HashMap, HashSet};
@@ -230,7 +230,7 @@ impl UsageStore {
 }
 
 /// Archivos de origen con su huella. La de cada rollout de Codex incluye la del índice de títulos
-/// (si cambia un título, se releen); la de OpenCode incluye su `-wal` (SQLite escribe ahí primero).
+/// (si cambia un título, se releen); la de `OpenCode` incluye su `-wal` (SQLite escribe ahí primero).
 fn units(s: &Sources) -> Vec<Unit> {
     let mut out = Vec::new();
     for path in claude::files(&s.claude_root) {

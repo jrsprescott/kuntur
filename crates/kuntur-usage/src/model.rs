@@ -44,7 +44,7 @@ pub struct UsageRecord {
     pub title: Option<String>,
     /// Carpeta del proyecto (solo el último segmento se muestra en la UI).
     pub project: Option<String>,
-    /// Costo del registro: real si la fuente lo trae (OpenCode), estimado con la tabla de precios,
+    /// Costo del registro: real si la fuente lo trae (`OpenCode`), estimado con la tabla de precios,
     /// o desconocido.
     pub cost: Cost,
     /// Identidad de la respuesta para no contarla dos veces cuando aparece en varios archivos

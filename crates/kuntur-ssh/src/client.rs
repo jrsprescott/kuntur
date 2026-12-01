@@ -225,7 +225,7 @@ pub(crate) async fn connect(target: &SshTarget, ctx: &SshContext, console: &Cons
         port: target.port,
         known: ctx.known_hosts.clone(),
         console: console.clone(),
-        verdict: verdict.clone(),
+        verdict: Arc::clone(&verdict),
     };
     let tcp = tokio::net::TcpStream::connect((target.host.as_str(), target.port));
     let stream = match tokio::time::timeout(CONNECT_TIMEOUT, tcp).await {
@@ -320,17 +320,14 @@ async fn try_key_file(
     console: &Console,
     path: &Path,
 ) -> anyhow::Result<bool> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(_) => {
-            if target.key.as_deref() == Some(path) {
-                console.print(&format!(
-                    "{YELLOW}No se pudo leer la llave {}.{RESET}\n",
-                    display_key(path, ctx.home.as_deref())
-                ));
-            }
-            return Ok(false);
+    let Ok(text) = std::fs::read_to_string(path) else {
+        if target.key.as_deref() == Some(path) {
+            console.print(&format!(
+                "{YELLOW}No se pudo leer la llave {}.{RESET}\n",
+                display_key(path, ctx.home.as_deref())
+            ));
         }
+        return Ok(false);
     };
     match russh::keys::decode_secret_key(&text, None) {
         Ok(key) => return auth_with_key(handle, target, key).await,

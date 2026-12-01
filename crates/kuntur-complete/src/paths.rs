@@ -43,7 +43,8 @@ impl DirCache {
             self.map.retain(|_, (at, _)| at.elapsed() < TTL);
         }
         if self.map.len() < MAX_CACHED {
-            self.map.insert(dir.to_path_buf(), (Instant::now(), entries.clone()));
+            self.map
+                .insert(dir.to_path_buf(), (Instant::now(), Arc::clone(&entries)));
         }
         entries
     }
@@ -58,7 +59,7 @@ fn read_dir(dir: &Path) -> Vec<Entry> {
             let name = e.file_name().into_string().ok()?;
             let meta = e.metadata().ok();
             // Un enlace a carpeta cuenta como carpeta.
-            let is_dir = e.file_type().ok().is_some_and(|t| t.is_dir()) || e.path().is_dir();
+            let is_dir = e.file_type().is_ok_and(|t| t.is_dir()) || e.path().is_dir();
             Some(Entry {
                 hidden: meta.as_ref().is_some_and(is_hidden),
                 name,

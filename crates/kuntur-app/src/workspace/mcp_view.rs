@@ -10,6 +10,7 @@
 //! - Comandos con atajo (`[[comandos]]`): texto a la terminal de la sesión o a la acoplada.
 //!
 //! La lógica vive en `kuntur-mcp`, con pruebas.
+#![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 
 use std::collections::HashMap;
 
@@ -130,10 +131,7 @@ impl Workspace {
         self.mcp._poll = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(OUTPUT_POLL).await;
-                if this
-                    .update_in(cx, |w, window, cx| w.poll_mcp_outputs(window, cx))
-                    .is_err()
-                {
+                if this.update_in(cx, super::Workspace::poll_mcp_outputs).is_err() {
                     break;
                 }
             }
@@ -205,7 +203,7 @@ impl Workspace {
     // ── Lanzar agentes con el MCP de la sesión ──────────────────────────────
 
     /// Línea para abrir el agente en la sesión: genera la configuración MCP de su CLI (Claude Code,
-    /// Codex, OpenCode) y agrega las opciones del perfil. Sin MCP ni perfil, la línea de siempre.
+    /// Codex, `OpenCode`) y agrega las opciones del perfil. Sin MCP ni perfil, la línea de siempre.
     pub(super) fn agent_launch_line(
         &mut self,
         session: u64,
@@ -216,7 +214,7 @@ impl Workspace {
         self.agent_launch_line_with(session, def, shell, None, cx)
     }
 
-    /// Igual que [`Self::agent_launch_line`], con claves extra para la configuración de OpenCode de
+    /// Igual que [`Self::agent_launch_line`], con claves extra para la configuración de `OpenCode` de
     /// la sesión (ajustes v0.2.1: el proveedor y el modelo de una IA local).
     pub(super) fn agent_launch_line_with(
         &mut self,
@@ -564,7 +562,7 @@ impl Workspace {
             },
             McpServerConfig {
                 name: "base-datos".into(),
-                command: fake.clone(),
+                command: fake,
                 args: vec!["--modo".into(), "error".into()],
                 secrets: vec!["DB_PASSWORD".into()],
                 ..Default::default()
@@ -861,17 +859,17 @@ impl Workspace {
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let missing = store
-                    .as_ref()
-                    .map(|st| missing_secrets(s, st.as_ref()))
-                    .unwrap_or_else(|| {
+                let missing = store.as_ref().map_or_else(
+                    || {
                         // Sin abrir el Administrador todavía: se consulta al primer uso.
                         let mut keys = s.secrets.clone();
                         if s.transport == McpTransport::Http && s.token {
                             keys = vec![TOKEN_KEY.into()];
                         }
                         keys
-                    });
+                    },
+                    |st| missing_secrets(s, st.as_ref()),
+                );
                 self.render_server(i, s, list.contains(&s.name), missing, cx)
             })
             .collect();
@@ -1092,8 +1090,7 @@ impl Workspace {
             .iter()
             .map(|cmd| {
                 let key = shortcuts::Shortcut::parse(&cmd.shortcut)
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|e| format!("atajo inválido: {e}"));
+                    .map_or_else(|e| format!("atajo inválido: {e}"), |s| s.to_string());
                 let target = match cmd.target {
                     CommandTarget::Sesion => "sesión",
                     CommandTarget::Acoplada => "acoplada",

@@ -1,4 +1,4 @@
-//! De dónde salen y adónde van los bytes de un panel: un PTY local (ConPTY) o un canal remoto
+//! De dónde salen y adónde van los bytes de un panel: un PTY local (`ConPTY`) o un canal remoto
 //! (SSH, en `kuntur-ssh`). El emulador no distingue: [`crate::Pane`] lee de un `Read` y escribe y
 //! redimensiona a través de [`Transport`].
 
@@ -28,7 +28,7 @@ pub trait Transport: Send + Sync {
     fn kill(&self) {}
 }
 
-/// Programa local en un PTY (ConPTY en Windows).
+/// Programa local en un PTY (`ConPTY` en Windows).
 pub struct LocalPty {
     writer: Mutex<Box<dyn Write + Send>>,
     master: Mutex<Box<dyn MasterPty + Send>>,

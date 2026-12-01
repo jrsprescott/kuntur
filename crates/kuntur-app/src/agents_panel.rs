@@ -40,9 +40,9 @@ impl AgentRow {
     /// terminal.
     pub fn key(&self) -> u64 {
         if self.pid != 0 {
-            self.pid as u64
+            u64::from(self.pid)
         } else {
-            (1 << 40) | (self.session_id << 1) | self.docked as u64
+            (1 << 40) | (self.session_id << 1) | u64::from(self.docked)
         }
     }
 

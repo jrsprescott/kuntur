@@ -84,7 +84,7 @@ pub fn parse_unified(text: &str) -> Vec<DiffLine> {
                 old_no: o,
                 new_no: n,
                 text: t.to_string(),
-            })
+            });
         };
         if !in_hunk || line.starts_with("diff --git ") {
             in_hunk = false;

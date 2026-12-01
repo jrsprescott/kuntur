@@ -43,7 +43,7 @@ impl Interner {
             return found.clone();
         }
         let shared: Arc<str> = Arc::from(text);
-        self.0.insert(shared.clone());
+        self.0.insert(Arc::clone(&shared));
         shared
     }
 }

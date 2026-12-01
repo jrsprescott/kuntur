@@ -2,7 +2,7 @@
 //! empieza lo que escribe el usuario (`B`), cuándo empieza un comando (`C`) y cuándo termina con su
 //! código de salida (`D;n`). Con eso Kuntur sabe si está en el prompt y qué lleva escrito.
 //!
-//! PowerShell no tiene un gancho "antes de ejecutar" que no toque PSReadLine, así que `C` lo pone
+//! PowerShell no tiene un gancho "antes de ejecutar" que no toque `PSReadLine`, así que `C` lo pone
 //! Kuntur al enviar Enter estando en el prompt ([`ShellState::command_started`]).
 
 /// Una marca OSC 133.

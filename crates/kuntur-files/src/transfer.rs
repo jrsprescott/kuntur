@@ -184,12 +184,11 @@ impl Queue {
     pub fn on_conflict(&mut self, id: JobId) -> Option<Conflict> {
         let policy = self.policy;
         let job = self.get_mut(id)?;
-        match job.choice.or(policy) {
-            Some(c) => Some(c),
-            None => {
-                job.state = JobState::Asking;
-                None
-            }
+        if let Some(c) = job.choice.or(policy) {
+            Some(c)
+        } else {
+            job.state = JobState::Asking;
+            None
         }
     }
 
@@ -258,7 +257,7 @@ impl Queue {
     }
 
     pub(crate) fn cancel_flag(&self, id: JobId) -> Option<Arc<AtomicBool>> {
-        self.get(id).map(|j| j.cancel.clone())
+        self.get(id).map(|j| Arc::clone(&j.cancel))
     }
 
     /// Quita de la lista lo terminado (hecho, omitido, cancelado o con error).
@@ -424,21 +423,20 @@ impl Transfers {
     fn work(&self) {
         loop {
             let next = self.inner.queue.lock().unwrap().take_next();
-            match next {
-                Some(id) => self.run(id),
-                None => {
-                    self.inner.worker.store(false, Ordering::SeqCst);
-                    // Por si llegó algo entre "no hay nada" y soltar la marca.
-                    let again = self.inner.queue.lock().unwrap().has_queued();
-                    if !again
-                        || self
-                            .inner
-                            .worker
-                            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-                            .is_err()
-                    {
-                        return;
-                    }
+            if let Some(id) = next {
+                self.run(id)
+            } else {
+                self.inner.worker.store(false, Ordering::SeqCst);
+                // Por si llegó algo entre "no hay nada" y soltar la marca.
+                let again = self.inner.queue.lock().unwrap().has_queued();
+                if !again
+                    || self
+                        .inner
+                        .worker
+                        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                        .is_err()
+                {
+                    return;
                 }
             }
         }
@@ -717,8 +715,20 @@ mod tests {
         std::fs::write(LocalFs.join(&LocalFs.join(&dir, "css"), "a.css"), "b{}").unwrap();
 
         let t = Transfers::new();
-        let a = t.enqueue(Direction::Upload, local.clone(), &file, remote.clone(), "/home/demo");
-        let b = t.enqueue(Direction::Upload, local.clone(), &dir, remote.clone(), "/srv/nueva");
+        let a = t.enqueue(
+            Direction::Upload,
+            Arc::clone(&local),
+            &file,
+            Arc::clone(&remote),
+            "/home/demo",
+        );
+        let b = t.enqueue(
+            Direction::Upload,
+            Arc::clone(&local),
+            &dir,
+            Arc::clone(&remote),
+            "/srv/nueva",
+        );
         wait("subidas", || !t.is_busy());
         assert_eq!(t.job(a).unwrap().state, JobState::Done);
         assert_eq!(t.job(a).unwrap().done, 200_000);
@@ -728,7 +738,13 @@ mod tests {
         assert_eq!(mem.read("/srv/nueva/web/css/a.css").unwrap(), b"b{}");
 
         // Otra vez: el destino existe → pregunta; renombrar guarda "informe (1).txt".
-        let c = t.enqueue(Direction::Upload, local.clone(), &file, remote.clone(), "/home/demo");
+        let c = t.enqueue(
+            Direction::Upload,
+            Arc::clone(&local),
+            &file,
+            Arc::clone(&remote),
+            "/home/demo",
+        );
         wait("pregunta", || t.job(c).unwrap().state == JobState::Asking);
         assert!(!t.is_busy(), "la pregunta no frena la cola");
         t.resolve(c, Conflict::Rename, false);
@@ -738,12 +754,24 @@ mod tests {
 
         // Sobrescribir y omitir.
         std::fs::write(&file, "corto").unwrap();
-        let d = t.enqueue(Direction::Upload, local.clone(), &file, remote.clone(), "/home/demo");
+        let d = t.enqueue(
+            Direction::Upload,
+            Arc::clone(&local),
+            &file,
+            Arc::clone(&remote),
+            "/home/demo",
+        );
         wait("pregunta 2", || t.job(d).unwrap().state == JobState::Asking);
         t.resolve(d, Conflict::Overwrite, false);
         wait("sobrescrito", || t.job(d).unwrap().state == JobState::Done);
         assert_eq!(mem.read("/home/demo/informe.txt").unwrap(), b"corto");
-        let e = t.enqueue(Direction::Upload, local.clone(), &file, remote.clone(), "/home/demo");
+        let e = t.enqueue(
+            Direction::Upload,
+            Arc::clone(&local),
+            &file,
+            Arc::clone(&remote),
+            "/home/demo",
+        );
         wait("pregunta 3", || t.job(e).unwrap().state == JobState::Asking);
         t.resolve(e, Conflict::Skip, false);
         wait("omitido", || t.job(e).unwrap().state == JobState::Skipped);
@@ -836,7 +864,7 @@ mod tests {
         std::fs::write(&file, "hola").unwrap();
         let fs: Arc<dyn FileSystem> = Arc::new(LocalFs);
         let t = Transfers::new();
-        let id = t.enqueue(Direction::Copy, fs.clone(), &file, fs.clone(), &base);
+        let id = t.enqueue(Direction::Copy, Arc::clone(&fs), &file, Arc::clone(&fs), &base);
         wait("pregunta", || t.job(id).unwrap().state == JobState::Asking);
         t.resolve(id, Conflict::Overwrite, false);
         wait("omitido", || t.job(id).unwrap().state == JobState::Skipped);
@@ -844,7 +872,7 @@ mod tests {
         // Una carpeta dentro de sí misma: error claro.
         let sub = LocalFs.join(&base, "sub");
         std::fs::create_dir_all(&sub).unwrap();
-        let bad = t.enqueue(Direction::Copy, fs.clone(), &base, fs, &sub);
+        let bad = t.enqueue(Direction::Copy, Arc::clone(&fs), &base, fs, &sub);
         wait("error", || matches!(t.job(bad).unwrap().state, JobState::Failed(_)));
         let _ = std::fs::remove_dir_all(&base);
     }

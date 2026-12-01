@@ -1,7 +1,7 @@
 //! Mide la memoria que ocupan los datos de Uso y Auditoría con el historial real de esta PC.
 //! Solo imprime totales (cantidades y bytes), nunca comandos, títulos ni rutas.
 //!
-//! cargo run --release -p kuntur-audit --example medir_memoria
+//! cargo run --release -p kuntur-audit --example `medir_memoria`
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -1,9 +1,10 @@
 //! IA local (ajustes v0.2.1): proveedores de modelos en esta PC (LM Studio, Ollama, Jan, llama.cpp),
-//! sus modelos y la configuración para usarlos como agente con OpenCode. Sin UI.
+//! sus modelos y la configuración para usarlos como agente con `OpenCode`. Sin UI.
 //!
 //! Privacidad y costo: solo se consulta `127.0.0.1` (conexión TCP con un tiempo corto y una
 //! petición HTTP/1.0 mínima) y el disco. La lectura automática **nunca** ejecuta `lms ls`, que
 //! arranca el servicio de LM Studio: con el servidor apagado, los modelos se leen de su carpeta.
+#![expect(clippy::unreadable_literal, reason = "colores de marca 0xRRGGBB")]
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};
@@ -32,7 +33,7 @@ impl LocalProvider {
         LocalProvider::LlamaCpp,
     ];
 
-    /// Id estable (también la clave del proveedor en la configuración de OpenCode).
+    /// Id estable (también la clave del proveedor en la configuración de `OpenCode`).
     pub fn id(self) -> &'static str {
         match self {
             LocalProvider::LmStudio => "lmstudio",
@@ -90,7 +91,7 @@ impl LocalProvider {
         }
     }
 
-    /// Dirección compatible con la API de OpenAI (la que usa OpenCode).
+    /// Dirección compatible con la API de `OpenAI` (la que usa `OpenCode`).
     pub fn base_url(self) -> String {
         format!("http://127.0.0.1:{}/v1", self.port())
     }
@@ -165,7 +166,7 @@ pub fn parse_lms_ls_json(text: &str) -> Vec<LocalModel> {
         .collect()
 }
 
-/// `GET /v1/models` de cualquier servidor compatible con OpenAI: `{"data":[{"id":…}]}`.
+/// `GET /v1/models` de cualquier servidor compatible con `OpenAI`: `{"data":[{"id":…}]}`.
 pub fn parse_openai_models(provider: LocalProvider, body: &str) -> Vec<LocalModel> {
     let Ok(v) = serde_json::from_str::<Value>(body) else {
         return Vec::new();
@@ -390,9 +391,7 @@ pub fn scan_ollama(root: &Path) -> Vec<LocalModel> {
 
 /// Carpeta de modelos de Ollama (`OLLAMA_MODELS` o `~/.ollama/models`).
 pub fn ollama_dir(home: &Path) -> PathBuf {
-    std::env::var_os("OLLAMA_MODELS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".ollama").join("models"))
+    std::env::var_os("OLLAMA_MODELS").map_or_else(|| home.join(".ollama").join("models"), PathBuf::from)
 }
 
 /// El `modelKey` real de un modelo de LM Studio leído del disco: el de `lms ls --json` con la misma
@@ -414,8 +413,8 @@ pub fn apply_lms_keys(models: &mut [LocalModel], listed: &[LocalModel]) {
         if let Some(key) = lmstudio_key_for(&path, listed)
             && let Some(l) = listed.iter().find(|l| l.id == key)
         {
-            m.id = l.id.clone();
-            m.name = l.name.clone();
+            m.id.clone_from(&l.id);
+            m.name.clone_from(&l.name);
             m.size = l.size.or(m.size);
         }
     }
@@ -624,8 +623,8 @@ pub fn detect(home: &Path, has_cli: &dyn Fn(&str) -> bool) -> Vec<ProviderStatus
 
 // ── OpenCode con un modelo local ─────────────────────────────────────────────
 
-/// Lo que se agrega a la configuración de OpenCode de la sesión (`OPENCODE_CONFIG`) para usar el
-/// modelo: un proveedor compatible con OpenAI que apunta al servidor local y `model`.
+/// Lo que se agrega a la configuración de `OpenCode` de la sesión (`OPENCODE_CONFIG`) para usar el
+/// modelo: un proveedor compatible con `OpenAI` que apunta al servidor local y `model`.
 pub fn opencode_provider(model: &LocalModel) -> Value {
     let p = model.provider;
     let mut models = Map::new();

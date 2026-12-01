@@ -64,5 +64,5 @@ pub(crate) fn for_each_line(mut reader: impl std::io::BufRead, mut f: impl FnMut
 
 /// Segundos Unix de una fecha ISO 8601 (`2026-11-20T10:00:00.000Z`).
 pub(crate) fn parse_iso(s: &str) -> Option<i64> {
-    s.parse::<jiff::Timestamp>().ok().map(|t| t.as_second())
+    s.parse::<jiff::Timestamp>().ok().map(jiff::Timestamp::as_second)
 }

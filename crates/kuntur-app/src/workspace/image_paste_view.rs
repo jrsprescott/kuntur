@@ -77,7 +77,7 @@ impl Workspace {
             self.smoke_paste_image(view, cx);
         }
         cx.subscribe_in(view, window, |this, view, ev: &PasteEvent, window, cx| {
-            this.on_paste_event(view.clone(), ev.clone(), window, cx)
+            this.on_paste_event(view.clone(), ev.clone(), window, cx);
         })
         .detach();
     }
@@ -119,7 +119,7 @@ impl Workspace {
             .map(|def| (def.name.clone(), def.image_paste));
         Some(PasteTarget {
             agent,
-            remote: entry.value.remote.as_ref().map(|r| r.session.clone()),
+            remote: entry.value.remote.as_ref().map(|r| Arc::clone(&r.session)),
             remote_dir: agent_dir(&entry.name),
             shell: ShellFlavor::from_program(entry.value.shell.as_deref()),
         })
@@ -173,34 +173,31 @@ impl Workspace {
         let Some(target) = self.paste_target(view) else {
             return;
         };
-        match target.remote.clone() {
-            Some(session) => {
-                let view = view.downgrade();
-                cx.spawn(async move |_, cx| {
-                    let files: Vec<(String, Vec<u8>)> = others
-                        .iter()
-                        .filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), std::fs::read(p).ok()?)))
-                        .collect();
-                    let dir = target.remote_dir.clone();
-                    let result = cx
-                        .background_executor()
-                        .spawn(async move { upload(&session, &dir, &files) })
-                        .await;
-                    let _ = view.update(cx, |v, cx| match result {
-                        Ok(remote) => {
-                            v.paste_text(ip::paths_text(&remote, target.text_target()), Duration::ZERO);
-                            v.image_notice(t(T::FilesPathsPasted), cx);
-                        }
-                        Err(e) => v.image_notice(format!("{}: {e}", t(T::ImageFailed)), cx),
-                    });
-                })
-                .detach();
-            }
-            None => {
-                let texts: Vec<String> = others.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-                view.read(cx)
-                    .paste_text(ip::paths_text(&texts, target.text_target()), Duration::ZERO);
-            }
+        if let Some(session) = target.remote.clone() {
+            let view = view.downgrade();
+            cx.spawn(async move |_, cx| {
+                let files: Vec<(String, Vec<u8>)> = others
+                    .iter()
+                    .filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), std::fs::read(p).ok()?)))
+                    .collect();
+                let dir = target.remote_dir.clone();
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { upload(&session, &dir, &files) })
+                    .await;
+                let _ = view.update(cx, |v, cx| match result {
+                    Ok(remote) => {
+                        v.paste_text(ip::paths_text(&remote, target.text_target()), Duration::ZERO);
+                        v.image_notice(t(T::FilesPathsPasted), cx);
+                    }
+                    Err(e) => v.image_notice(format!("{}: {e}", t(T::ImageFailed)), cx),
+                });
+            })
+            .detach();
+        } else {
+            let texts: Vec<String> = others.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            view.read(cx)
+                .paste_text(ip::paths_text(&texts, target.text_target()), Duration::ZERO);
         }
     }
 

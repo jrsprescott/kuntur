@@ -175,7 +175,7 @@ pub fn providers(models: &[ModelRow]) -> Vec<(&'static str, u64)> {
     out
 }
 
-/// Último segmento de una carpeta ("C:/proyectos/demo" → "demo"), con `/` o `\`.
+/// Último segmento de una carpeta ("<<C:/proyectos/demo>>" → "demo"), con `/` o `\`.
 pub fn folder_name(path: &str) -> &str {
     path.trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])

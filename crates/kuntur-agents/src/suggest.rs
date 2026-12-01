@@ -123,15 +123,12 @@ pub fn one_line(cmd: &str, shell: ShellFlavor) -> String {
         if !out.is_empty() {
             out.push_str(if joined { " " } else { sep });
         }
-        match line.strip_suffix(cont) {
-            Some(rest) => {
-                out.push_str(rest.trim_end());
-                joined = true;
-            }
-            None => {
-                out.push_str(line);
-                joined = false;
-            }
+        if let Some(rest) = line.strip_suffix(cont) {
+            out.push_str(rest.trim_end());
+            joined = true;
+        } else {
+            out.push_str(line);
+            joined = false;
         }
     }
     out

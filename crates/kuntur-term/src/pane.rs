@@ -103,12 +103,10 @@ const PROMPT_HOOK: &str = concat!(
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn find_in_path(exe: &str) -> bool {
-    std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file()))
-        .unwrap_or(false)
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file()))
 }
 
-/// Un programa conectado a su emulador: local (ConPTY) o remoto (cualquier [`Transport`]).
+/// Un programa conectado a su emulador: local (`ConPTY`) o remoto (cualquier [`Transport`]).
 pub struct Pane {
     emulator: Arc<Mutex<Emulator>>,
     transport: Arc<dyn Transport>,
@@ -173,16 +171,16 @@ impl Pane {
         let shell = Arc::new(Mutex::new(ShellState::default()));
 
         {
-            let agent_signal = agent_signal.clone();
-            let shell = shell.clone();
+            let agent_signal = Arc::clone(&agent_signal);
+            let shell = Arc::clone(&shell);
             let (emulator, transport, exited, title, clipboard, cwd, last_output) = (
-                emulator.clone(),
-                transport.clone(),
-                exited.clone(),
-                title.clone(),
-                clipboard.clone(),
-                cwd.clone(),
-                last_output.clone(),
+                Arc::clone(&emulator),
+                Arc::clone(&transport),
+                Arc::clone(&exited),
+                Arc::clone(&title),
+                Arc::clone(&clipboard),
+                Arc::clone(&cwd),
+                Arc::clone(&last_output),
             );
             thread::Builder::new().name("kuntur-pty-lector".into()).spawn(move || {
                 let mut buf = vec![0u8; 64 * 1024];
@@ -393,7 +391,7 @@ mod transport_tests {
         // Texto, la carpeta por OSC 7 (como un bash remoto) y una consulta de posición del cursor.
         let salida = b"hola remoto\r\n\x1b]7;file://servidor/var/www\x07\x1b[6n".to_vec();
         let pane = Pane::with_transport(
-            rec.clone(),
+            Arc::<Recorder>::clone(&rec),
             Box::new(std::io::Cursor::new(salida)),
             GridSize::new(80, 24),
             || {},

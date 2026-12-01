@@ -77,7 +77,7 @@ impl Memory {
         }
         if let Some(dir) = &self.dir {
             let line = format!("{now}\t{cwd}\t{}\n", command.trim_end());
-            let _ = std::fs::create_dir_all(dir).and_then(|_| {
+            let _ = std::fs::create_dir_all(dir).and_then(|()| {
                 std::fs::OpenOptions::new()
                     .create(true)
                     .append(true)

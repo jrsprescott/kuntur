@@ -109,8 +109,8 @@ pub fn fit_within(w: u32, h: u32, max: u32) -> Option<(u32, u32)> {
     if w <= max && h <= max {
         return None;
     }
-    let scale = max as f64 / w.max(h) as f64;
-    let fit = |v: u32| ((v as f64 * scale).round() as u32).max(1);
+    let scale = f64::from(max) / f64::from(w.max(h));
+    let fit = |v: u32| ((f64::from(v) * scale).round() as u32).max(1);
     Some((fit(w), fit(h)))
 }
 

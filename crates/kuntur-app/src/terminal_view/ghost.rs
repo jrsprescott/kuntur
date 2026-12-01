@@ -103,7 +103,7 @@ impl Ghost {
             if let Some(dir) = &cwd {
                 with_completer(|c| c.record_visit(dir, now_secs()));
             }
-            self.last_cwd = cwd.clone();
+            self.last_cwd.clone_from(&cwd);
         }
         let Some(line) = pane.prompt_input().filter(|l| l.at_end) else {
             self.shown = None;
@@ -236,11 +236,11 @@ mod tests {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
-    /// PSReadLine aislado para la prueba (sin comillas dobles, como el gancho del prompt):
+    /// `PSReadLine` aislado para la prueba (sin comillas dobles, como el gancho del prompt):
     /// - `SaveNothing`: los comandos de la prueba no van al historial real del usuario
     ///   (`ConsoleHost_history.txt`).
-    /// - `PredictionSource None` (PSReadLine 2.1+; en la 2.0 no existe y se ignora): sin la
-    ///   predicción gris de PSReadLine a la derecha del cursor, que deja `at_end = false` y oculta
+    /// - `PredictionSource None` (`PSReadLine` 2.1+; en la 2.0 no existe y se ignora): sin la
+    ///   predicción gris de `PSReadLine` a la derecha del cursor, que deja `at_end = false` y oculta
     ///   la sugerencia de Kuntur.
     const ISOLATE_PSREADLINE: &str = concat!(
         "Import-Module PSReadLine -ErrorAction SilentlyContinue; ",
@@ -249,7 +249,7 @@ mod tests {
     );
 
     /// Windows PowerShell 5.1 puede tardar en mostrar el primer prompt en un runner de CI cargado
-    /// (las pruebas con ConPTY corren en paralelo): 60 s solo pesan cuando algo falla.
+    /// (las pruebas con `ConPTY` corren en paralelo): 60 s solo pesan cuando algo falla.
     fn wait_until(mut f: impl FnMut() -> bool) -> bool {
         let deadline = Instant::now() + Duration::from_secs(60);
         while Instant::now() < deadline {
@@ -275,7 +275,7 @@ mod tests {
         opts.args.insert(1, "-NoProfile".into());
         let hook = opts.args.pop().expect("el gancho del prompt va al final");
         opts.args.push(format!("{ISOLATE_PSREADLINE}{hook}"));
-        opts.cwd = Some(base.clone());
+        opts.cwd = Some(base);
         let pane = Pane::spawn(opts, || {}).unwrap();
         let mut ghost = Ghost::default();
         assert!(wait_until(|| pane.prompt_input().is_some()));

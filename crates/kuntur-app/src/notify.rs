@@ -4,7 +4,7 @@
 //! pruebas (`cfg(test)`): el usuario puede estar usando la pantalla principal (por ejemplo, jugando).
 //! Se pueden apagar con `alertas = false` en `config.toml`.
 //!
-//! Origen del toast (F11): el instalador MSI registra el AppUserModelID [`APP_ID`] (clave
+//! Origen del toast (F11): el instalador MSI registra el `AppUserModelID` [`APP_ID`] (clave
 //! [`APP_ID_KEY`], con nombre e ícono) y lo pone en el acceso del menú Inicio. Si está registrado,
 //! los toasts dicen "Kuntur". Sin instalar (compilado a mano) Windows no muestra toasts de un AUMID
 //! desconocido: se usa el de PowerShell, que siempre existe, y el toast dice "Windows PowerShell".
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use kuntur_agents::AlertKind;
 use kuntur_config::NotificationSettings;
 
-/// AppUserModelID de Kuntur: el mismo de `wix/main.wxs` (acceso directo y registro).
+/// `AppUserModelID` de Kuntur: el mismo de `wix/main.wxs` (acceso directo y registro).
 pub const APP_ID: &str = "Kuntur.Kuntur";
 /// Nombre que muestra Windows para ese AUMID.
 pub const APP_NAME: &str = "Kuntur";
@@ -107,7 +107,7 @@ fn registry_key_exists() -> bool {
     [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER].into_iter().any(|root| {
         let mut key: HKEY = std::ptr::null_mut();
         // SAFETY: `name` termina en 0 y vive durante la llamada; `key` se cierra si se abrió.
-        let ok = unsafe { RegOpenKeyExW(root, name.as_ptr(), 0, KEY_READ, &mut key) } == ERROR_SUCCESS;
+        let ok = unsafe { RegOpenKeyExW(root, name.as_ptr(), 0, KEY_READ, &raw mut key) } == ERROR_SUCCESS;
         if ok {
             // SAFETY: `key` es la clave que abrió la llamada anterior.
             unsafe { RegCloseKey(key) };
@@ -121,7 +121,7 @@ fn registry_key_exists() -> bool {
     false
 }
 
-/// Muestra el toast en un hilo aparte (las llamadas WinRT no deben frenar la UI). Quien llama ya
+/// Muestra el toast en un hilo aparte (las llamadas `WinRT` no deben frenar la UI). Quien llama ya
 /// comprobó `toasts_allowed_now`.
 pub fn show_toast(title: String, body: String) {
     if cfg!(test) {

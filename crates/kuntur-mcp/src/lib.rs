@@ -2,7 +2,7 @@
 //!
 //! - `catalog`: validar servidores, perfiles y la lista de cada sesión; resolver secretos.
 //! - `secrets`: valores secretos en el Administrador de credenciales de Windows.
-//! - `generate`: configuración MCP de cada CLI (Claude Code, Codex, OpenCode) y opciones del agente
+//! - `generate`: configuración MCP de cada CLI (Claude Code, Codex, `OpenCode`) y opciones del agente
 //!   (modelo, esfuerzo, permisos).
 //! - `launch`: archivos temporales de la sesión + la línea que se escribe en la terminal.
 //! - `probe`: "Probar" (lanzar / conectar y hacer `initialize` con tiempo límite).

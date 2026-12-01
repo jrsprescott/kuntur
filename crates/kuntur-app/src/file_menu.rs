@@ -218,7 +218,7 @@ pub fn validate_name(name: &str) -> Result<String, T> {
 }
 
 /// Lo que se escribe en el chat del agente para referirse a `path` (sin Enter): `@ruta` relativa a
-/// la carpeta del agente para los que entienden menciones (Claude Code, Gemini, OpenCode, Qwen); si
+/// la carpeta del agente para los que entienden menciones (Claude Code, Gemini, `OpenCode`, Qwen); si
 /// no, la ruta (entre comillas si tiene espacios). Termina en espacio para seguir escribiendo.
 pub fn chat_reference(agent: &str, path: &str, cwd: Option<&str>, style: PathStyle) -> String {
     let mentions = matches!(agent, "claude" | "gemini" | "opencode" | "qwen");

@@ -3,7 +3,7 @@
 //!
 //! Reglas de los atajos (para no pisar al shell ni a Kuntur):
 //! - **Ctrl+Shift+tecla** (Alt opcional) o una **tecla F** con algún modificador.
-//! - Nada de Ctrl+Alt sin Shift: en teclados en español AltGr = Ctrl+Alt (escribiría `@`, `#`…).
+//! - Nada de Ctrl+Alt sin Shift: en teclados en español `AltGr` = Ctrl+Alt (escribiría `@`, `#`…).
 //! - No se puede usar un atajo de Kuntur (Ctrl+Shift+T/W/B/E/P/U/A/O/R/M/C/V, Ctrl+Shift+Tab…).
 
 use kuntur_config::ShortcutCommand;

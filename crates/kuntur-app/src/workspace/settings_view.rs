@@ -394,7 +394,7 @@ impl Workspace {
                         (t(T::SidePanelIcons).into(), self.settings.sidebar == SidebarMode::Icons),
                     ],
                     |this, i, _window, cx| {
-                        this.set_sidebar(if i == 0 { SidebarMode::Full } else { SidebarMode::Icons }, cx)
+                        this.set_sidebar(if i == 0 { SidebarMode::Full } else { SidebarMode::Icons }, cx);
                     },
                     true,
                     cx,
@@ -600,8 +600,8 @@ impl Workspace {
             .p(px(2.))
             .flex()
             .items_center()
-            .when(on, |d| d.justify_end())
-            .when(enabled, |d| d.cursor_pointer())
+            .when(on, gpui_kit::Styled::justify_end)
+            .when(enabled, gpui_kit::Styled::cursor_pointer)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.settings_panel.selected = row.index();
                 this.change_setting(row, true, window, cx);

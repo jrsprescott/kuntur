@@ -1,12 +1,13 @@
 //! Vista previa (F8, especificación §9 y §14): divide la zona central —terminal a la izquierda,
 //! vista previa a la derecha— con pestañas para varios archivos. Formatos: Markdown, imágenes,
 //! texto/código con números de línea, diff a colores, y PDF/HTML (y Office convertido a PDF con
-//! LibreOffice) en un WebView2 (`wry`) que se crea al abrir una pestaña web y se destruye al cerrar
+//! `LibreOffice`) en un `WebView2` (`wry`) que se crea al abrir una pestaña web y se destruye al cerrar
 //! la última. Los archivos abiertos se recargan solos (`notify`). Con Ctrl+clic, las páginas de esta
 //! PC (`localhost:3000`…) también se abren aquí, con atrás, adelante, recargar y su dirección.
 //!
 //! La lógica (tipo de archivo, lectura, diff, vigilancia) vive en `kuntur-preview`, con pruebas.
 //! El resultado del spike de `wry` está en `docs/plans/f8-spike-wry.md`.
+#![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -136,7 +137,7 @@ struct PreviewTab {
     /// Texto que se vio antes de la última recarga (diff "contra la versión anterior").
     previous: Option<String>,
     web_file: Option<PathBuf>,
-    /// PDF temporal convertido con LibreOffice (se borra al cerrar la pestaña).
+    /// PDF temporal convertido con `LibreOffice` (se borra al cerrar la pestaña).
     temp_pdf: Option<PathBuf>,
 }
 
@@ -184,14 +185,14 @@ impl PreviewTab {
     }
 }
 
-/// Lo que avisa el WebView2 (desde sus propios callbacks) a la vista.
+/// Lo que avisa el `WebView2` (desde sus propios callbacks) a la vista.
 enum WebEvent {
     /// Terminó de cargar una dirección (también al navegar dentro de la página).
     Loaded(String),
     Title(String),
 }
 
-/// El WebView2 de la ventana (uno solo, compartido por las pestañas web).
+/// El `WebView2` de la ventana (uno solo, compartido por las pestañas web).
 struct WebHost {
     view: wry::WebView,
     _context: wry::WebContext,
@@ -212,7 +213,7 @@ pub(super) struct PreviewState {
     _watch_task: Option<Task<()>>,
     web: Rc<RefCell<Option<WebHost>>>,
     next_id: u64,
-    /// LibreOffice: `None` = aún no se buscó.
+    /// `LibreOffice`: `None` = aún no se buscó.
     libreoffice: Option<Option<PathBuf>>,
     /// Prueba de humo: las pestañas nuevas abren en modo diff.
     smoke_diff: bool,
@@ -237,7 +238,7 @@ impl PreviewState {
         self.ratio
     }
 
-    /// Devuelve el teclado a la ventana GPUI si lo tenía el WebView2.
+    /// Devuelve el teclado a la ventana GPUI si lo tenía el `WebView2`.
     fn focus_parent(&self) {
         if let Some(h) = self.web.borrow().as_ref() {
             let _ = h.view.focus_parent();
@@ -259,7 +260,7 @@ fn image_format(path: &Path) -> Option<ImageFormat> {
     })
 }
 
-/// Lee el archivo (en segundo plano). Office → PDF solo si LibreOffice está instalado.
+/// Lee el archivo (en segundo plano). Office → PDF solo si `LibreOffice` está instalado.
 fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path) -> Result<LoadResult, String> {
     let (kind, content) = kuntur_preview::load(path).map_err(|e| e.to_string())?;
     let mut image = None;
@@ -289,7 +290,7 @@ fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path) -> Result
     })
 }
 
-/// Carpeta de datos del WebView2 (si no, crea `kuntur.exe.WebView2` junto al ejecutable).
+/// Carpeta de datos del `WebView2` (si no, crea `kuntur.exe.WebView2` junto al ejecutable).
 fn webview_data_dir() -> Option<PathBuf> {
     Some(kuntur_config::dirs::local_dir().join("WebView2"))
 }
@@ -297,10 +298,10 @@ fn webview_data_dir() -> Option<PathBuf> {
 fn web_rect(b: Bounds<Pixels>) -> wry::Rect {
     use wry::dpi::{LogicalPosition, LogicalSize};
     wry::Rect {
-        position: LogicalPosition::new(f32::from(b.origin.x) as f64, f32::from(b.origin.y) as f64).into(),
+        position: LogicalPosition::new(f64::from(f32::from(b.origin.x)), f64::from(f32::from(b.origin.y))).into(),
         size: LogicalSize::new(
-            f32::from(b.size.width).max(1.0) as f64,
-            f32::from(b.size.height).max(1.0) as f64,
+            f64::from(f32::from(b.size.width).max(1.0)),
+            f64::from(f32::from(b.size.height).max(1.0)),
         )
         .into(),
     }
@@ -313,7 +314,7 @@ impl Workspace {
     /// terminal.
     pub(super) fn watch_links(&self, view: &Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) {
         cx.subscribe_in(view, window, |this, _, ev: &LinkEvent, window, cx| {
-            this.on_link(ev.clone(), window, cx)
+            this.on_link(ev.clone(), window, cx);
         })
         .detach();
     }
@@ -495,7 +496,7 @@ impl Workspace {
                     .image
                     .map(|(format, bytes)| Arc::new(Image::from_bytes(format, bytes)));
                 if r.web_file.is_some() && r.web_file.as_deref() != tab.file() {
-                    tab.temp_pdf = r.web_file.clone();
+                    tab.temp_pdf.clone_from(&r.web_file);
                 }
                 tab.kind = r.kind;
                 tab.web_file = r.web_file;
@@ -655,7 +656,7 @@ impl Workspace {
 
     // ── Visor web (WebView2) ────────────────────────────────────────────────
 
-    /// Crea, navega o destruye el WebView2 según las pestañas: existe solo mientras haya alguna
+    /// Crea, navega o destruye el `WebView2` según las pestañas: existe solo mientras haya alguna
     /// pestaña web (PDF/HTML o página); muestra la activa si es web.
     fn sync_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let any_web = self.preview.tabs.iter().any(PreviewTab::uses_web);
@@ -742,7 +743,7 @@ impl Workspace {
         }
     }
 
-    /// Cada cuadro: el WebView2 se ve solo si la pestaña activa es web y nada de Kuntur tiene que
+    /// Cada cuadro: el `WebView2` se ve solo si la pestaña activa es web y nada de Kuntur tiene que
     /// dibujarse encima (paleta, menú de enlaces, vista de uso): una ventana hija siempre queda por
     /// encima de lo que dibuja GPUI.
     /// Esc con el menú de enlaces abierto lo cierra (antes de que la tecla llegue a la terminal y
@@ -949,7 +950,7 @@ impl Workspace {
                 .child(diff_label)
         });
 
-        let (p1, p2) = (path.clone(), path.clone());
+        let (p1, p2) = (path.clone(), path);
         h_flex()
             .h(px(TOOLBAR))
             .flex_shrink_0()
@@ -1114,7 +1115,7 @@ impl Workspace {
                 },
                 Content::Web | Content::Office if tab.uses_web() => {
                     // El WebView2 se coloca sobre este rectángulo (en píxeles lógicos de la ventana).
-                    let web = self.preview.web.clone();
+                    let web = Rc::clone(&self.preview.web);
                     div()
                         .size_full()
                         .child(
@@ -1127,7 +1128,7 @@ impl Workspace {
                                         let _ = h.view.set_bounds(web_rect(bounds));
                                     }
                                 },
-                                |_, _, _, _| {},
+                                |_, (), _, _| {},
                             )
                             .size_full(),
                         )
@@ -1195,7 +1196,7 @@ impl Workspace {
 
     /// Diff a colores: verde las agregadas, rojo las quitadas, números de línea viejo | nuevo.
     fn render_diff(&self, id: u64, d: &DiffView, c: &UiColors) -> AnyElement {
-        let lines = d.lines.clone();
+        let lines = Rc::clone(&d.lines);
         let (muted, text, accent) = (c.muted, c.text, c.accent);
         let added: Hsla = rgb(0x3fb950).into();
         let removed: Hsla = rgb(0xf85149).into();
@@ -1233,7 +1234,7 @@ impl Workspace {
                         .font_family(mono.clone())
                         .text_size(size)
                         .whitespace_nowrap()
-                        .when_some(bg, |d, bg| d.bg(bg))
+                        .when_some(bg, gpui_kit::Styled::bg)
                         .child(
                             div()
                                 .w(size * 2.6)

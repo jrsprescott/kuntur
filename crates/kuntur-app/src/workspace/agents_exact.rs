@@ -317,7 +317,7 @@ impl Workspace {
                 Answer::Deny => {
                     self.exact
                         .tracker
-                        .apply_signal(&token, Some(ExactState::Reply), None, None, now_secs())
+                        .apply_signal(&token, Some(ExactState::Reply), None, None, now_secs());
                 }
             }
         }
@@ -381,8 +381,7 @@ impl Workspace {
             .agent_rows(cx)
             .into_iter()
             .filter(|r| r.session_id == id)
-            .filter_map(|r| r.exact.and_then(|e| e.suggestions.last().cloned()))
-            .next();
+            .find_map(|r| r.exact.and_then(|e| e.suggestions.last().cloned()));
         match cmd {
             Some(cmd) => self.send_to_dock(id, &cmd, window, cx),
             None => self.show_notice("El agente de esta sesión no sugirió comandos", cx),
@@ -788,7 +787,7 @@ impl Workspace {
                             .bg(c.terminal)
                             .border_1()
                             .border_color(c.border)
-                            .font_family(mono.clone())
+                            .font_family(mono)
                             .text_size(px(11.5))
                             .text_color(c.text)
                             .children(lines),
@@ -922,7 +921,7 @@ impl Workspace {
                     let Ok(mut v) = serde_json::from_str::<serde_json::Value>(line) else {
                         continue;
                     };
-                    if let Some(ms) = v.get("delay_ms").and_then(|d| d.as_u64()) {
+                    if let Some(ms) = v.get("delay_ms").and_then(serde_json::Value::as_u64) {
                         std::thread::sleep(Duration::from_millis(ms));
                     }
                     let pane = v.get("pane").and_then(|p| p.as_str()).unwrap_or("#1").to_string();

@@ -1,5 +1,5 @@
 //! Historial propio de Kuntur: comandos ejecutados, con su carpeta y su hora.
-//! (No lee el historial de PSReadLine.)
+//! (No lee el historial de `PSReadLine`.)
 
 use crate::paths::starts_with_ignore_case;
 

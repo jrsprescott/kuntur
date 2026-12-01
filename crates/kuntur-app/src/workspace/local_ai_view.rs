@@ -1,6 +1,6 @@
 //! "IA local" (ajustes v0.2.1): proveedores de modelos de esta PC (LM Studio, Ollama, Jan,
 //! llama.cpp) en el panel izquierdo, debajo de los agentes instalados. Clic en un modelo:
-//! **OpenCode con este modelo** (configuración de OpenCode de la sesión con el proveedor local, junto
+//! **`OpenCode` con este modelo** (configuración de `OpenCode` de la sesión con el proveedor local, junto
 //! con sus MCP), **Chat rápido** (`lms chat` / `ollama run`, sin Enter) e **Iniciar servidor**.
 //!
 //! La lectura va en el monitor lento (cada 30 s, fuera del hilo de la UI; ver `monitor.rs`) y solo
@@ -168,13 +168,12 @@ impl Workspace {
             self.show_notice(t(T::LocalRemoteTab), cx);
             return None;
         }
-        match target.filter(|t| !self.busy.contains(t)) {
-            Some((sid, docked)) => Some((sid, docked, Duration::ZERO)),
-            None => {
-                self.new_session(window, cx);
-                let sid = self.sessions.active_id()?;
-                Some((sid, false, Duration::from_millis(1_500)))
-            }
+        if let Some((sid, docked)) = target.filter(|t| !self.busy.contains(t)) {
+            Some((sid, docked, Duration::ZERO))
+        } else {
+            self.new_session(window, cx);
+            let sid = self.sessions.active_id()?;
+            Some((sid, false, Duration::from_millis(1_500)))
         }
     }
 
@@ -223,7 +222,7 @@ impl Workspace {
         .detach();
     }
 
-    /// "OpenCode con este modelo": abre OpenCode en la sesión con su configuración generada (el
+    /// "`OpenCode` con este modelo": abre `OpenCode` en la sesión con su configuración generada (el
     /// proveedor local más los MCP de la sesión, en un solo archivo; nunca la configuración global).
     fn open_opencode_with(&mut self, model: LocalModel, server: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.close_local_menu(cx);
@@ -307,7 +306,7 @@ impl Workspace {
                 cx.notify();
             });
             // Lectura completa con el servidor ya encendido (modelos y cargados).
-            let _ = this.update(cx, |w, cx| w.refresh_local_ai(cx));
+            let _ = this.update(cx, super::Workspace::refresh_local_ai);
         })
         .detach();
     }

@@ -21,7 +21,7 @@ pub const LOCAL_PROVIDERS: [&str; 9] = [
     "local",
 ];
 
-/// ¿El modelo corre en la PC? Por su prefijo `proveedor/` (como los registra OpenCode) o por una
+/// ¿El modelo corre en la PC? Por su prefijo `proveedor/` (como los registra `OpenCode`) o por una
 /// dirección local (`localhost`, `127.0.0.1`).
 pub fn is_local_model(model: &str) -> bool {
     let lower = model.trim().to_ascii_lowercase();

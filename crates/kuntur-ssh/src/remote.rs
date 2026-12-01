@@ -62,8 +62,7 @@ impl RemoteSession {
     pub fn is_connected(&self) -> bool {
         self.conn
             .try_lock()
-            .map(|c| c.as_ref().is_some_and(|c| !c.is_closed()))
-            .unwrap_or(false)
+            .is_ok_and(|c| c.as_ref().is_some_and(|c| !c.is_closed()))
     }
 
     /// Árbol remoto por SFTP sobre la conexión viva (F7). **Bloquea**: llamarlo fuera del hilo de
@@ -84,7 +83,7 @@ impl RemoteSession {
             return Ok(fs.clone());
         }
         let fs = Arc::new(block(conn.open_sftp(self.target.destination()))?);
-        *cached = Some((conn, fs.clone()));
+        *cached = Some((conn, Arc::clone(&fs)));
         Ok(fs)
     }
 
@@ -229,7 +228,7 @@ impl RemoteTerminal {
         let size = *self.size.lock().unwrap();
         let command = self.cwd().map(|d| shell_in_dir(&d));
         let channel = match conn
-            .open_terminal(size.cols as u32, size.rows as u32, command.as_deref())
+            .open_terminal(u32::from(size.cols), u32::from(size.rows), command.as_deref())
             .await
         {
             Ok(c) => c,
@@ -245,7 +244,8 @@ impl RemoteTerminal {
         // Por si el tamaño cambió mientras se conectaba.
         let now = *self.size.lock().unwrap();
         if now != size {
-            self.console.send(ChannelCmd::Resize(now.cols as u32, now.rows as u32));
+            self.console
+                .send(ChannelCmd::Resize(u32::from(now.cols), u32::from(now.rows)));
         }
 
         match self.pump(channel, rx, &conn).await {
@@ -276,13 +276,13 @@ impl RemoteTerminal {
         loop {
             tokio::select! {
                 msg = read.wait() => match msg {
-                    Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
+                    Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => {
                         if let Some(dir) = scanner.feed(&data) {
                             *self.cwd.lock().unwrap() = Some(dir);
                         }
                         self.console.output(data.to_vec());
                     }
-                    Some(ChannelMsg::ExitStatus { .. }) | Some(ChannelMsg::ExitSignal { .. }) => exited = true,
+                    Some(ChannelMsg::ExitStatus { .. } | ChannelMsg::ExitSignal { .. }) => exited = true,
                     Some(ChannelMsg::Close) | None => break,
                     Some(_) => {}
                 },
@@ -326,7 +326,7 @@ impl Transport for RemoteTerminal {
     fn resize(&self, size: GridSize) -> anyhow::Result<()> {
         *self.size.lock().unwrap() = size;
         self.console
-            .send(ChannelCmd::Resize(size.cols as u32, size.rows as u32));
+            .send(ChannelCmd::Resize(u32::from(size.cols), u32::from(size.rows)));
         Ok(())
     }
 

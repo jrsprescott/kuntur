@@ -169,7 +169,7 @@ pub fn download(
         .or((installer.size > 0).then_some(installer.size));
     let reader = resp.into_body().into_with_config().limit(INSTALLER_LIMIT).reader();
     save_verified(reader, dir, &installer.name, &installer.sha256, cancel, |n| {
-        progress(n, total)
+        progress(n, total);
     })
 }
 

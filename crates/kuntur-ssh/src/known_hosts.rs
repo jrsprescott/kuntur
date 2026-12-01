@@ -3,6 +3,10 @@
 //! Se consultan varios archivos: el de OpenSSH del usuario (`~/.ssh/known_hosts`, **solo lectura**:
 //! así un servidor que ya se usaba con `ssh` no vuelve a preguntar) y el de Kuntur
 //! (`%APPDATA%\Kuntur\known_hosts`), que es el único donde Kuntur escribe.
+#![expect(
+    clippy::unreadable_literal,
+    reason = "constantes de SHA-1 tal como las escribe la especificación"
+)]
 
 use std::path::{Path, PathBuf};
 
@@ -180,7 +184,7 @@ mod tests {
         let mut out = String::new();
         for chunk in data.chunks(3) {
             let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-            let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+            let n = u32::from(b[0]) << 16 | u32::from(b[1]) << 8 | u32::from(b[2]);
             for i in 0..4 {
                 if i <= chunk.len() {
                     out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
