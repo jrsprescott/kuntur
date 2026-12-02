@@ -1,8 +1,8 @@
 # Estado del proyecto — nota de traspaso
 
-> Última actualización: 2026-12-01. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
+> Última actualización: 2026-12-02. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
 
-## Para retomar (2026-12-01)
+## Para retomar (2026-12-02)
 - **Publicadas:** 0.2.0, 0.2.1 y **0.2.2** (Releases de GitHub, preliminares). El actualizador de la app avisa de
   las versiones nuevas. La 0.2.2 salió del merge del PR #4 (`5f49edd`); MSI SHA-256
   `8FB8703C995B625015A6BB6775A78AA7E1FDEA0C27443779C84945F398E34BE3`.
@@ -42,6 +42,11 @@
     0 advertencias con `clippy -- -D warnings` (regla de `CLAUDE.md`). Decimal → entero en la app con `crate::num`.
   - Pendiente: probar a mano la tarjeta de uso con datos reales, arrastrar los bordes sobre el visor web y Ctrl+clic
     en un servidor local; medir la CPU en reposo antes/después (`smoke.ps1 -Measure`).
+- **0.2.7** (PR #19 integrado + PR de versión `release/v0.2.7`): los accesos del MSI ya no llevan `Icon=` y toman
+  el ícono de `kuntur.exe`. Antes apuntaban a `C:\Windows\Installer\{ProductCode}\KunturIco`, que se borra en cada
+  actualización (`Product Id='*'`), y el acceso anclado a la barra de tareas (copia que Windows no actualiza) quedaba
+  en blanco. Quien lo ancló con una versión anterior lo desancla y lo vuelve a anclar una vez. Nunca reemplazar el
+  MSI de una versión ya publicada: con la misma versión MajorUpgrade no la detecta y quedan dos instalaciones.
 - **Firma:** SignPath Foundation **rechazó** la solicitud (2026-11-25): el programa pide visibilidad pública
   (estrellas, forks, colaboradores, menciones externas); se puede volver a postular cuando el proyecto la tenga.
   Mientras tanto las versiones salen **sin firma** (SmartScreen: "Editor desconocido"; el actualizador igual

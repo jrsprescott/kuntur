@@ -6,6 +6,8 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.2.7] — El ícono anclado a la barra de tareas ya no queda en blanco
+
 ### Fixed
 - **Taskbar pin keeps its icon after updating.** The Start menu and desktop shortcuts now take the icon from
   `kuntur.exe` instead of the installer's per-version cache (`C:\Windows\Installer\{ProductCode}\`). A copy pinned to
