@@ -6,6 +6,12 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+### Fixed
+- **Taskbar pin keeps its icon after updating.** The Start menu and desktop shortcuts now take the icon from
+  `kuntur.exe` instead of the installer's per-version cache (`C:\Windows\Installer\{ProductCode}\`). A copy pinned to
+  the taskbar used to show a blank page after each update, because that folder is removed with the old version. Pins
+  made before this release still need to be unpinned and pinned again once.
+
 ## [0.2.6] — El uso de cada agente a la vista, páginas locales dentro de Kuntur y paneles a tu medida
 
 ### Added
