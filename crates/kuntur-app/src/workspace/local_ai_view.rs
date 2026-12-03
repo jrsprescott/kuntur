@@ -14,6 +14,7 @@ use kuntur_agents::local::{self, LocalModel, LocalProvider, ProviderStatus};
 use super::side_panel::icon_badge;
 use super::*;
 use crate::i18n::{T, t};
+use crate::menu::Row;
 
 /// Modelos por proveedor que se muestran en el panel (el resto, en "+N más" y en la paleta).
 const MAX_MODELS: usize = 5;
@@ -509,59 +510,25 @@ impl Workspace {
     pub(super) fn render_local_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.local_ai.menu.as_ref()?;
         let c = self.colors.clone();
-        let hover = c.hover;
         let opencode = self.installed.iter().any(|id| id == "opencode") || self.local_ai.smoke;
         let model = menu.model.clone();
         let server = menu.server;
-        let item = |id: &'static str, label: SharedString, enabled: bool| {
-            h_flex()
-                .id(id)
-                .h(px(28.))
-                .px(px(10.))
-                .items_center()
-                .rounded(px(6.))
-                .text_size(px(12.5))
-                .map(|d| {
-                    if enabled {
-                        d.cursor_pointer().hover(move |s| s.bg(hover))
-                    } else {
-                        d.text_color(c.muted.opacity(0.6))
-                    }
-                })
-                .child(label)
+        let item = |id: &'static str, label: &'static str, icon: IconName, enabled: bool| {
+            Row::new(id, label).icon(icon).enabled(enabled).render(&c)
         };
         let title = format!("{} · {}", local::short_name(&model), model.provider.name());
-        let mut list = v_flex()
-            .id("local-menu")
+        let mut list = crate::menu::panel("local-menu", &c)
             .absolute()
             .left(menu.position.x)
             .top(menu.position.y)
             .w(px(MENU_W))
-            .p(px(4.))
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .rounded(px(8.))
-            .shadow(crate::motion::popover_shadow(c.light))
-            .occlude()
-            .text_color(c.text)
             .font_family(self.ui_font.clone())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .px(px(10.))
-                    .py(px(5.))
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(title),
-            );
+            .child(crate::menu::header(&c).child(title));
         let m1 = model.clone();
         let open = item(
             "local-opencode",
-            t(T::LocalOpenCode).into(),
+            t(T::LocalOpenCode),
+            IconName::Terminal,
             opencode && !self.local_ai.busy,
         );
         list = list.child(if opencode {
@@ -574,15 +541,20 @@ impl Workspace {
         if model.provider.chat_line(&model.id, ShellFlavor::PowerShell).is_some() {
             let m2 = model.clone();
             list = list.child(
-                item("local-chat", t(T::LocalChat).into(), !self.local_ai.busy)
+                item("local-chat", t(T::LocalChat), IconName::Bot, !self.local_ai.busy)
                     .on_click(cx.listener(move |this, _, window, cx| this.local_chat(m2.clone(), window, cx))),
             );
         }
         if !server && model.provider.start_server().is_some() {
             let provider = model.provider;
             list = list.child(
-                item("local-start", t(T::LocalStartServer).into(), !self.local_ai.busy)
-                    .on_click(cx.listener(move |this, _, _, cx| this.local_start_server(provider, cx))),
+                item(
+                    "local-start",
+                    t(T::LocalStartServer),
+                    IconName::Play,
+                    !self.local_ai.busy,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.local_start_server(provider, cx))),
             );
         }
         Some(

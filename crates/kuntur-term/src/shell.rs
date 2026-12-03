@@ -71,6 +71,8 @@ pub struct Block {
     pub input: Option<AbsPoint>,
     /// Cuánto tardó (de Enter o la marca `C` a la marca `D`).
     pub duration: Option<Duration>,
+    /// Salida oculta: solo se ve el encabezado (ver [`crate::fold`]).
+    pub folded: bool,
 }
 
 /// Bloques recordados como máximo (los más viejos se olvidan).
@@ -146,6 +148,7 @@ impl ShellState {
                             command: self.running_command.take(),
                             input: self.running_input.take(),
                             duration,
+                            folded: false,
                         });
                         if self.blocks.len() > MAX_BLOCKS {
                             self.blocks.remove(0);
@@ -185,6 +188,38 @@ impl ShellState {
     }
 
     /// ¿Está en el prompt esperando lo que escribe el usuario?
+    /// Pliega o despliega el bloque que empieza en `start`. `None` si no hay tal bloque o no tuvo
+    /// salida; si no, si quedó plegado.
+    pub fn toggle_fold(&mut self, start: i64) -> Option<bool> {
+        let block = self.blocks.iter_mut().find(|b| b.start == start && b.output <= b.end)?;
+        block.folded = !block.folded;
+        Some(block.folded)
+    }
+
+    /// Pliega o despliega todos los bloques.
+    pub fn set_all_folded(&mut self, folded: bool) {
+        for b in &mut self.blocks {
+            b.folded = folded && b.output <= b.end;
+        }
+    }
+
+    /// Líneas ocultas por los bloques plegados: `(primera, última)` de cada salida, en orden.
+    pub fn hidden(&self) -> Vec<(i64, i64)> {
+        self.blocks
+            .iter()
+            .filter(|b| b.folded && b.output <= b.end)
+            .map(|b| (b.output, b.end))
+            .collect()
+    }
+
+    /// El comando que corre ahora (enviado desde el prompt): su primera línea y cuánto lleva.
+    pub fn running(&self, now: Instant) -> Option<(i64, Duration)> {
+        if self.phase != ShellPhase::Running {
+            return None;
+        }
+        Some((self.running_from?, now.saturating_duration_since(self.running_since?)))
+    }
+
     pub fn at_input(&self) -> Option<AbsPoint> {
         (self.phase == ShellPhase::Input).then_some(self.input_start).flatten()
     }
@@ -242,6 +277,7 @@ mod tests {
                 command: None,
                 input: Some(p(0, 7)),
                 duration: s.blocks[0].duration,
+                folded: false,
             }]
         );
         // Enter en una línea vacía (sin `D` del shell) no deja bloque; `cls` los borra.
@@ -269,5 +305,51 @@ mod tests {
         s.command_sent_at(p(3, 7), None, t0 + Duration::from_secs(10));
         s.apply_at(ShellMark::CommandEnd(Some(1)), p(5, 0), t0 + Duration::from_secs(12));
         assert_eq!(s.blocks[1].duration, Some(Duration::from_secs(2)));
+    }
+
+    /// Plegar un comando oculta su salida (no su encabezado); uno sin salida no se pliega.
+    #[test]
+    fn plegar_y_desplegar_un_comando() {
+        let mut s = ShellState::default();
+        let t0 = Instant::now();
+        // Comando 1: prompt en 0, salida 1..=4. Comando 2: prompt en 5, sin salida.
+        s.apply_at(ShellMark::PromptStart, p(0, 0), t0);
+        s.apply_at(ShellMark::InputStart, p(0, 7), t0);
+        s.command_sent_at(p(0, 9), None, t0);
+        s.apply_at(ShellMark::CommandEnd(Some(0)), p(5, 0), t0);
+        s.apply_at(ShellMark::PromptStart, p(5, 0), t0);
+        s.apply_at(ShellMark::InputStart, p(5, 7), t0);
+        s.command_sent_at(p(5, 9), None, t0);
+        s.apply_at(ShellMark::CommandEnd(Some(0)), p(6, 0), t0);
+        assert!(s.hidden().is_empty());
+
+        assert_eq!(s.toggle_fold(0), Some(true));
+        assert_eq!(s.hidden(), vec![(1, 4)]);
+        assert_eq!(s.toggle_fold(5), None, "sin salida no hay nada que plegar");
+        assert_eq!(s.toggle_fold(3), None, "no es el comienzo de un bloque");
+        assert_eq!(s.toggle_fold(0), Some(false));
+        assert!(s.hidden().is_empty());
+
+        s.set_all_folded(true);
+        assert_eq!(s.hidden(), vec![(1, 4)]);
+        s.set_all_folded(false);
+        assert!(s.hidden().is_empty());
+    }
+
+    /// El comando que está corriendo: su primera línea y cuánto lleva.
+    #[test]
+    fn comando_en_curso() {
+        let mut s = ShellState::default();
+        let t0 = Instant::now();
+        assert_eq!(s.running(t0), None);
+        s.apply_at(ShellMark::PromptStart, p(2, 0), t0);
+        s.apply_at(ShellMark::InputStart, p(2, 7), t0);
+        s.command_sent_at(p(2, 9), None, t0);
+        assert_eq!(
+            s.running(t0 + Duration::from_secs(7)),
+            Some((2, Duration::from_secs(7)))
+        );
+        s.apply_at(ShellMark::CommandEnd(Some(0)), p(4, 0), t0);
+        assert_eq!(s.running(t0), None);
     }
 }

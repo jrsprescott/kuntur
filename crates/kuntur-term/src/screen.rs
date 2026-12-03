@@ -1,4 +1,5 @@
 use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::vte::ansi::CursorShape;
 
@@ -75,13 +76,30 @@ pub struct Screen {
     pub cursor: Option<(usize, usize)>,
     pub cursor_shape: CursorKind,
     pub default_bg: Rgb8,
+    /// Línea absoluta que muestra cada fila (`None`: fila vacía). Sin comandos plegados son
+    /// seguidas desde [`Self::top`].
+    pub lines: Vec<Option<i64>>,
+    /// Línea absoluta de arriba de la pantalla del emulador (sin contar los pliegues).
+    pub top: i64,
 }
 
 impl Screen {
+    /// La pantalla del emulador tal cual (sin pliegues).
     pub fn capture(emu: &Emulator, pal: &Palette) -> Screen {
+        let top = emu.top_abs_line();
+        let rows = emu.term().screen_lines();
+        let lines = (0..rows).map(|r| Some(top + to_i64(r))).collect();
+        Self::capture_lines(emu, pal, lines)
+    }
+
+    /// Una fila por cada línea absoluta de `lines` (ver [`crate::fold::view_lines`]).
+    pub fn capture_lines(emu: &Emulator, pal: &Palette, lines: Vec<Option<i64>>) -> Screen {
         let term = emu.term();
+        let grid = term.grid();
         let cols = term.columns();
-        let rows = term.screen_lines();
+        let rows = lines.len();
+        let history = to_i64(grid.history_size());
+        let bottom = to_i64(term.screen_lines()) - 1;
         let blank = CellView {
             ch: ' ',
             fg: pal.fg,
@@ -97,68 +115,71 @@ impl Screen {
         let mut hyperlinks: Vec<String> = Vec::new();
 
         let content = term.renderable_content();
-        let offset = i32::try_from(content.display_offset).unwrap_or(i32::MAX);
         let selection = content.selection;
         let cursor = content.cursor;
 
-        for indexed in content.display_iter {
-            let col = indexed.point.column.0;
-            let Ok(row) = usize::try_from(indexed.point.line.0 + offset) else {
+        for (row, abs) in lines.iter().enumerate() {
+            // Línea de la cuadrícula: negativa en el historial.
+            let Some(rel) = abs.map(|a| a - history).filter(|&r| r >= -history && r <= bottom) else {
                 continue;
             };
-            if row >= rows || col >= cols {
-                continue;
-            }
-            let cell = indexed.cell;
-            let flags = cell.flags;
-            let mut fg = pal.resolve(cell.fg);
-            let mut bg = pal.resolve(cell.bg);
-            if flags.contains(Flags::INVERSE) {
-                std::mem::swap(&mut fg, &mut bg);
-            }
-            let selected = selection.is_some_and(|s| s.contains(indexed.point));
-            if selected {
-                bg = pal.selection_bg;
-            }
-            let ch = if flags.contains(Flags::WIDE_CHAR_SPACER) {
-                ' '
-            } else {
-                cell.c
-            };
-            // OSC 8: las rutas y URLs que el programa marcó; se subrayan si se pueden abrir.
-            let hyperlink = cell.hyperlink();
-            let openable = hyperlink
-                .as_ref()
-                .is_some_and(|h| crate::links::osc8_target(h.uri()).is_some());
-            let link = hyperlink.and_then(|h| {
-                let uri = h.uri();
-                let i = hyperlinks.iter().position(|u| u == uri).unwrap_or_else(|| {
-                    hyperlinks.push(uri.to_string());
-                    hyperlinks.len() - 1
+            let grid_line = Line(i32::try_from(rel).unwrap_or(i32::MAX));
+            for col in 0..cols {
+                let point = Point::new(grid_line, Column(col));
+                let cell = &grid[point];
+                let flags = cell.flags;
+                let mut fg = pal.resolve(cell.fg);
+                let mut bg = pal.resolve(cell.bg);
+                if flags.contains(Flags::INVERSE) {
+                    std::mem::swap(&mut fg, &mut bg);
+                }
+                let selected = selection.is_some_and(|s| s.contains(point));
+                if selected {
+                    bg = pal.selection_bg;
+                }
+                let ch = if flags.contains(Flags::WIDE_CHAR_SPACER) {
+                    ' '
+                } else {
+                    cell.c
+                };
+                // OSC 8: las rutas y URLs que el programa marcó; se subrayan si se pueden abrir.
+                let hyperlink = cell.hyperlink();
+                let openable = hyperlink
+                    .as_ref()
+                    .is_some_and(|h| crate::links::osc8_target(h.uri()).is_some());
+                let link = hyperlink.and_then(|h| {
+                    let uri = h.uri();
+                    let i = hyperlinks.iter().position(|u| u == uri).unwrap_or_else(|| {
+                        hyperlinks.push(uri.to_string());
+                        hyperlinks.len() - 1
+                    });
+                    u16::try_from(i).ok()
                 });
-                u16::try_from(i).ok()
-            });
-            cells[row * cols + col] = CellView {
-                ch,
-                fg,
-                bg,
-                bold: flags.contains(Flags::BOLD),
-                italic: flags.contains(Flags::ITALIC),
-                underline: openable || flags.intersects(Flags::ALL_UNDERLINES),
-                wide: flags.contains(Flags::WIDE_CHAR),
-                selected,
-                link,
-            };
+                cells[row * cols + col] = CellView {
+                    ch,
+                    fg,
+                    bg,
+                    bold: flags.contains(Flags::BOLD),
+                    italic: flags.contains(Flags::ITALIC),
+                    underline: openable || flags.intersects(Flags::ALL_UNDERLINES),
+                    wide: flags.contains(Flags::WIDE_CHAR),
+                    selected,
+                    link,
+                };
+            }
         }
+
+        let top = emu.top_abs_line();
+        let row_of = |abs: i64| lines.iter().position(|&l| l == Some(abs));
 
         // Coincidencias de la búsqueda (Ctrl+Shift+F); la selección tiene prioridad.
         for h in emu.search_highlights() {
-            if h.row >= rows {
+            let Some(row) = row_of(top + to_i64(h.row)) else {
                 continue;
-            }
+            };
             let bg = if h.current { SEARCH_CURRENT_BG } else { SEARCH_MATCH_BG };
             for col in h.first_col..=h.last_col.min(cols - 1) {
-                let cell = &mut cells[h.row * cols + col];
+                let cell = &mut cells[row * cols + col];
                 if !cell.selected {
                     cell.bg = bg;
                     cell.fg = SEARCH_FG;
@@ -167,9 +188,10 @@ impl Screen {
         }
 
         let cursor_pos = (cursor.shape != CursorShape::Hidden)
-            .then(|| (cursor.point.column.0, cursor.point.line.0 + offset))
-            .and_then(|(c, r)| usize::try_from(r).ok().map(|r| (c, r)))
-            .filter(|&(c, r)| r < rows && c < cols);
+            .then(|| row_of(i64::from(cursor.point.line.0) + history))
+            .flatten()
+            .map(|r| (cursor.point.column.0, r))
+            .filter(|&(c, _)| c < cols);
 
         Screen {
             cols,
@@ -179,7 +201,14 @@ impl Screen {
             cursor: cursor_pos,
             cursor_shape: CursorKind::from_shape(cursor.shape),
             default_bg: pal.bg,
+            lines,
+            top,
         }
+    }
+
+    /// Fila de la pantalla que muestra la línea absoluta `abs`, si se ve.
+    pub fn row_of_line(&self, abs: i64) -> Option<usize> {
+        self.lines.iter().position(|&l| l == Some(abs))
     }
 
     pub fn cell(&self, col: usize, row: usize) -> &CellView {
@@ -190,6 +219,10 @@ impl Screen {
         let s: String = (0..self.cols).map(|c| self.cell(c, row).ch).collect();
         s.trim_end().to_string()
     }
+}
+
+fn to_i64(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]
@@ -239,6 +272,34 @@ mod tests {
         assert!(s.cell(0, 0).selected && s.cell(1, 0).selected);
         assert!(!s.cell(2, 0).selected);
         assert_eq!(s.cell(0, 0).bg, pal.selection_bg);
+    }
+
+    /// Con comandos plegados la pantalla muestra líneas salteadas: cada fila dice qué línea
+    /// absoluta muestra, y el cursor y la selección se ubican en su fila nueva.
+    #[test]
+    fn captura_lineas_salteadas() {
+        let pal = Palette::dark();
+        let mut emu = Emulator::new(GridSize::new(10, 4));
+        emu.feed(b"cero\r\nuno\r\ndos\r\ntres");
+        emu.start_selection(
+            crate::SelectionKind::Simple,
+            0,
+            3,
+            alacritty_terminal::index::Side::Left,
+        );
+        emu.update_selection(1, 3, alacritty_terminal::index::Side::Right);
+        let s = Screen::capture_lines(&emu, &pal, vec![Some(0), Some(3), None, None]);
+        assert_eq!(s.row_text(0), "cero");
+        assert_eq!(s.row_text(1), "tres");
+        assert_eq!(s.row_text(2), "");
+        assert_eq!(s.cursor, Some((4, 1)));
+        assert!(s.cell(0, 1).selected && !s.cell(0, 0).selected);
+        assert_eq!(s.row_of_line(3), Some(1));
+        assert_eq!(s.row_of_line(1), None);
+        // Sin pliegues: la de siempre.
+        let s = Screen::capture(&emu, &pal);
+        assert_eq!(s.row_text(3), "tres");
+        assert_eq!(s.lines, vec![Some(0), Some(1), Some(2), Some(3)]);
     }
 
     #[test]

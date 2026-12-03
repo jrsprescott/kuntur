@@ -1,0 +1,37 @@
+# Claro · Aluminio
+name = "Claro · Aluminio"
+
+[fonts]
+ui = "Inter"
+mono = "JetBrains Mono"
+size = 13
+
+[ui]
+window_gradient = ["#ececef", "#e8e8ec"]
+titlebar = "#ececef"
+surface = "#ececef"
+surface_2 = "#e2e2e7"
+border = "#d6d6dc"
+popover = "#ffffff"
+text = "#1d1d1f"
+muted = "#5f5f67"
+accent = "#0066d6"
+accent_2 = "#8e3fbf"
+ok = "#1f7a35"
+warn = "#9a5b00"
+error = "#c4122f"
+terminal_bg = "#ffffff"
+
+[ansi]
+colors = ["#1d1d1f","#c4122f","#1f7a35","#8a5a00","#0066d6","#8e3fbf","#0e6f86","#d1d1d6",
+          "#5f5f67","#d7263d","#248a3d","#9a6a00","#1a73e8","#9f50d0","#127f99","#ffffff"]
+
+[syntax]
+keyword = "#9b2393"
+function = "#326d74"
+string = "#c41a16"
+comment = "#6c7680"
+number = "#1c00cf"
+type = "#0b4f79"
+variable = "#1d1d1f"
+operator = "#5f5f67"

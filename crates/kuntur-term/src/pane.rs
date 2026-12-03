@@ -529,28 +529,6 @@ impl Pane {
         self.with_emulator(|e| e.scroll_to_abs_line(i64::try_from(line).unwrap_or(i64::MAX)));
     }
 
-    /// Bloques visibles en pantalla: (fila inicial, fila final, código de salida), recortados a
-    /// las filas visibles.
-    pub fn visible_blocks(&self) -> Vec<(usize, usize, Option<i32>)> {
-        let blocks = self
-            .shell
-            .lock()
-            .expect("mutex envenenado: otro hilo entró en pánico")
-            .blocks
-            .clone();
-        self.with_emulator(|e| {
-            let rows = i64::try_from(e.term().screen_lines()).unwrap_or(i64::MAX);
-            blocks
-                .iter()
-                .filter_map(|b| {
-                    let (top, bottom) = (e.abs_to_row(b.start), e.abs_to_row(b.end));
-                    let row = |r: i64| usize::try_from(r).unwrap_or(0);
-                    (bottom >= 0 && top < rows).then(|| (row(top.max(0)), row(bottom.min(rows - 1)), b.exit))
-                })
-                .collect()
-        })
-    }
-
     /// Lo que el usuario lleva escrito en el prompt; `None` si el shell no está esperando entrada
     /// (corre un comando, `claude`, `vim`…), si no informa marcas OSC 133 o si no se puede leer.
     pub fn prompt_input(&self) -> Option<InputLine> {
@@ -572,21 +550,82 @@ impl Pane {
         }
     }
 
-    /// Bloque (comando terminado) que ocupa la fila visible `row`.
-    pub fn block_at_row(&self, row: usize) -> Option<Block> {
-        let blocks = self
-            .shell
+    /// Bloque (comando terminado) que contiene la línea absoluta `line`.
+    pub fn block_at_line(&self, line: i64) -> Option<Block> {
+        self.shell
             .lock()
             .expect("mutex envenenado: otro hilo entró en pánico")
             .blocks
-            .clone();
+            .iter()
+            .rev()
+            .find(|b| (b.start..=b.end).contains(&line))
+            .cloned()
+    }
+
+    /// Los comandos terminados y el que corre ahora (su primera línea y cuánto lleva).
+    pub fn blocks_and_running(&self) -> (Vec<Block>, Option<(i64, Duration)>) {
+        let shell = self.shell.lock().expect("mutex envenenado: otro hilo entró en pánico");
+        (shell.blocks.clone(), shell.running(std::time::Instant::now()))
+    }
+
+    /// Pliega o despliega la salida del comando que empieza en `start` (ver [`crate::fold`]).
+    /// `None` si no hay tal comando o no tuvo salida; si no, si quedó plegado.
+    pub fn toggle_fold(&self, start: i64) -> Option<bool> {
+        self.shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .toggle_fold(start)
+    }
+
+    /// Pliega o despliega todos los comandos.
+    pub fn set_all_folded(&self, folded: bool) {
+        self.shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .set_all_folded(folded);
+    }
+
+    /// Línea absoluta que va en cada fila de la pantalla, saltando la salida de los comandos
+    /// plegados. Sin pliegues (o con un programa a pantalla completa o que usa el mouse) es la
+    /// pantalla del emulador tal cual.
+    pub fn view_lines(&self) -> Vec<Option<i64>> {
+        let hidden = self
+            .shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .hidden();
+        self.with_emulator(|e| view_of(e, &hidden))
+    }
+
+    /// La pantalla lista para dibujar, con los pliegues aplicados.
+    pub fn capture(&self, palette: &crate::Palette) -> crate::Screen {
+        let lines = self.view_lines();
         self.with_emulator(|e| {
-            let row = i64::try_from(row).unwrap_or(i64::MAX);
-            blocks
-                .into_iter()
-                .rev()
-                .find(|b| (e.abs_to_row(b.start)..=e.abs_to_row(b.end)).contains(&row))
+            e.search_refresh();
+            crate::Screen::capture_lines(e, palette, lines)
         })
+    }
+
+    /// Desplaza el historial `lines` líneas visibles (positivo = hacia arriba), saltando la
+    /// salida de los comandos plegados.
+    pub fn scroll_lines(&self, lines: i32) {
+        let hidden = self
+            .shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .hidden();
+        self.with_emulator(|e| {
+            if hidden.is_empty() {
+                e.scroll(lines);
+                return;
+            }
+            let Some(top) = view_of(e, &hidden).into_iter().flatten().next() else {
+                return;
+            };
+            let last = e.last_abs_line();
+            let target = crate::fold::step(&hidden, top, -i64::from(lines), last);
+            e.scroll_to_abs_line(target);
+        });
     }
 
     /// El último bloque (el comando terminado más reciente).
@@ -665,6 +704,20 @@ impl Drop for Pane {
     fn drop(&mut self) {
         self.transport.kill();
     }
+}
+
+/// Ver [`Pane::view_lines`].
+fn view_of(e: &Emulator, hidden: &[(i64, i64)]) -> Vec<Option<i64>> {
+    let rows = e.term().screen_lines();
+    let top = e.top_abs_line();
+    let full_screen = e.mode().contains(TermMode::ALT_SCREEN) || e.mouse_mode().report != crate::MouseReporting::Off;
+    if hidden.is_empty() || full_screen {
+        return (0..rows)
+            .map(|r| Some(top + i64::try_from(r).unwrap_or(i64::MAX)))
+            .collect();
+    }
+    let anchor = (e.display_offset() > 0).then_some(top);
+    crate::fold::view_lines(hidden, e.last_abs_line(), rows, anchor)
 }
 
 #[cfg(test)]
@@ -1008,10 +1061,18 @@ mod tests {
         assert!(wait_until(|| pane.shell_state().finished == 1));
         assert_eq!(pane.shell_state().last_exit, Some(0));
         // El comando enviado con Enter desde Kuntur queda como bloque visible, con su código.
-        let blocks = pane.visible_blocks();
+        let (blocks, running) = pane.blocks_and_running();
         assert_eq!(blocks.len(), 1);
-        assert_eq!(blocks[0].2, Some(0));
-        assert!(blocks[0].1 > blocks[0].0, "comando + salida: {blocks:?}");
+        assert_eq!(blocks[0].exit, Some(0));
+        assert!(blocks[0].end >= blocks[0].output, "comando + salida: {blocks:?}");
+        assert_eq!(running, None);
+        // Plegado: la salida deja de verse y el encabezado sigue.
+        assert_eq!(pane.toggle_fold(blocks[0].start), Some(true));
+        let lines = pane.view_lines();
+        assert!(!lines.contains(&Some(blocks[0].output)), "{lines:?}");
+        assert!(lines.contains(&Some(blocks[0].start)));
+        assert_eq!(pane.toggle_fold(blocks[0].start), Some(false));
+        assert!(pane.view_lines().contains(&Some(blocks[0].output)));
         assert!(wait_until(|| pane.prompt_input().is_some()));
 
         pane.write(b"cmd /c exit 3\r").unwrap();

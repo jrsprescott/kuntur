@@ -25,8 +25,10 @@ valley from above, you see every session at a glance and what each agent is doin
 
 - **Real terminal:** ConPTY + `alacritty_terminal` (colors, truecolor, mouse, alternate screen, bracketed paste,
   OSC 52 clipboard); smart Ctrl+C (copies when there is a selection), Ctrl+V, right-click paste.
-- **Sessions as tabs**, saved and restored; side panel full or icons-only; three themes (**Blue**, **Dark**,
-  **White**) from `themes/*.toml`; command palette (Ctrl+Shift+P).
+- **Sessions as tabs** (Mac-style capsules), saved and restored; the terminal as a floating card; side panel full or
+  icons-only; seven themes (**Grafito**, **Nórdico**, **Cálido**, **Claro**, **Blue**, **Dark**, **White**) from
+  `themes/*.toml`; Spotlight-style palette with recent commands (Ctrl+Shift+P); session overview (Ctrl+Shift+Space);
+  in-app toasts.
 - **Agents panel:** running agents and sub-agents in a compact tree with their current action and exact state
   (working / asking for permission / waiting for you / done) through Claude Code hooks (`kuntur-hook.exe`, a named
   pipe and OSC 7501). Allow or deny from the row, a git worktree per agent, "Send to terminal" for suggested commands.
@@ -43,7 +45,8 @@ valley from above, you see every session at a glance and what each agent is doin
   upload (drag and drop from Explorer), download and a transfer queue. Local and remote are never mixed.
 - **Preview and diff:** paths and URLs in the output are clickable; Markdown, images, SVG, colored diffs, PDF and
   HTML (WebView2) in a split view that reloads on change.
-- **Shell integration:** OSC 133 blocks (a thin mark per command, red on error) and **ghost-text completion** for
+- **Shell integration:** OSC 133 **foldable command blocks** (each command in its own box with ✓/✗, duration and
+  exit code; fold the output to one line; the header stays pinned while you read a long output) and **ghost-text completion** for
   paths, folder memory and per-folder history (Tab or → accepts).
 - **Screenshots for your agent, like Warp:** Ctrl+V with an image in the clipboard attaches it — Claude Code shows
   `[Image #N]`, other agents get the saved PNG path, SSH tabs upload it first — and an agent bar shows thumbnails.
@@ -100,7 +103,10 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 
 | Shortcut | Action |
 |---|---|
-| Ctrl+Shift+P | Command palette (themes, sessions, actions) |
+| Ctrl+Shift+P | Command palette (recent commands, themes, sessions, actions; Ctrl+Enter pastes a command without running it) |
+| Ctrl+Shift+Space | Session overview (type to filter, arrows + Enter to switch) |
+| Space in the Files panel | Quick Look of the selected file |
+| Click on a command's duration label | Fold / unfold its output |
 | Ctrl+, | Settings (themes, language, notifications, updates) |
 | Ctrl+Shift+T / Ctrl+Shift+W | New session / close session |
 | Right-click on "+" (or the arrow next to it) | New session with another shell (PowerShell 7, Windows PowerShell, cmd, Git Bash, WSL) |
@@ -136,7 +142,7 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 
 ## Accessibility
 
-Every panel can be driven from the keyboard, Esc behaves the same everywhere, font size is adjustable and all three
+Every panel can be driven from the keyboard, Esc behaves the same everywhere, font size is adjustable and all seven
 themes meet WCAG AA contrast (checked by a test). Screen readers are **not** supported yet: GPUI does not expose
 an accessibility tree (UI Automation) on Windows.
 

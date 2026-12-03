@@ -10,7 +10,8 @@ use kuntur_term::BlockText;
 use super::*;
 use crate::dock::Slot;
 use crate::i18n::{T, t};
-use crate::terminal_view::BlockEvent;
+use crate::menu::{self, Row};
+use crate::terminal_view::{BlockEvent, BlockFold};
 
 const MENU_WIDTH: f32 = 250.0;
 /// Líneas de salida que se le pasan al agente como máximo (las últimas: ahí suele estar el error).
@@ -23,6 +24,8 @@ pub(super) struct BlockMenu {
     session: u64,
     /// La terminal del bloque es la acoplada.
     docked: bool,
+    /// Si tuvo salida: se puede plegar o desplegar.
+    fold: Option<BlockFold>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +33,12 @@ enum BlockAction {
     CopyCommand,
     CopyOutput,
     SendToAgent,
+    ToggleFold,
+}
+
+/// Texto del ítem de plegado: "Plegar salida" o "Desplegar salida"; ninguno si no tuvo salida.
+fn fold_label(fold: Option<BlockFold>) -> Option<&'static str> {
+    fold.map(|f| t(if f.folded { T::BlockUnfold } else { T::BlockFold }))
 }
 
 /// Mensaje para el agente: el comando, su código y la salida (las últimas líneas) en un bloque de
@@ -77,13 +86,14 @@ impl Workspace {
     /// Escucha los bloques de una terminal (principal o acoplada).
     pub(super) fn watch_blocks(view: &Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) {
         cx.subscribe_in(view, window, |this, view, ev: &BlockEvent, _window, cx| {
-            let BlockEvent::Menu(text, pos) = ev;
+            let BlockEvent::Menu(text, pos, fold) = ev;
             if let Some((session, docked)) = this.locate_terminal(view) {
                 this.block_menu = Some(BlockMenu {
                     text: text.clone(),
                     pos: *pos,
                     session,
                     docked,
+                    fold: *fold,
                 });
                 cx.notify();
             }
@@ -106,7 +116,7 @@ impl Workspace {
 
     /// Agente al que se le puede pasar la salida de un comando de la terminal `docked` de la
     /// sesión: el que corre en la otra terminal de la sesión (su ranura y su nombre).
-    fn agent_for_output(&self, session: u64, docked: bool) -> Option<(bool, String)> {
+    pub(super) fn agent_for_output(&self, session: u64, docked: bool) -> Option<(bool, String)> {
         self.running
             .iter()
             .find(|(s, d, _)| *s == session && *d != docked)
@@ -114,7 +124,7 @@ impl Workspace {
     }
 
     /// Pega la salida en el agente de la sesión (sin Enter) y le da el teclado.
-    fn send_output_to_agent(
+    pub(super) fn send_output_to_agent(
         &mut self,
         session: u64,
         docked: bool,
@@ -145,11 +155,22 @@ impl Workspace {
             return;
         };
         match action {
-            BlockAction::CopyCommand => cx.write_to_clipboard(ClipboardItem::new_string(menu.text.command.clone())),
-            BlockAction::CopyOutput => cx.write_to_clipboard(ClipboardItem::new_string(menu.text.output.clone())),
+            BlockAction::CopyCommand => {
+                cx.write_to_clipboard(ClipboardItem::new_string(menu.text.command.clone()));
+                self.show_toast(super::toast_view::Toast::confirm(t(T::ToastCommandCopied)), cx);
+            }
+            BlockAction::CopyOutput => {
+                cx.write_to_clipboard(ClipboardItem::new_string(menu.text.output.clone()));
+                self.show_toast(super::toast_view::Toast::confirm(t(T::ToastOutputCopied)), cx);
+            }
             BlockAction::SendToAgent => {
                 self.send_output_to_agent(menu.session, menu.docked, &menu.text, window, cx);
                 return;
+            }
+            BlockAction::ToggleFold => {
+                if let (Some(fold), Some(view)) = (menu.fold, self.terminal(menu.session, menu.docked).cloned()) {
+                    view.update(cx, |v, cx| v.toggle_fold(fold.start, cx));
+                }
             }
         }
         self.focus_active(window, cx);
@@ -169,7 +190,10 @@ impl Workspace {
             .focused_terminal()
             .and_then(|(_, _, v)| v.read(cx).last_block_text());
         match text {
-            Some(text) => cx.write_to_clipboard(ClipboardItem::new_string(text.output)),
+            Some(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.output));
+                self.show_toast(super::toast_view::Toast::confirm(t(T::ToastOutputCopied)), cx);
+            }
             None => self.show_notice(t(T::BlockNone), cx),
         }
     }
@@ -210,6 +234,9 @@ impl Workspace {
                 t(T::BlockCopyOutput).to_string(),
             ),
         ];
+        if let Some(label) = fold_label(menu.fold) {
+            items.push((BlockAction::ToggleFold, IconName::ChevronsUpDown, label.to_string()));
+        }
         if let Some((_, name)) = &agent {
             items.push((
                 BlockAction::SendToAgent,
@@ -217,23 +244,14 @@ impl Workspace {
                 format!("{} {name}", t(T::BlockSendToAgent)),
             ));
         }
-        let hover = c.hover;
         let rows: Vec<AnyElement> = items
             .into_iter()
             .enumerate()
             .map(|(n, (action, icon, label))| {
-                h_flex()
-                    .id(("block-menu-item", n))
-                    .h(px(28.))
-                    .px(px(10.))
-                    .gap(px(8.))
-                    .items_center()
-                    .rounded(px(5.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
+                Row::new(("block-menu-item", n), label)
+                    .icon(icon)
+                    .render(&c)
                     .on_click(cx.listener(move |this, _, window, cx| this.run_block_action(action, window, cx)))
-                    .child(Icon::new(icon).size(px(14.)).text_color(c.muted))
-                    .child(label)
                     .into_any_element()
             })
             .collect();
@@ -245,29 +263,15 @@ impl Workspace {
             let _ = write!(status, "  ·  {}: {code}", t(T::BlockExitCode));
         }
         let title = menu.text.command.lines().next().unwrap_or_default().to_string();
-        let panel = v_flex()
-            .id("block-menu")
+        let panel = menu::panel("block-menu", &c)
             .absolute()
             .left(menu.pos.x)
             .top(menu.pos.y)
             .w(px(MENU_WIDTH))
-            .p(px(4.))
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .rounded(px(8.))
-            .shadow(crate::motion::popover_shadow(c.light))
-            .occlude()
-            .text_size(px(12.5))
-            .text_color(c.text)
             // El comando se corta con elipsis; la duración y el código siempre se ven.
             .child(
-                h_flex()
-                    .px(px(10.))
-                    .py(px(4.))
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .whitespace_nowrap()
+                menu::header(&c)
+                    .flex()
                     .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().child(title))
                     .child(div().flex_shrink_0().child(status)),
             )
@@ -297,9 +301,20 @@ impl Workspace {
 mod tests {
     use std::time::Duration;
 
-    use super::{agent_message, duration_label};
+    use super::{agent_message, duration_label, fold_label};
     use crate::i18n::{self, Lang};
+    use crate::terminal_view::BlockFold;
     use kuntur_term::BlockText;
+
+    /// El menú ofrece plegar la salida, o desplegarla si ya está plegada; nada si no tuvo salida.
+    #[test]
+    fn plegar_o_desplegar_desde_el_menu() {
+        i18n::set(Lang::Es);
+        let fold = |folded| Some(BlockFold { start: 4, folded });
+        assert_eq!(fold_label(fold(false)), Some("Plegar salida"));
+        assert_eq!(fold_label(fold(true)), Some("Desplegar salida"));
+        assert_eq!(fold_label(None), None);
+    }
 
     #[test]
     fn el_mensaje_lleva_comando_codigo_y_salida() {

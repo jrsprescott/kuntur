@@ -215,6 +215,11 @@ impl Emulator {
         out
     }
 
+    /// La última línea absoluta (la de abajo de la pantalla sin desplazar).
+    pub fn last_abs_line(&self) -> i64 {
+        to_i64(self.term.grid().history_size()) + to_i64(self.term.screen_lines()) - 1
+    }
+
     /// Línea absoluta que está arriba de la pantalla.
     pub fn top_abs_line(&self) -> i64 {
         to_i64(self.term.grid().history_size()) - to_i64(self.display_offset())
@@ -280,6 +285,33 @@ impl Emulator {
         if let Some(sel) = self.term.selection.as_mut() {
             sel.update(p, side);
         }
+    }
+
+    /// Como [`Self::start_selection`], con la línea absoluta (con comandos plegados, las filas de
+    /// la pantalla no son seguidas).
+    pub fn start_selection_at(&mut self, kind: SelectionKind, col: usize, line: i64, side: Side) {
+        let ty = match kind {
+            SelectionKind::Simple => SelectionType::Simple,
+            SelectionKind::Word => SelectionType::Semantic,
+            SelectionKind::Line => SelectionType::Lines,
+            SelectionKind::Block => SelectionType::Block,
+        };
+        let p = self.abs_point(col, line);
+        self.term.selection = Some(Selection::new(ty, p, side));
+    }
+
+    /// Como [`Self::update_selection`], con la línea absoluta.
+    pub fn update_selection_at(&mut self, col: usize, line: i64, side: Side) {
+        let p = self.abs_point(col, line);
+        if let Some(sel) = self.term.selection.as_mut() {
+            sel.update(p, side);
+        }
+    }
+
+    fn abs_point(&self, col: usize, line: i64) -> Point {
+        let first = -to_i64(self.term.grid().history_size());
+        let rel = (line - to_i64(self.term.grid().history_size())).clamp(first, to_i64(self.term.screen_lines()) - 1);
+        Point::new(Line(i32::try_from(rel).unwrap_or(0)), Column(col))
     }
 
     pub fn clear_selection(&mut self) {
@@ -598,5 +630,20 @@ mod tests {
         // Cortando en medio de una línea larga, queda solo esa parte.
         assert_eq!(emu.text_of_lines(1, 1), "0123456789");
         assert_eq!(emu.text_of_lines(3, 2), "");
+    }
+
+    /// Seleccionar por línea absoluta (lo que usa la pantalla con comandos plegados).
+    #[test]
+    fn selecciona_por_linea_absoluta() {
+        let mut emu = Emulator::new(GridSize::new(10, 3));
+        emu.feed(b"uno\r\ndos\r\ntres\r\ncuatro");
+        // 4 líneas en 3 filas: "uno" quedó en el historial (línea absoluta 0).
+        assert_eq!(emu.last_abs_line(), 3);
+        emu.start_selection_at(SelectionKind::Simple, 0, 0, Side::Left);
+        emu.update_selection_at(2, 0, Side::Right);
+        assert_eq!(emu.selection_text().as_deref(), Some("uno"));
+        emu.start_selection_at(SelectionKind::Simple, 0, 3, Side::Left);
+        emu.update_selection_at(5, 3, Side::Right);
+        assert_eq!(emu.selection_text().as_deref(), Some("cuatro"));
     }
 }

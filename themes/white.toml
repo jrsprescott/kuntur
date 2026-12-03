@@ -8,8 +8,8 @@ size = 13
 
 [ui]
 window_gradient = ["#f6f8fc", "#eef2f8"]
-titlebar = "#ffffff"
-surface = "#ffffff"
+titlebar = "#eef1f5"
+surface = "#eef1f5"
 surface_2 = "#f3f6fa"
 border = "#dbe2ec"
 popover = "#ffffff"
@@ -20,7 +20,7 @@ accent_2 = "#7c3aed"
 ok = "#15803d"
 warn = "#b45309"
 error = "#dc2626"
-terminal_bg = "#fbfcfe"
+terminal_bg = "#ffffff"
 
 [ansi]
 colors = ["#1c2333","#dc2626","#15803d","#b45309","#2563eb","#7c3aed","#0e7490","#e5e7eb",

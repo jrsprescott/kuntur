@@ -26,8 +26,10 @@ valle desde lo alto, ves de un vistazo todas tus sesiones y lo que hace cada age
 
 - **Terminal real:** ConPTY + `alacritty_terminal` (colores, truecolor, mouse, pantalla alterna, pegado entre
   corchetes, portapapeles OSC 52); Ctrl+C inteligente (copia si hay selección), Ctrl+V, pegar con clic derecho.
-- **Sesiones como pestañas**, que se guardan y restauran; panel lateral completo o solo íconos; tres temas
-  (**Blue**, **Dark**, **White**) desde `themes/*.toml`; paleta de comandos (Ctrl+Shift+P).
+- **Sesiones como pestañas** (cápsulas estilo Mac), que se guardan y restauran; la terminal como una tarjeta
+  flotante; panel lateral completo o solo íconos; siete temas (**Grafito**, **Nórdico**, **Cálido**, **Claro**,
+  **Blue**, **Dark**, **White**) desde `themes/*.toml`; paleta tipo Spotlight con los comandos recientes
+  (Ctrl+Shift+P); vista general de sesiones (Ctrl+Shift+Espacio); avisos flotantes dentro de la ventana.
 - **Panel de agentes:** agentes y subagentes en un árbol compacto con su acción actual y su estado exacto
   (trabajando / pide permiso / espera tu respuesta / terminó) gracias a los hooks de Claude Code (`kuntur-hook.exe`,
   un named pipe y OSC 7501). Permitir o rechazar desde la fila, un worktree de git por agente, "Enviar a terminal"
@@ -47,7 +49,8 @@ valle desde lo alto, ves de un vistazo todas tus sesiones y lo que hace cada age
   lo remoto nunca se mezclan.
 - **Vista previa y diff:** las rutas y URLs de la salida se pueden abrir; Markdown, imágenes, SVG, diff a colores,
   PDF y HTML (WebView2) en una vista dividida que se recarga sola.
-- **Integración con el shell:** bloques OSC 133 (una marca fina por comando, roja si falló) y **autocompletado en
+- **Integración con el shell:** **bloques plegables** OSC 133 (cada comando en su recuadro con ✓/✗, duración y
+  código; la salida se pliega a una línea; el encabezado queda fijo arriba mientras se lee una salida larga) y **autocompletado en
   gris** de rutas, memoria de carpetas e historial por carpeta (Tab o → aceptan).
 - **Capturas para tu agente, como en Warp:** Ctrl+V con una imagen en el portapapeles la adjunta — Claude Code
   muestra `[Image #N]`, los demás agentes reciben la ruta del PNG guardado y las pestañas SSH primero la suben —, y
@@ -127,7 +130,10 @@ kuntur/
 
 | Atajo | Acción |
 |---|---|
-| Ctrl+Shift+P | Paleta de comandos (temas, sesiones, acciones) |
+| Ctrl+Shift+P | Paleta de comandos (comandos recientes, temas, sesiones, acciones; Ctrl+Enter pega un comando sin ejecutarlo) |
+| Ctrl+Shift+Espacio | Vista general de sesiones (escribir filtra, flechas + Enter cambia) |
+| Espacio en el panel Archivos | Vistazo rápido del archivo elegido |
+| Clic en la duración de un comando | Plegar / desplegar su salida |
 | Ctrl+, | Configuración (temas, idioma, notificaciones, actualizaciones) |
 | Ctrl+Shift+T / Ctrl+Shift+W | Nueva sesión / cerrar sesión |
 | Clic derecho en "+" (o la flecha de al lado) | Nueva sesión con otro shell (PowerShell 7, Windows PowerShell, cmd, Git Bash, WSL) |
@@ -165,7 +171,7 @@ kuntur/
 ## Accesibilidad
 
 Todos los paneles se manejan con el teclado, Esc funciona igual en todas partes, el tamaño de letra se ajusta y los
-tres temas cumplen el contraste WCAG AA (lo comprueba una prueba). Los lectores de pantalla **todavía no** funcionan:
+siete temas cumplen el contraste WCAG AA (lo comprueba una prueba). Los lectores de pantalla **todavía no** funcionan:
 GPUI no expone un árbol de accesibilidad (UI Automation) en Windows.
 
 ## Contribuir y seguridad

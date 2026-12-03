@@ -9,7 +9,7 @@ size = 13
 [ui]
 window_gradient = ["#1a379a", "#1d43ad", "#1f4fc2"]   # 140° (F11: más oscuro por el contraste WCAG; antes #2156d4 y #3b82f6)
 titlebar = "#09144299"        # rgba(9,20,66,.55)
-surface = "#08144466"
+surface = "#09144299"
 surface_2 = "#ffffff13"
 border = "#ffffff26"
 popover = "#13308a"
@@ -20,7 +20,7 @@ accent_2 = "#93c5fd"
 ok = "#6ee7a0"            # F11: antes #4ade80
 warn = "#fcd34d"          # F11: antes #fbbf24
 error = "#fca5a5"         # F11: antes #f87171
-terminal_bg = "#050e3466"
+terminal_bg = "#040b2ccc"
 
 [ansi]   # 0-7 normales, 8-15 brillantes
 colors = ["#0b1a4a","#f87171","#4ade80","#fbbf24","#60a5fa","#f0abfc","#22d3ee","#dbeafe",

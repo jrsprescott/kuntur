@@ -29,22 +29,21 @@ use kuntur_files::{
 };
 use kuntur_ssh::RemoteSession;
 
+use super::quicklook_view::QuickLookState;
 use super::*;
 use crate::file_menu::{
     MenuAction, MenuContext, MenuEntry, MenuItem, build_menu, chat_reference, python_venv_line, share_menu,
     validate_name,
 };
 use crate::i18n::{T, t};
+use crate::menu::{self, Row};
 
 const ROW: f32 = 24.0;
 /// Sangría por nivel del árbol.
 const INDENT: f32 = 12.0;
 /// Margen izquierdo de las filas (y de la primera guía).
 const ROW_PAD: f32 = 6.0;
-const MENU_W: f32 = 310.0;
-const MENU_ITEM_H: f32 = 26.0;
-const MENU_SEP_H: f32 = 9.0;
-const MENU_PAD: f32 = 4.0;
+const MENU_W: f32 = 350.0;
 /// Imágenes que se abren a la vez con "Abrir en vista previa de imágenes".
 const MAX_GALLERY: usize = 12;
 const IMAGE_EXTS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"];
@@ -134,8 +133,8 @@ pub(super) struct FilesState {
     /// Carpeta de la sesión la última vez que se sincronizó: si la sesión cambia de carpeta, el
     /// panel la sigue.
     follow: Option<String>,
-    tree: Tree,
-    selected: Option<String>,
+    pub(super) tree: Tree,
+    pub(super) selected: Option<String>,
     /// Lectura en curso (se cancela al soltarla).
     task: Option<Task<()>>,
     scroll: UniformListScrollHandle,
@@ -157,6 +156,8 @@ pub(super) struct FilesState {
     cut_jobs: Vec<CutJob>,
     /// Prueba de humo: árbol remoto **sintético** (nunca un servidor real).
     smoke_fs: Option<Arc<dyn FileSystem>>,
+    /// Vistazo rápido (Espacio sobre un archivo; ver `quicklook_view.rs`).
+    pub(super) quicklook: QuickLookState,
 }
 
 impl FilesState {
@@ -184,6 +185,7 @@ impl FilesState {
             agent_groups: Vec::new(),
             cut_jobs: Vec::new(),
             smoke_fs: None,
+            quicklook: QuickLookState::default(),
         }
     }
 }
@@ -272,6 +274,7 @@ impl Workspace {
             self.files.edit = None;
             self.files.confirm_delete = None;
             self.files.task = None;
+            self.files.quicklook.close();
         }
         if cwd.is_some() && cwd != self.files.follow {
             self.files.follow.clone_from(&cwd);
@@ -521,6 +524,9 @@ impl Workspace {
         let ks = &ev.keystroke;
         let m = ks.modifiers;
         let key = ks.key.to_ascii_lowercase();
+        if self.files.quicklook.is_open() {
+            return self.on_quicklook_key(ev, window, cx);
+        }
         if self.files.edit.is_some() {
             self.on_edit_key(&key, m, ks.key_char.as_deref(), cx);
             return true;
@@ -555,14 +561,18 @@ impl Workspace {
             .as_ref()
             .and_then(|p| rows.iter().position(|r| &r.entry.path == p));
         let action = match (m.control, m.shift, m.alt, key.as_str()) {
-            (false, false, false, "up") => {
-                let i = index.map_or(0, |i| i.saturating_sub(1));
-                self.select_row(&rows, i);
+            (false, false, false, "up" | "down") => {
+                self.step_files_selection(key == "down");
                 None
             }
-            (false, false, false, "down") => {
-                let i = index.map_or(0, |i| (i + 1).min(rows.len().saturating_sub(1)));
-                self.select_row(&rows, i);
+            // Vistazo rápido del archivo elegido (local, como Enter → vista previa).
+            (false, false, false, "space") => {
+                if let Some(e) = index.map(|i| rows[i].entry.clone())
+                    && !e.is_dir
+                    && !self.files.remote
+                {
+                    self.open_quicklook(e, window, cx);
+                }
                 None
             }
             (false, false, false, "right") => {
@@ -631,6 +641,22 @@ impl Workspace {
         }
         cx.notify();
         true
+    }
+
+    /// ↑/↓ en el árbol: la fila anterior o siguiente (sin nada elegido, la primera).
+    pub(super) fn step_files_selection(&mut self, down: bool) {
+        let rows = self.files.tree.rows();
+        let index = self
+            .files
+            .selected
+            .as_ref()
+            .and_then(|p| rows.iter().position(|r| &r.entry.path == p));
+        let i = match index {
+            Some(i) if down => (i + 1).min(rows.len().saturating_sub(1)),
+            Some(i) => i.saturating_sub(1),
+            None => 0,
+        };
+        self.select_row(&rows, i);
     }
 
     fn select_row(&mut self, rows: &[TreeRow], index: usize) {
@@ -860,7 +886,7 @@ impl Workspace {
                 if let Some(label) = fs.as_ref().and_then(|f| f.remote_label()) {
                     let text = kuntur_files::share::remote_address(&label, &entry.path);
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    self.files_notice(t(T::NoticePathCopied), cx);
+                    self.show_toast(super::toast_view::Toast::confirm(t(T::NoticePathCopied)), cx);
                 }
             }
             // Próximamente (en gris en el menú).
@@ -893,7 +919,7 @@ impl Workspace {
             MenuAction::Paste => self.paste_into(&entry, cx),
             MenuAction::CopyPath => {
                 cx.write_to_clipboard(ClipboardItem::new_string(entry.path.clone()));
-                self.files_notice(t(T::NoticePathCopied), cx);
+                self.show_toast(super::toast_view::Toast::confirm(t(T::NoticePathCopied)), cx);
             }
             MenuAction::CopyRelativePath => {
                 let rel = self
@@ -903,7 +929,7 @@ impl Workspace {
                     .and_then(|root| self.files.tree.style().relative(root, &entry.path))
                     .unwrap_or_else(|| entry.path.clone());
                 cx.write_to_clipboard(ClipboardItem::new_string(rel));
-                self.files_notice(t(T::NoticePathCopied), cx);
+                self.show_toast(super::toast_view::Toast::confirm(t(T::NoticePathCopied)), cx);
             }
             MenuAction::Rename => self.start_file_rename(entry, window, cx),
             MenuAction::Delete | MenuAction::WarningDelete => {
@@ -1479,6 +1505,7 @@ impl Workspace {
             })
             .detach();
         }
+        Self::smoke_quicklook(window, cx);
     }
 
     // ── Dibujo ──────────────────────────────────────────────────────────────
@@ -1892,10 +1919,10 @@ impl Workspace {
     /// Menú del clic derecho (y su submenú "Compartir ▸"), sobre un fondo que lo cierra al hacer clic
     /// fuera. Se dibuja en la raíz de la ventana.
     pub(super) fn render_file_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let menu = self.files.menu.as_ref()?;
+        let open = self.files.menu.as_ref()?;
         let c = &self.colors;
-        let entries = build_menu(self.menu_context(&menu.entry));
-        let mut share_offset = MENU_PAD;
+        let entries = build_menu(self.menu_context(&open.entry));
+        let mut share_offset = menu::PAD;
         let mut found = false;
         for e in &entries {
             match e {
@@ -1903,28 +1930,31 @@ impl Workspace {
                     found = true;
                     break;
                 }
-                MenuEntry::Item(_) => share_offset += MENU_ITEM_H,
-                MenuEntry::Separator => share_offset += MENU_SEP_H,
+                MenuEntry::Item(_) => share_offset += menu::ROW_H,
+                MenuEntry::Separator => share_offset += menu::SEP_H,
             }
         }
         let rows = entries.iter().enumerate().map(|(i, e)| match e {
-            MenuEntry::Separator => div().h(px(1.)).my(px(4.)).mx(px(6.)).bg(c.border).into_any_element(),
-            MenuEntry::Item(item) => self.menu_row(("menu-item", i), *item, menu.entry.clone(), cx),
+            MenuEntry::Separator => menu::separator(c).into_any_element(),
+            MenuEntry::Item(item) => self.menu_row(("menu-item", i), *item, open.entry.clone(), cx),
         });
-        let list = menu_panel(c).children(rows);
-        let share = (menu.share_open && found).then(|| {
+        let list = menu_panel("file-menu", c).children(rows);
+        let share = (open.share_open && found).then(|| {
             let remote = self.files.remote;
             let sub = share_menu(remote)
                 .into_iter()
                 .enumerate()
-                .map(|(i, item)| self.menu_row(("share-item", i), item, menu.entry.clone(), cx));
+                .map(|(i, item)| self.menu_row(("share-item", i), item, open.entry.clone(), cx));
             anchored()
                 .position(point(
-                    menu.position.x + px(MENU_W - 6.),
-                    menu.position.y + px(share_offset - MENU_PAD),
+                    open.position.x + px(MENU_W - 6.),
+                    open.position.y + px(share_offset - menu::PAD),
                 ))
                 .snap_to_window_with_margin(px(8.))
-                .child(menu_panel(c).w(px(230.)).children(sub))
+                .child(crate::motion::appear(
+                    menu_panel("file-share-menu", c).w(px(230.)).children(sub),
+                    "file-share-appear",
+                ))
         });
         Some(
             deferred(
@@ -1946,7 +1976,7 @@ impl Workspace {
                     )
                     .child(
                         anchored()
-                            .position(menu.position)
+                            .position(open.position)
                             .snap_to_window_with_margin(px(8.))
                             .child(crate::motion::appear(list, "file-menu-appear")),
                     )
@@ -1965,27 +1995,19 @@ impl Workspace {
         entry: FileEntry,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let c = &self.colors;
-        let hover = c.hover;
         let label: SharedString = if item.soon {
             format!("{} {}", t(item.label), t(T::Soon)).into()
         } else {
             t(item.label).into()
         };
-        h_flex()
-            .id(id)
-            .h(px(MENU_ITEM_H))
-            .px(px(12.))
-            .gap(px(16.))
-            .items_center()
-            .rounded(px(5.))
-            .map(|this| {
-                if item.enabled {
-                    this.cursor_pointer().text_color(c.text).hover(move |s| s.bg(hover))
-                } else {
-                    this.text_color(c.muted).opacity(0.55)
-                }
-            })
+        // "Compartir ▸" sigue resaltada mientras su submenú está abierto, como en macOS.
+        let open = item.submenu && self.files.menu.as_ref().is_some_and(|m| m.share_open);
+        Row::new(id, label)
+            .hint(item.shortcut.map(t).unwrap_or_default())
+            .submenu(item.submenu)
+            .selected(open)
+            .enabled(item.enabled)
+            .render(&self.colors)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if let Some(m) = this.files.menu.as_mut() {
                     let open = item.submenu;
@@ -2008,19 +2030,6 @@ impl Workspace {
                     }
                     this.menu_action(item.action, entry.clone(), window, cx);
                 }))
-            })
-            .child(div().flex_1().min_w_0().whitespace_nowrap().child(label))
-            .when_some(item.shortcut, |this, k| {
-                this.child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(px(11.5))
-                        .text_color(c.muted)
-                        .child(t(k)),
-                )
-            })
-            .when(item.submenu, |this| {
-                this.child(Icon::new(IconName::ChevronRight).size(px(12.)).text_color(c.muted))
             })
             .into_any_element()
     }
@@ -2136,21 +2145,9 @@ impl Workspace {
     }
 }
 
-/// Panel del menú (y del submenú): fondo, borde y sombra; los clics dentro no lo cierran.
-fn menu_panel(c: &UiColors) -> Div {
-    v_flex()
-        .w(px(MENU_W))
-        .p(px(MENU_PAD))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(c.border)
-        .bg(c.popover)
-        .shadow(crate::motion::popover_shadow(c.light))
-        .text_size(px(12.5))
-        .text_color(c.text)
-        .occlude()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+/// Panel del menú (y del submenú): el de todos los menús, del ancho del menú de archivos.
+fn menu_panel(id: &'static str, c: &UiColors) -> Stateful<Div> {
+    menu::panel(id, c).w(px(MENU_W))
 }
 
 /// Botón de texto chico (confirmaciones y conflictos).

@@ -153,9 +153,8 @@ impl Workspace {
         let panel = v_flex()
             .h_full()
             .flex_shrink_0()
-            .bg(c.surface)
-            .border_r_1()
-            .border_color(c.border);
+            // Sin borde: la tarjeta de la terminal, con su sombra, ya separa (estilo macOS).
+            .bg(c.surface);
         match self.settings.sidebar {
             SidebarMode::Icons => panel
                 .w(px(PANEL_COMPACT))

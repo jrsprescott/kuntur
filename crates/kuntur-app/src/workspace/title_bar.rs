@@ -1,6 +1,6 @@
-//! Barra de título (34 px): botón del panel · pestañas de sesiones · `+` · espacio de arrastre ·
-//! botones de ícono (Terminal acoplada, Tema, Uso de agentes, Auditoría, Conexiones, MCP, Acciones) ·
-//! botones de Windows.
+//! Barra de título (44 px): botón del panel · pestañas de sesiones (cápsulas, estilo macOS) · `+` ·
+//! espacio de arrastre · botones de ícono (Terminal acoplada, Tema, Uso de agentes, Auditoría,
+//! Conexiones, MCP, Acciones) · botones de Windows.
 #![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 
 use gpui_kit::component::TitleBar;
@@ -8,12 +8,20 @@ use kuntur_agents::AgentState;
 use kuntur_term::progress::Progress;
 
 use super::*;
+use crate::menu::{self, Row};
 
+/// Alto de la barra de título: más que el de gpui-kit (34 px), para que las pestañas de 34 px
+/// floten con aire arriba y abajo. Los paneles que se abren debajo de la barra lo usan de tope.
+pub(super) const TITLE_BAR_HEIGHT: Pixels = px(44.);
 /// Ancho máximo de una pestaña (el nombre se corta con elipsis).
-const TAB_MAX: f32 = 200.0;
-const TAB_HEIGHT: f32 = 26.0;
-/// Ancho máximo del texto de una pestaña (lo demás: ícono, punto de estado, insignia y ×).
+const TAB_MAX: f32 = 220.0;
+const TAB_HEIGHT: f32 = 34.0;
+/// Esquinas de la cápsula.
+const TAB_RADIUS: f32 = 9.0;
+/// Ancho máximo del texto de una pestaña (lo demás: ícono, punto de estado, progreso y ×).
 const TAB_TEXT_MAX: f32 = 118.0;
+/// Barrita de progreso (OSC 9;4) dentro de la pestaña.
+const TAB_PROGRESS_W: f32 = 34.0;
 
 /// Marquesina del título de la pestaña activa (ajustes v0.2): solo se mueve si el texto no entra,
 /// con la ventana enfocada, sin el mouse encima y con `marquesina = true`. Fuera de eso no hay
@@ -32,10 +40,10 @@ impl Render for TabDrag {
         div()
             .h(px(TAB_HEIGHT))
             .max_w(px(TAB_MAX))
-            .px(px(10.))
+            .px(px(12.))
             .flex()
             .items_center()
-            .rounded(px(7.))
+            .rounded(px(TAB_RADIUS))
             .bg(self.bg)
             .border_1()
             .border_color(self.border)
@@ -199,6 +207,7 @@ impl Workspace {
             .collect();
 
         TitleBar::new()
+            .h(TITLE_BAR_HEIGHT)
             .bg(c.titlebar)
             .border_color(c.border)
             .pl(px(TITLE_PAD_LEFT))
@@ -228,8 +237,9 @@ impl Workspace {
                             .id("tabs")
                             .min_w_0()
                             .h_full()
-                            .pl(px(6.))
-                            .gap(px(2.))
+                            // La primera cápsula se alinea con el borde de la tarjeta de la terminal.
+                            .pl(px(crate::motion::CARD_GAP))
+                            .gap(px(6.))
                             .items_center()
                             .overflow_x_scroll()
                             .children(tabs),
@@ -312,9 +322,11 @@ impl Workspace {
             )
     }
 
-    /// Pestaña: ícono, nombre (elipsis a 200 px), punto si sus agentes esperan o trabajan, insignia
-    /// de alertas sin ver (§12) y `×` (visible en la activa y al pasar el mouse). Doble clic renombra;
-    /// clic medio cierra; arrastrarla y soltarla sobre otra la deja en el lugar de esa.
+    /// Pestaña (cápsula): ícono con el color de su shell o agente, nombre (elipsis), punto si sus
+    /// agentes esperan o trabajan (o de alertas sin ver, §12), barrita de progreso (OSC 9;4) y `×`
+    /// (visible en la activa y al pasar el mouse). La activa flota: fondo de la tarjeta de la
+    /// terminal, borde, sombra y raya de acento al pie. Doble clic renombra; clic medio cierra;
+    /// arrastrarla y soltarla sobre otra la deja en el lugar de esa.
     fn render_tab(&self, index: usize, id: u64, name: &str, is_active: bool, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let group: SharedString = format!("tab-{id}").into();
@@ -328,16 +340,8 @@ impl Workspace {
             .find(|e| e.id == id)
             .and_then(|e| Self::session_title(&e.value.view, cx));
         let remote = self.remote_label(id);
-        let tip = tab_tip(name, remote.clone(), title, alerts, progress, index);
-
-        let drag = TabDrag {
-            id,
-            name: name.to_string().into(),
-            bg: c.surface_2,
-            text: c.text,
-            border: c.border,
-        };
-        let accent = c.accent;
+        let icon = self.tab_icon_of(id, remote.is_some());
+        let tip = tab_tip(name, remote, title, alerts, progress, index);
 
         let tab = h_flex()
             .id(("tab", id))
@@ -346,22 +350,72 @@ impl Workspace {
             .flex_shrink_0()
             .max_w(px(TAB_MAX))
             .h(px(TAB_HEIGHT))
-            .pl(px(10.))
-            .pr(px(4.))
-            .gap(px(7.))
+            .pl(px(12.))
+            .pr(px(7.))
+            .gap(px(8.))
             .items_center()
-            .rounded(px(7.))
+            .rounded(px(TAB_RADIUS))
+            .border_1()
             .cursor_pointer()
             .occlude()
             .text_size(px(UI_TEXT))
             .map(|this| {
                 if is_active {
-                    this.bg(c.surface_2).text_color(c.text)
+                    this.border_color(c.border)
+                        .shadow(tab_shadow(c.light))
+                        .text_color(c.text)
                 } else {
-                    this.text_color(c.muted).hover(move |s| s.bg(hover))
+                    this.border_color(transparent_black())
+                        .text_color(c.muted)
+                        .hover(move |s| s.bg(hover))
                 }
             })
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .map(|this| self.wire_tab(this, index, id, name, cx))
+            .child(
+                Icon::new(icon.icon)
+                    .size(px(15.))
+                    .flex_shrink_0()
+                    .text_color(rgb(icon.color)),
+            )
+            .child(self.render_tab_text(id, name, is_active, cx))
+            .children(tab_status(c, state, alerts))
+            .children(progress.map(|p| progress_bar(c, p)))
+            .child(self.render_tab_close(id, is_active, group, cx))
+            .when(is_active, |this| this.child(accent_bar(c)));
+        // La pestaña recién elegida enciende su fondo con un fundido corto.
+        if is_active {
+            crate::motion::highlight(tab, ("tab-highlight", id), c.terminal).into_any_element()
+        } else {
+            tab.into_any_element()
+        }
+    }
+
+    /// Ícono de la pestaña: el agente de su terminal principal, la conexión remota o su shell.
+    fn tab_icon_of(&self, id: u64, remote: bool) -> TabIcon {
+        let shell = self.sessions.get(id).and_then(|e| e.value.shell.as_deref());
+        let agent = self
+            .running
+            .iter()
+            .find(|(sid, docked, _)| *sid == id && !docked)
+            .map(|(_, _, a)| a.agent.as_str());
+        let brand = agent.map(|a| (a, self.catalog.get(a).map_or(EXTRA_AGENT_GRAY, |d| d.color)));
+        tab_icon(shell, remote, brand)
+    }
+
+    /// Mouse de la pestaña: arrastrar para reordenar, clic (doble: renombrar), clic medio (cerrar) y
+    /// clic derecho (menú).
+    fn wire_tab(&self, tab: Stateful<Div>, index: usize, id: u64, name: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let c = &self.colors;
+        let drag = TabDrag {
+            id,
+            name: name.to_string().into(),
+            bg: c.terminal,
+            text: c.text,
+            border: c.border,
+        };
+        let accent = c.accent;
+        tab
             // Reordenar: se arrastra la pestaña y se suelta sobre otra (queda en su lugar).
             .on_drag(drag, |drag, _, _, cx| {
                 cx.stop_propagation();
@@ -377,7 +431,7 @@ impl Workspace {
                 if drag.id == id {
                     s
                 } else {
-                    s.bg(accent.opacity(0.18)).border_1().border_color(accent)
+                    s.bg(accent.opacity(0.18)).border_color(accent)
                 }
             })
             .on_drop(cx.listener(move |this, drag: &TabDrag, _, cx| {
@@ -408,51 +462,119 @@ impl Workspace {
                     cx.notify();
                 }),
             )
-            // Remota: globo (§6, siempre se ve si la pestaña es local o remota).
-            .child(
-                Icon::new(if remote.is_some() {
-                    IconName::Globe
-                } else {
-                    IconName::SquareTerminal
-                })
-                .size(px(14.))
-                .flex_shrink_0(),
-            )
-            .child(self.render_tab_text(id, name, is_active, cx))
-            .when_some(state.filter(|_| alerts == 0), |this, state| {
-                this.child(state_dot(c, state, 6.))
+    }
+
+    /// `×` de la pestaña: siempre en la activa; en las demás, al pasar el mouse.
+    fn render_tab_close(&self, id: u64, is_active: bool, group: SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
+        let c = &self.colors;
+        let hover = c.hover;
+        div()
+            .id(("tab-close", id))
+            .size(px(20.))
+            .flex_shrink_0()
+            .rounded(px(5.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(c.muted)
+            .hover(move |s| s.bg(hover))
+            .when(!is_active, |this| {
+                this.opacity(0.).group_hover(group, |s| s.opacity(1.))
             })
-            .when(alerts > 0, |this| this.child(alert_badge(c, alerts)))
-            .child(
-                div()
-                    .id(("tab-close", id))
-                    .size(px(18.))
-                    .flex_shrink_0()
-                    .rounded(px(5.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(c.muted)
-                    .hover(move |s| s.bg(hover))
-                    .when(!is_active, |this| {
-                        this.opacity(0.).group_hover(group, |s| s.opacity(1.))
-                    })
-                    .tooltip(|window, cx| {
-                        Tooltip::new(crate::i18n::t(crate::i18n::T::TipCloseSession)).build(window, cx)
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.close_session(id, window, cx);
-                    }))
-                    .child(Icon::new(IconName::Close).size(px(12.))),
-            )
-            .when_some(progress, |this, p| this.child(progress_bar(c, p)));
-        // La pestaña recién elegida enciende su fondo con un fundido corto.
-        if is_active {
-            crate::motion::highlight(tab, ("tab-highlight", id), c.surface_2).into_any_element()
+            .tooltip(|window, cx| Tooltip::new(crate::i18n::t(crate::i18n::T::TipCloseSession)).build(window, cx))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.close_session(id, window, cx);
+            }))
+            .child(Icon::new(IconName::Close).size(px(12.)))
+    }
+}
+
+/// Color de un agente propio sin color en `config.toml` (el mismo gris del catálogo).
+const EXTRA_AGENT_GRAY: u32 = 0x8a8f98;
+
+/// Sombra baja de la pestaña activa (flota apenas sobre la barra).
+fn tab_shadow(light: bool) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: hsla(0.0, 0.0, 0.0, if light { 0.08 } else { 0.18 }),
+        offset: point(px(0.0), px(1.0)),
+        blur_radius: px(3.0),
+        spread_radius: px(0.0),
+        inset: false,
+    }]
+}
+
+/// Raya de acento al pie de la pestaña activa.
+fn accent_bar(c: &UiColors) -> Div {
+    div()
+        .absolute()
+        .left(px(12.))
+        .right(px(12.))
+        .bottom(px(-1.))
+        .h(px(2.))
+        .rounded(px(2.))
+        .bg(c.accent)
+}
+
+/// Punto de la pestaña: con alertas sin ver (§12), uno de acento ("el agente terminó"; ámbar si
+/// además está esperando); si no, el del estado de sus agentes.
+fn tab_status(c: &UiColors, state: Option<AgentState>, alerts: u32) -> Option<Div> {
+    if alerts > 0 {
+        let color = if state == Some(AgentState::Waiting) {
+            c.warn
         } else {
-            tab.into_any_element()
-        }
+            c.accent
+        };
+        return Some(div().size(px(7.)).flex_shrink_0().rounded_full().bg(color));
+    }
+    state.map(|s| state_dot(c, s, 6.))
+}
+
+/// Colores del ícono de cada clase de pestaña (0xRRGGBB): fijos, se reconocen en cualquier tema.
+const POWERSHELL_BLUE: u32 = 0x4ea1ff;
+const CMD_SLATE: u32 = 0x8e9aaf;
+const POSIX_PURPLE: u32 = 0xc38cf2;
+const WSL_YELLOW: u32 = 0xe8b730;
+const REMOTE_GREEN: u32 = 0x4cc38a;
+
+/// Ícono de una pestaña y su color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TabIcon {
+    icon: IconName,
+    color: u32,
+}
+
+/// Ícono de la pestaña según lo que corre en ella: el agente de su terminal principal (con su color
+/// de marca; Claude con su asterisco), si no la conexión remota, si no su shell (`None` = el
+/// predeterminado, PowerShell).
+fn tab_icon(shell: Option<&str>, remote: bool, agent: Option<(&str, u32)>) -> TabIcon {
+    if let Some((id, color)) = agent {
+        let icon = if id == "claude" {
+            IconName::Asterisk
+        } else {
+            IconName::Bot
+        };
+        return TabIcon { icon, color };
+    }
+    if remote {
+        return TabIcon {
+            icon: IconName::Monitor,
+            color: REMOTE_GREEN,
+        };
+    }
+    let program = shell.filter(|s| !s.trim().is_empty());
+    let color = match program.map(|s| kuntur_agents::program_stem(s).to_ascii_lowercase()) {
+        None => POWERSHELL_BLUE,
+        Some(stem) => match stem.as_str() {
+            "pwsh" | "powershell" => POWERSHELL_BLUE,
+            "cmd" => CMD_SLATE,
+            "wsl" => WSL_YELLOW,
+            _ => POSIX_PURPLE,
+        },
+    };
+    TabIcon {
+        icon: IconName::Terminal,
+        color,
     }
 }
 
@@ -487,9 +609,9 @@ fn tab_tip(
     parts.join(" · ").into()
 }
 
-/// Raya de progreso (OSC 9;4) al pie de una pestaña: color por estado y largo por porcentaje
-/// (indeterminado: toda la pestaña, tenue).
-fn progress_bar(c: &UiColors, p: Progress) -> impl IntoElement {
+/// Barrita de progreso (OSC 9;4) dentro de la pestaña: color por estado y largo por porcentaje
+/// (indeterminado: llena y tenue).
+fn progress_bar(c: &UiColors, p: Progress) -> Div {
     let (color, fraction) = match p {
         Progress::Normal(n) => (c.accent, f32::from(n) / 100.),
         Progress::Error(n) => (c.error, f32::from(n.max(10)) / 100.),
@@ -497,12 +619,12 @@ fn progress_bar(c: &UiColors, p: Progress) -> impl IntoElement {
         Progress::Indeterminate => (c.accent.opacity(0.45), 1.),
     };
     div()
-        .absolute()
-        .bottom_0()
-        .left(px(6.))
-        .right(px(6.))
-        .h(px(2.))
-        .child(div().h_full().w(relative(fraction)).rounded(px(1.)).bg(color))
+        .flex_shrink_0()
+        .w(px(TAB_PROGRESS_W))
+        .h(px(4.))
+        .rounded(px(2.))
+        .bg(c.border)
+        .child(div().h_full().w(relative(fraction)).rounded(px(2.)).bg(color))
 }
 
 impl Workspace {
@@ -586,25 +708,6 @@ fn render_brand(c: &UiColors) -> Stateful<Div> {
         )
 }
 
-/// Insignia de alertas sin ver: contador sobre ámbar (el color de "esperando").
-fn alert_badge(c: &UiColors, count: u32) -> Div {
-    let text = if count > 9 { "9+".to_string() } else { count.to_string() };
-    div()
-        .flex_shrink_0()
-        .h(px(15.))
-        .min_w(px(15.))
-        .px(px(4.))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(c.warn)
-        .text_color(rgb(0x1a1a1a))
-        .text_size(px(10.))
-        .font_weight(FontWeight::BOLD)
-        .child(text)
-}
-
 /// Punto de estado: trabajando = acento, esperando = ámbar.
 pub(super) fn state_dot(c: &UiColors, state: AgentState, size: f32) -> Div {
     div().size(px(size)).flex_shrink_0().rounded_full().bg(match state {
@@ -662,7 +765,7 @@ impl Workspace {
         if let Some(id) = self.sessions.active_id() {
             self.tab_menu = Some(TabMenu {
                 id,
-                position: point(px(self.panel_width() + 60.), px(TAB_HEIGHT + 8.)),
+                position: point(px(self.panel_width() + 60.), TITLE_BAR_HEIGHT + px(2.)),
             });
         }
     }
@@ -690,79 +793,52 @@ impl Workspace {
         let can_left = index > 0;
         let can_right = index + 1 < self.sessions.iter().count();
         let c = &self.colors;
-        let hover = c.hover;
-        let item = |key: &'static str, label: crate::i18n::T, hint: Option<&'static str>| {
-            h_flex()
-                .id(key)
-                .h(px(28.))
-                .px(px(10.))
-                .gap(px(16.))
-                .items_center()
-                .justify_between()
-                .rounded(px(6.))
-                .text_size(px(12.5))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .child(crate::i18n::t(label))
-                .children(hint.map(|h| div().text_size(px(11.)).text_color(c.muted).child(h)))
-        };
-        let list = v_flex()
-            .id("tab-menu")
-            .w(px(240.))
-            .p(px(4.))
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .rounded(px(8.))
-            .shadow(crate::motion::popover_shadow(c.light))
-            .occlude()
-            .text_color(c.text)
+        let row =
+            |key: &'static str, label: crate::i18n::T, icon: IconName| Row::new(key, crate::i18n::t(label)).icon(icon);
+        let list = menu::panel("tab-menu", c)
+            .w(px(300.))
             .font_family(self.ui_font.clone())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(
-                item("tab-menu-rename", crate::i18n::T::TabRename, None).on_click(cx.listener(
-                    move |this, _, window, cx| {
+                row("tab-menu-rename", crate::i18n::T::TabRename, IconName::Pencil)
+                    .render(c)
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         this.tab_menu = None;
                         this.start_rename(id, window, cx);
-                    },
-                )),
+                    })),
             )
             .when(can_left, |this| {
                 this.child(
-                    item(
-                        "tab-menu-left",
-                        crate::i18n::T::TabMoveLeft,
-                        Some(crate::i18n::t(crate::i18n::T::TabMoveLeftKey)),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.tab_menu = None;
-                        this.shift_session(id, -1, cx);
-                        cx.notify();
-                    })),
+                    row("tab-menu-left", crate::i18n::T::TabMoveLeft, IconName::ArrowLeft)
+                        .hint(crate::i18n::t(crate::i18n::T::TabMoveLeftKey))
+                        .render(c)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.tab_menu = None;
+                            this.shift_session(id, -1, cx);
+                            cx.notify();
+                        })),
                 )
             })
             .when(can_right, |this| {
                 this.child(
-                    item(
-                        "tab-menu-right",
-                        crate::i18n::T::TabMoveRight,
-                        Some(crate::i18n::t(crate::i18n::T::TabMoveRightKey)),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.tab_menu = None;
-                        this.shift_session(id, 1, cx);
-                        cx.notify();
-                    })),
+                    row("tab-menu-right", crate::i18n::T::TabMoveRight, IconName::ArrowRight)
+                        .hint(crate::i18n::t(crate::i18n::T::TabMoveRightKey))
+                        .render(c)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.tab_menu = None;
+                            this.shift_session(id, 1, cx);
+                            cx.notify();
+                        })),
                 )
             })
+            .child(menu::separator(c))
             .child(
-                item("tab-menu-close", crate::i18n::T::TabClose, Some("Ctrl+Shift+W")).on_click(cx.listener(
-                    move |this, _, window, cx| {
+                row("tab-menu-close", crate::i18n::T::TabClose, IconName::Close)
+                    .hint("Ctrl+Shift+W")
+                    .render(c)
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         this.tab_menu = None;
                         this.close_session(id, window, cx);
-                    },
-                )),
+                    })),
             );
         Some(
             deferred(
@@ -786,5 +862,72 @@ impl Workspace {
             .with_priority(2)
             .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::assets::IconName;
+
+    use super::{CMD_SLATE, POSIX_PURPLE, POWERSHELL_BLUE, REMOTE_GREEN, TabIcon, WSL_YELLOW, tab_icon};
+
+    #[test]
+    fn powershell_en_azul_tambien_el_predeterminado() {
+        let pwsh = TabIcon {
+            icon: IconName::Terminal,
+            color: POWERSHELL_BLUE,
+        };
+        assert_eq!(tab_icon(None, false, None), pwsh);
+        assert_eq!(tab_icon(Some("pwsh.exe"), false, None), pwsh);
+        assert_eq!(
+            tab_icon(
+                Some(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"),
+                false,
+                None
+            ),
+            pwsh
+        );
+    }
+
+    #[test]
+    fn cada_shell_con_su_color() {
+        assert_eq!(tab_icon(Some("cmd.exe"), false, None).color, CMD_SLATE);
+        assert_eq!(tab_icon(Some("wsl.exe -d Debian"), false, None).color, WSL_YELLOW);
+        let git_bash = tab_icon(Some(r#""C:\Program Files\Git\bin\bash.exe" --login -i"#), false, None);
+        assert_eq!(git_bash.color, POSIX_PURPLE);
+        assert_eq!(git_bash.icon, IconName::Terminal);
+        let colors = [POWERSHELL_BLUE, CMD_SLATE, POSIX_PURPLE, WSL_YELLOW, REMOTE_GREEN];
+        for (i, a) in colors.iter().enumerate() {
+            assert!(!colors[i + 1..].contains(a), "colores repetidos");
+        }
+    }
+
+    #[test]
+    fn la_remota_en_verde() {
+        assert_eq!(
+            tab_icon(None, true, None),
+            TabIcon {
+                icon: IconName::Monitor,
+                color: REMOTE_GREEN,
+            }
+        );
+    }
+
+    #[test]
+    fn el_agente_gana_con_su_color_de_marca() {
+        assert_eq!(
+            tab_icon(None, false, Some(("claude", 0xD97757))),
+            TabIcon {
+                icon: IconName::Asterisk,
+                color: 0xD97757,
+            }
+        );
+        assert_eq!(
+            tab_icon(Some("cmd.exe"), true, Some(("codex", 0x10A37F))),
+            TabIcon {
+                icon: IconName::Bot,
+                color: 0x10A37F,
+            }
+        );
     }
 }

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Prueba de humo de Kuntur: compila, abre la app, escribe comandos DESDE DENTRO (variable
   KUNTUR_SMOKE_INPUT, nunca teclado simulado del sistema), captura solo su ventana y mide RAM.
@@ -10,6 +10,8 @@
   .\scripts\smoke.ps1 -Sessions 3 -Theme blue -Out target\smoke-blue.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -Theme white -Palette -PaletteQuery 'tema' -Out target\smoke-palette.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 3 -Commands 'git status' -Overview -Out target\smoke-vista.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Panel files -Out target\smoke-files.png
 .EXAMPLE
@@ -46,6 +48,8 @@
   .\scripts\smoke.ps1 -Sessions 2 -Settings en -Theme white -Out target\smoke-settings.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls' -PasteImage -Out target\smoke-imagen.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -Theme grafito -Toast -Out target\smoke-avisos.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -55,12 +59,17 @@ param(
     # Sesiones que abre la app al arrancar (no se guardan). 0 = las de la configuración de prueba.
     [ValidateRange(0, 9)][int]$Sessions = 0,
     # Tema inicial, aplicado en vivo sobre las sesiones ya abiertas.
-    [ValidateSet('', 'blue', 'dark', 'white')][string]$Theme = '',
-    # Abre la paleta de comandos al iniciar (solo para capturarla), con texto opcional en el filtro.
-    # -PaletteRename la abre ya en "Renombrar sesión" (el texto se agrega al nombre actual).
+    [ValidateSet('', 'blue', 'dark', 'white', 'grafito', 'nordico', 'calido', 'claro')][string]$Theme = '',
+    # Abre la paleta de comandos después de los comandos (solo para capturarla, con los recientes),
+    # con texto opcional en el filtro. -PaletteRename la abre ya en "Renombrar sesión" (el texto se
+    # agrega al nombre actual).
     [switch]$Palette,
     [string]$PaletteQuery = '',
     [switch]$PaletteRename,
+    # Abre la vista general de sesiones (Ctrl+Shift+Espacio) después de los comandos, con texto
+    # opcional en el filtro.
+    [switch]$Overview,
+    [string]$OverviewQuery = '',
     # -TabMenu abre el menú del clic derecho de la pestaña activa (Renombrar…, Cerrar pestaña).
     [switch]$TabMenu,
     # -ShellMenu abre el menú de shells del botón "+" (PowerShell 7, cmd, Git Bash, WSL…).
@@ -114,6 +123,11 @@ param(
     [string]$Search = '',
     # Abre el menú del último comando de la primera sesión (copiar, enviar la salida al agente).
     [switch]$BlockMenu,
+    # Pliega el primer comando con salida (bloques plegables).
+    [switch]$Fold,
+    # Avisos flotantes de ejemplo arriba a la derecha (agente que terminó, comando largo que falló y
+    # "Salida copiada"), fijos para poder capturarlos. Datos SINTÉTICOS; nunca notificaciones de Windows.
+    [switch]$Toast,
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
@@ -121,6 +135,9 @@ param(
     [ValidateSet('', 'local', 'remote')][string]$Files = '',
     # Con -Files: abre el menú contextual sobre la primera carpeta del árbol (ajustes v0.2).
     [switch]$FileMenu,
+    # Con -Files local: abre el vistazo rápido (Espacio) sobre el archivo con ese nombre (o el
+    # primero del árbol si no está), después de leer la carpeta.
+    [string]$QuickLook = '',
     # Gestor de MCP (F10) con servidores SINTÉTICOS (el servidor falso kuntur-mcp-falso, uno que no
     # existe y uno http a un puerto cerrado) y secretos en memoria: 'list' abre el panel, 'probar'
     # además prueba todos (el falso deja una captura que se abre en la vista previa) y 'linea' pega
@@ -128,6 +145,11 @@ param(
     [ValidateSet('', 'list', 'probar', 'linea')][string]$Mcp = '',
     # Panel "Configuración" (ajustes v0.2) abierto; 'es' / 'en' además fijan el idioma (sin guardar).
     [ValidateSet('', 'open', 'es', 'en')][string]$Settings = '',
+    # Con -Settings: sección elegida en la barra lateral (por el comienzo de su nombre en español:
+    # 'apariencia', 'terminal', 'notificaciones', 'idioma', 'actualizaciones').
+    [string]$SettingsSection = '',
+    # Con -Settings: texto escrito en el buscador de la barra lateral.
+    [string]$SettingsQuery = '',
     # Captura lo que se ve en la pantalla (con Mica y el borde de DWM) en vez de PrintWindow, que
     # no incluye el fondo del sistema. La ventana de prueba pasa a "siempre visible" para que nada la
     # tape (se cierra enseguida).
@@ -201,6 +223,8 @@ if ($Sessions -gt 0) { $smokeEnv.KUNTUR_SMOKE_SESSIONS = "$Sessions" }
 if ($Theme) { $smokeEnv.KUNTUR_SMOKE_THEME = $Theme }
 if ($Palette -or $PaletteQuery -or $PaletteRename) { $smokeEnv.KUNTUR_SMOKE_PALETTE = $(if ($PaletteRename) { 'rename' } else { '1' }) }
 if ($PaletteQuery) { $smokeEnv.KUNTUR_SMOKE_PALETTE_QUERY = $PaletteQuery }
+if ($Overview -or $OverviewQuery) { $smokeEnv.KUNTUR_SMOKE_OVERVIEW = '1' }
+if ($OverviewQuery) { $smokeEnv.KUNTUR_SMOKE_OVERVIEW_QUERY = $OverviewQuery }
 if ($TabMenu) { $smokeEnv.KUNTUR_SMOKE_TAB_MENU = '1' }
 if ($ShellMenu) { $smokeEnv.KUNTUR_SMOKE_SHELL_MENU = '1' }
 if ($Panel) { $smokeEnv.KUNTUR_SMOKE_PANEL = $Panel }
@@ -223,6 +247,8 @@ if ($HooksInstall) {
 if ($Dock -and $DockCommands.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_DOCK_INPUT = ($DockCommands -join '\n') }
 if ($Connections) { $smokeEnv.KUNTUR_SMOKE_CONNECTIONS = $Connections }
 if ($Settings) { $smokeEnv.KUNTUR_SMOKE_SETTINGS = $Settings }
+if ($SettingsSection) { $smokeEnv.KUNTUR_SMOKE_SETTINGS_SECTION = $SettingsSection }
+if ($SettingsQuery) { $smokeEnv.KUNTUR_SMOKE_SETTINGS_QUERY = $SettingsQuery }
 if ($Effect) { $smokeEnv.KUNTUR_SMOKE_EFFECT = $Effect }
 if ($LocalAi) { $smokeEnv.KUNTUR_SMOKE_LOCAL_AI = $LocalAi }
 if ($PasteImage) {
@@ -259,12 +285,18 @@ if ($Links) { $smokeEnv.KUNTUR_SMOKE_LINKS = '1' }
 if ($Type) { $smokeEnv.KUNTUR_SMOKE_TYPE = $Type }
 if ($Search) { $smokeEnv.KUNTUR_SMOKE_SEARCH = $Search }
 if ($BlockMenu) { $smokeEnv.KUNTUR_SMOKE_BLOCK_MENU = '1' }
+if ($Fold) { $smokeEnv.KUNTUR_SMOKE_FOLD = '1' }
+if ($Toast) { $smokeEnv.KUNTUR_SMOKE_TOAST = '1' }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
 if ($FileMenu) {
     $smokeEnv.KUNTUR_SMOKE_FILE_MENU = '1'
     # Después de los comandos de la sesión (2,5 s + 0,6 s por comando) y de leer la carpeta.
     $smokeEnv.KUNTUR_SMOKE_FILE_MENU_MS = "$(2500 + 600 * $Commands.Count + 2000)"
+}
+if ($QuickLook) {
+    $smokeEnv.KUNTUR_SMOKE_QUICKLOOK = $QuickLook
+    $smokeEnv.KUNTUR_SMOKE_QUICKLOOK_MS = "$(2500 + 600 * $Commands.Count + 2000)"
 }
 if ($Mcp) {
     $smokeEnv.KUNTUR_SMOKE_MCP = $Mcp

@@ -32,7 +32,7 @@ impl TerminalView {
     fn link_under(&self, pos: Point<Pixels>, window: &mut Window) -> Option<HoverLink> {
         let m = self.metrics(window);
         let (col, row, _) = self.cell_at(pos, m);
-        let screen = self.pane.with_emulator(|e| Screen::capture(e, &self.palette));
+        let screen = self.pane.capture(&self.palette);
         let span = link_at(&screen, row, col)?;
         self.resolve_span(row, &span)
     }
@@ -115,7 +115,7 @@ impl TerminalView {
     pub fn smoke_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_all_links = true;
         let m = self.metrics(window);
-        let screen = self.pane.with_emulator(|e| Screen::capture(e, &self.palette));
+        let screen = self.pane.capture(&self.palette);
         let b = self.bounds.get();
         for row in 0..screen.rows {
             for span in links_in_row(&screen, row) {

@@ -92,13 +92,13 @@ struct DiffView {
     stats: DiffStats,
 }
 
-/// Lo que se leyó en segundo plano.
-struct LoadResult {
-    kind: FileKind,
-    content: Content,
-    image: Option<(ImageFormat, Vec<u8>)>,
+/// Lo que se leyó en segundo plano (también lo usa el vistazo rápido, `quicklook_view.rs`).
+pub(super) struct LoadResult {
+    pub(super) kind: FileKind,
+    pub(super) content: Content,
+    pub(super) image: Option<(ImageFormat, Vec<u8>)>,
     /// Archivo a mostrar en el visor web (el mismo PDF/HTML o el PDF convertido desde Office).
-    web_file: Option<PathBuf>,
+    pub(super) web_file: Option<PathBuf>,
 }
 
 enum TabState {
@@ -261,7 +261,7 @@ fn image_format(path: &Path) -> Option<ImageFormat> {
 }
 
 /// Lee el archivo (en segundo plano). Office → PDF solo si `LibreOffice` está instalado.
-fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path) -> Result<LoadResult, String> {
+pub(super) fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path) -> Result<LoadResult, String> {
     let (kind, content) = kuntur_preview::load(path).map_err(|e| e.to_string())?;
     let mut image = None;
     let mut web_file = None;
@@ -1152,7 +1152,13 @@ impl Workspace {
     }
 
     /// Texto con números de línea (lista virtual: solo se dibujan las filas visibles).
-    fn render_text_lines(&self, id: u64, lines: Rc<[SharedString]>, target: Option<u32>, c: &UiColors) -> AnyElement {
+    pub(super) fn render_text_lines(
+        &self,
+        id: u64,
+        lines: Rc<[SharedString]>,
+        target: Option<u32>,
+        c: &UiColors,
+    ) -> AnyElement {
         let digits = lines.len().max(1).to_string().len();
         let (muted, text, accent) = (c.muted, c.text, c.accent);
         let mono = self.mono_font.clone();
@@ -1292,53 +1298,24 @@ impl Workspace {
                 (MenuAction::Copy, IconName::Copy, "Copiar ruta"),
             ],
         };
-        let hover = c.hover;
         let rows: Vec<AnyElement> = items
             .into_iter()
             .enumerate()
             .map(|(n, (action, icon, label))| {
-                h_flex()
-                    .id(("link-menu-item", n))
-                    .h(px(28.))
-                    .px(px(10.))
-                    .gap(px(8.))
-                    .items_center()
-                    .rounded(px(5.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
+                crate::menu::Row::new(("link-menu-item", n), label.to_string())
+                    .icon(icon)
+                    .render(&c)
                     .on_click(cx.listener(move |this, _, window, cx| this.run_menu_action(action, window, cx)))
-                    .child(Icon::new(icon).size(px(14.)).text_color(c.muted))
-                    .child(label.to_string())
                     .into_any_element()
             })
             .collect();
         let title = menu.link.display();
-        let panel = v_flex()
-            .id("link-menu")
+        let panel = crate::menu::panel("link-menu", &c)
             .absolute()
             .left(menu.pos.x)
             .top(menu.pos.y)
             .w(px(MENU_WIDTH))
-            .p(px(4.))
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .rounded(px(8.))
-            .shadow(crate::motion::popover_shadow(c.light))
-            .occlude()
-            .text_size(px(12.5))
-            .text_color(c.text)
-            .child(
-                div()
-                    .px(px(10.))
-                    .py(px(4.))
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .child(title),
-            )
+            .child(crate::menu::header(&c).child(title))
             .children(rows);
         Some(
             deferred(
@@ -1393,6 +1370,18 @@ impl Workspace {
                 let _ = this.update_in(cx, |w, window, cx| {
                     if let Some(first) = w.sessions.iter().next().map(|e| e.value.view.clone()) {
                         first.update(cx, |v, cx| v.smoke_block_menu(window, cx));
+                    }
+                });
+            })
+            .detach();
+        }
+        // `KUNTUR_SMOKE_FOLD=1`: pliega el primer comando con salida de la primera sesión.
+        if std::env::var("KUNTUR_SMOKE_FOLD").is_ok() {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                let _ = this.update_in(cx, |w, _window, cx| {
+                    if let Some(first) = w.sessions.iter().next().map(|e| e.value.view.clone()) {
+                        first.update(cx, TerminalView::smoke_fold);
                     }
                 });
             })

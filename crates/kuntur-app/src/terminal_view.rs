@@ -1,9 +1,10 @@
 mod attention;
 mod blocks;
 mod cursor;
-pub use blocks::BlockEvent;
+pub use blocks::{BlockEvent, BlockFold};
 pub(crate) mod ghost;
 mod image_bar;
+mod recent;
 mod scrollbar;
 mod search_bar;
 
@@ -176,6 +177,11 @@ pub struct TerminalView {
     ime_cursor: Option<(usize, usize)>,
     /// Deslizamiento del cursor entre celdas (ver `cursor.rs`).
     cursor_slide: cursor::CursorSlide,
+    /// Línea absoluta de cada fila en el último cuadro (con comandos plegados no son seguidas).
+    view_lines: Vec<Option<i64>>,
+    /// Etiquetas de plegado del último cuadro y próximo redibujo de un comando en curso.
+    fold_hits: blocks::FoldHits,
+    block_tick: Option<std::time::Instant>,
     /// Campana visual y atenuado sin foco (ver `attention.rs`).
     attention: attention::Attention,
     ime_metrics: Option<Metrics>,
@@ -261,6 +267,9 @@ impl TerminalView {
             marked: None,
             ime_cursor: None,
             cursor_slide: cursor::CursorSlide::default(),
+            view_lines: Vec::new(),
+            fold_hits: blocks::FoldHits::default(),
+            block_tick: None,
             attention: attention::Attention::default(),
             ime_metrics: None,
             search: None,
@@ -655,7 +664,8 @@ impl TerminalView {
                     (n, _) if n >= 3 => SelectionKind::Line,
                     _ => SelectionKind::Simple,
                 };
-                self.pane.with_emulator(|e| e.start_selection(kind, col, row, side));
+                let line = self.line_of_row(row);
+                self.pane.with_emulator(|e| e.start_selection_at(kind, col, line, side));
                 self.selecting = true;
                 cx.notify();
             }
@@ -673,7 +683,8 @@ impl TerminalView {
 
         if self.selecting {
             if ev.pressed_button == Some(MouseButton::Left) {
-                self.pane.with_emulator(|e| e.update_selection(col, row, side));
+                let line = self.line_of_row(row);
+                self.pane.with_emulator(|e| e.update_selection_at(col, line, side));
                 cx.notify();
             }
             return;
@@ -733,7 +744,7 @@ impl TerminalView {
             }
             return;
         }
-        self.pane.with_emulator(|e| e.scroll(lines));
+        self.pane.scroll_lines(lines);
         cx.notify();
     }
 }
@@ -753,10 +764,8 @@ impl Render for TerminalView {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
         let metrics = self.metrics(window);
-        let screen = self.pane.with_emulator(|e| {
-            e.search_refresh();
-            Screen::capture(e, &self.palette)
-        });
+        let screen = self.pane.capture(&self.palette);
+        self.view_lines.clone_from(&screen.lines);
         let bg = self.background;
         let cursor_color = to_color(self.palette.cursor);
         // Con dos paneles (principal y acoplada) el cursor dice cuál tiene el teclado.
@@ -768,17 +777,16 @@ impl Render for TerminalView {
             Rc::clone(&self.bounds),
             Rc::clone(&self.last_size),
         );
-        let ghost = self
-            .ghost
-            .shown()
-            .filter(|g| focused && screen.cursor == Some((g.col, g.row)))
-            .cloned();
+        // La sugerencia sabe la fila del emulador; con comandos plegados va en otra de la pantalla.
+        let ghost = self.ghost.shown().cloned().and_then(|mut g| {
+            g.row = screen.row_of_line(screen.top + i64::try_from(g.row).ok()?)?;
+            (focused && screen.cursor == Some((g.col, g.row))).then_some(g)
+        });
         let ghost_color = to_color(self.palette.fg).opacity(GHOST_OPACITY);
-        let shell_blocks = self.pane.visible_blocks();
-        let block_colors = blocks::BlockColors {
-            ok: to_color(self.palette.fg).opacity(0.25),
-            error: to_color(self.palette.ansi[1]).opacity(0.85),
-        };
+        let segs = self.block_segments(&screen, cx);
+        let block_colors = self.block_colors();
+        let fold_hits = Rc::clone(&self.fold_hits);
+        let pinned = self.pinned_header(&segs);
         let image_bar = self.render_image_bar(cx);
         let search_bar = self.render_search_bar(cx);
         let link_status = self.render_link_status();
@@ -807,8 +815,10 @@ impl Render for TerminalView {
             .flex()
             .flex_col()
             .bg(bg)
+            // Dentro de la tarjeta redondeada del área central (ver `dock_view`).
+            .rounded(px(crate::motion::CARD_RADIUS))
             // Aire alrededor del texto; la grilla se calcula con el tamaño real del lienzo.
-            .pl(px(12.))
+            .pl(px(blocks::GUTTER))
             // A la derecha, lugar para la barra de desplazamiento.
             .pr(px(4. + scrollbar::WIDTH))
             .pt(px(8.))
@@ -863,8 +873,22 @@ impl Render for TerminalView {
                             focused,
                             links,
                         };
+                        blocks::paint_back(&segs, bounds, metrics, &block_colors, window);
                         paint_screen(&screen, bounds, metrics, &style, window, cx);
-                        blocks::paint(&shell_blocks, bounds, metrics, &block_colors, window);
+                        let label = blocks::LabelStyle {
+                            family: family.clone(),
+                            size: font_size,
+                        };
+                        *fold_hits.borrow_mut() = blocks::paint_front(
+                            &segs,
+                            pinned.as_ref(),
+                            bounds,
+                            metrics,
+                            &block_colors,
+                            &label,
+                            window,
+                            cx,
+                        );
                         if let Some(g) = &ghost {
                             let style = ghost::GhostStyle {
                                 family,

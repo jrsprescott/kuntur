@@ -295,13 +295,13 @@ mod tests {
     #[test]
     fn el_fondo_con_alfa_se_mezcla_sobre_el_degradado() {
         let p = palette_from(&builtin(ThemeId::Blue));
-        // #050e34 al 40 % sobre #1a379a
+        // #040b2c al 80 % sobre #1a379a (la tarjeta de la terminal, más oscura que el marco)
         assert_eq!(
             p.bg,
             Rgb8 {
-                r: 0x12,
-                g: 0x27,
-                b: 0x71
+                r: 0x08,
+                g: 0x14,
+                b: 0x42
             }
         );
         // La selección queda entre el fondo y el acento.

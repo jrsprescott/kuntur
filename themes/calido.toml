@@ -1,0 +1,37 @@
+# Cálido · Tostado
+name = "Cálido · Tostado"
+
+[fonts]
+ui = "Inter"
+mono = "Geist Mono"
+size = 13
+
+[ui]
+window_gradient = ["#241d19", "#211b17"]
+titlebar = "#241d19"
+surface = "#241d19"
+surface_2 = "#30271f"
+border = "#3d322b"
+popover = "#2c241f"
+text = "#f2e8de"
+muted = "#b8a999"
+accent = "#e8a87c"
+accent_2 = "#d4a5c9"
+ok = "#9ccf8a"
+warn = "#f0c674"
+error = "#f2897d"
+terminal_bg = "#171311"
+
+[ansi]
+colors = ["#2a221d","#f2897d","#9ccf8a","#f0c674","#8fb4d8","#d4a5c9","#8ccfc0","#e8dccf",
+          "#6b5d52","#f6a297","#b2dca2","#f5d48f","#a6c5e2","#e0bbd6","#a5dccf","#fff7ef"]
+
+[syntax]
+keyword = "#e8a87c"
+function = "#8fb4d8"
+string = "#9ccf8a"
+comment = "#8a7b6e"
+number = "#d4a5c9"
+type = "#8ccfc0"
+variable = "#f2e8de"
+operator = "#b8a999"

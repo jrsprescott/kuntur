@@ -8,8 +8,8 @@ size = 13
 
 [ui]
 window_gradient = ["#0d121d", "#0a0e16"]
-titlebar = "#0c111b"
-surface = "#0f1522"
+titlebar = "#141b29"
+surface = "#141b29"
 surface_2 = "#151d2e"
 border = "#232d42"
 popover = "#121a29"

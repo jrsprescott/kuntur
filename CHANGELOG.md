@@ -7,6 +7,26 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 ## [Unreleased]
 
 ### Added
+- **Mac-style redesign.** The terminal is a floating card with rounded corners and a soft shadow; tabs are capsules
+  with an icon colored by shell (blue PowerShell, purple Git Bash, yellow WSL, green remote, the agent's brand color);
+  every menu (command, shell, tab, files, links, local AI) shares one macOS-style look: rounded panel, accent row on
+  hover. Four new themes: **Grafito** (new default), **Nórdico**, **Cálido** and **Claro**, all WCAG AA.
+- **Foldable command blocks**, like Warp: each command sent from the prompt sits in its own rounded box with ✓ / ✗ /
+  running, its duration and exit code on the right. Click the label (or "Fold output" in the command menu) to fold the
+  output down to one line, "· 214 hidden lines"; the palette folds or unfolds every command. Selection, search,
+  links and scrolling skip folded lines. When a long command's header scrolls off the top it stays **pinned** there;
+  click it to jump back to the start.
+- **Spotlight palette** (Ctrl+Shift+P): recent commands first, with ✓/✗, exit code and duration — Enter runs one
+  again, Ctrl+Enter pastes it without running — then actions with icons and shortcuts.
+- **Session overview** (Ctrl+Shift+Space): one card per session with its last lines and state; type to filter, arrows
+  and Enter to switch.
+- **Settings like macOS System Settings**: sidebar with sections and a search field, grouped rows, switches,
+  segmented controls and theme thumbnails.
+- **Quick Look** in the Files panel: Space previews the selected file (text with line numbers or image) with "Open in
+  editor" and "Paste path"; ↑ ↓ move through the folder.
+- **In-app toasts** (top right) while Kuntur is in front: an agent finished, a long command (30 s or more) failed in
+  another tab, "Output copied"… with buttons such as "Go to tab" or "Ask the agent". In the background Kuntur still
+  uses Windows notifications.
 - **Search the output** (Ctrl+Shift+F): screen and scrollback, "3/17" counter, every match highlighted and the
   current one in orange; Enter / Shift+Enter, ↑ ↓ or F3 move between them. Also in the palette.
 - **Command blocks** (OSC 133): Ctrl+Shift+↑ / ↓ jumps between commands; clicking a command's left bar opens a menu

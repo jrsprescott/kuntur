@@ -1,0 +1,37 @@
+# Grafito · macOS
+name = "Grafito · macOS"
+
+[fonts]
+ui = "Inter"
+mono = "JetBrains Mono"
+size = 13
+
+[ui]
+window_gradient = ["#232326", "#202023"]
+titlebar = "#232326"
+surface = "#232326"
+surface_2 = "#2e2e33"
+border = "#36363b"
+popover = "#2a2a2e"
+text = "#ececf0"
+muted = "#a1a1aa"
+accent = "#0a84ff"
+accent_2 = "#bf5af2"
+ok = "#32d74b"
+warn = "#ffd479"
+error = "#ff6b63"
+terminal_bg = "#161618"
+
+[ansi]
+colors = ["#2c2c30","#ff6b63","#32d74b","#ffd479","#0a84ff","#bf5af2","#64d2ff","#d1d1d6",
+          "#6e6e76","#ff8a82","#5ae07a","#ffe08a","#409cff","#da8fff","#8de4ff","#ffffff"]
+
+[syntax]
+keyword = "#ff7ab2"
+function = "#67b7ff"
+string = "#ff8170"
+comment = "#7f8c98"
+number = "#d9c97c"
+type = "#5dd8ff"
+variable = "#ececf0"
+operator = "#a1a1aa"
