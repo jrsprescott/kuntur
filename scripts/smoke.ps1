@@ -114,6 +114,8 @@ param(
     [string]$Search = '',
     # Abre el menú del último comando de la primera sesión (copiar, enviar la salida al agente).
     [switch]$BlockMenu,
+    # Pliega el primer comando con salida (bloques plegables).
+    [switch]$Fold,
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
@@ -259,6 +261,7 @@ if ($Links) { $smokeEnv.KUNTUR_SMOKE_LINKS = '1' }
 if ($Type) { $smokeEnv.KUNTUR_SMOKE_TYPE = $Type }
 if ($Search) { $smokeEnv.KUNTUR_SMOKE_SEARCH = $Search }
 if ($BlockMenu) { $smokeEnv.KUNTUR_SMOKE_BLOCK_MENU = '1' }
+if ($Fold) { $smokeEnv.KUNTUR_SMOKE_FOLD = '1' }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
 if ($FileMenu) {

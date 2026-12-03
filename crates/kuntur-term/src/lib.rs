@@ -4,6 +4,7 @@
 pub mod agent_signal;
 pub mod cwd;
 pub mod emulator;
+pub mod fold;
 pub mod keys;
 pub mod links;
 pub mod mouse;
