@@ -205,7 +205,7 @@ impl Workspace {
             settings.language,
             crate::i18n::system_locale().as_deref(),
         ));
-        let theme_id = ThemeId::from_key(&settings.theme).unwrap_or(ThemeId::Dark);
+        let theme_id = ThemeId::from_key(&settings.theme).unwrap_or(ThemeId::Grafito);
         let theme = builtin(theme_id);
         let mono_font = crate::fonts::resolve_mono(settings.terminal_font.as_deref(), &theme.fonts.mono, cx);
         let ui_font = crate::fonts::resolve_ui(settings.ui_font.as_deref(), &theme.fonts.ui, cx);

@@ -99,16 +99,34 @@ pub enum ThemeId {
     Blue,
     Dark,
     White,
+    /// Gris neutro, como macOS.
+    Grafito,
+    Nordico,
+    Calido,
+    /// Claro con la tarjeta blanca sobre gris (Aluminio).
+    Claro,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 3] = [ThemeId::Blue, ThemeId::Dark, ThemeId::White];
+    pub const ALL: [ThemeId; 7] = [
+        ThemeId::Grafito,
+        ThemeId::Nordico,
+        ThemeId::Calido,
+        ThemeId::Claro,
+        ThemeId::Blue,
+        ThemeId::Dark,
+        ThemeId::White,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
             ThemeId::Blue => "blue",
             ThemeId::Dark => "dark",
             ThemeId::White => "white",
+            ThemeId::Grafito => "grafito",
+            ThemeId::Nordico => "nordico",
+            ThemeId::Calido => "calido",
+            ThemeId::Claro => "claro",
         }
     }
 
@@ -123,6 +141,10 @@ pub fn builtin(id: ThemeId) -> Theme {
         ThemeId::Blue => include_str!("../../../themes/blue.toml"),
         ThemeId::Dark => include_str!("../../../themes/dark.toml"),
         ThemeId::White => include_str!("../../../themes/white.toml"),
+        ThemeId::Grafito => include_str!("../../../themes/grafito.toml"),
+        ThemeId::Nordico => include_str!("../../../themes/nordico.toml"),
+        ThemeId::Calido => include_str!("../../../themes/calido.toml"),
+        ThemeId::Claro => include_str!("../../../themes/claro.toml"),
     };
     Theme::from_toml(text).expect("tema incorporado inválido")
 }
@@ -165,6 +187,35 @@ mod tests {
         }
         assert_eq!(builtin(ThemeId::Blue).ui.window_gradient.len(), 3);
         assert_eq!(builtin(ThemeId::Dark).ui.text, Rgba8::parse("#d5dcea").unwrap());
+    }
+
+    /// Los cuatro temas del rediseño (estilo macOS): marco más claro que la tarjeta de la terminal
+    /// en los oscuros; tarjeta blanca sobre gris en el claro.
+    #[test]
+    fn temas_del_rediseno() {
+        assert_eq!(ThemeId::ALL.len(), 7);
+        for (key, light) in [
+            ("grafito", false),
+            ("nordico", false),
+            ("calido", false),
+            ("claro", true),
+        ] {
+            let id = ThemeId::from_key(key).expect(key);
+            let t = builtin(id);
+            assert_eq!(t.is_light(), light, "{key}");
+            let lum = |c: Rgba8| u32::from(c.r) + u32::from(c.g) + u32::from(c.b);
+            if light {
+                assert!(
+                    lum(t.ui.surface) < lum(t.ui.terminal_bg),
+                    "{key}: la tarjeta se distingue del marco"
+                );
+            } else {
+                assert!(
+                    lum(t.ui.surface) > lum(t.ui.terminal_bg),
+                    "{key}: la tarjeta se distingue del marco"
+                );
+            }
+        }
     }
 
     #[test]

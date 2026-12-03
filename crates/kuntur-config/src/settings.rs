@@ -214,7 +214,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: "dark".into(),
+            theme: "grafito".into(),
             sidebar: SidebarMode::Icons,
             font_size: 14.0,
             terminal_font: None,
@@ -290,7 +290,8 @@ mod tests {
     fn sin_archivo_usa_valores_por_defecto() {
         let s = Settings::load(&tmp("vacio"));
         assert_eq!(s, Settings::default());
-        assert_eq!(s.theme, "dark");
+        // El tema del rediseño estilo macOS; quien ya eligió otro lo conserva.
+        assert_eq!(s.theme, "grafito");
         assert_eq!(s.sidebar, SidebarMode::Icons);
     }
 

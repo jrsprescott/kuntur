@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Prueba de humo de Kuntur: compila, abre la app, escribe comandos DESDE DENTRO (variable
   KUNTUR_SMOKE_INPUT, nunca teclado simulado del sistema), captura solo su ventana y mide RAM.
@@ -55,7 +55,7 @@ param(
     # Sesiones que abre la app al arrancar (no se guardan). 0 = las de la configuración de prueba.
     [ValidateRange(0, 9)][int]$Sessions = 0,
     # Tema inicial, aplicado en vivo sobre las sesiones ya abiertas.
-    [ValidateSet('', 'blue', 'dark', 'white')][string]$Theme = '',
+    [ValidateSet('', 'blue', 'dark', 'white', 'grafito', 'nordico', 'calido', 'claro')][string]$Theme = '',
     # Abre la paleta de comandos al iniciar (solo para capturarla), con texto opcional en el filtro.
     # -PaletteRename la abre ya en "Renombrar sesión" (el texto se agrega al nombre actual).
     [switch]$Palette,

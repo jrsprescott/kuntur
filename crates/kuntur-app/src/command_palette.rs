@@ -76,7 +76,7 @@ const fn item(action: PaletteAction, label: &'static str, shortcut: Option<&'sta
 }
 
 /// Las acciones fijas, en el orden en que se muestran (después van las de abrir cada agente instalado).
-pub static ITEMS: [PaletteItem; 34] = [
+pub static ITEMS: [PaletteItem; 38] = [
     item(PaletteAction::NewSession, "Nueva sesión", Some("Ctrl+Shift+T")),
     item(PaletteAction::Settings, "Configuración", Some("Ctrl+,")),
     item(PaletteAction::RenameSession, "Renombrar sesión", None),
@@ -88,6 +88,10 @@ pub static ITEMS: [PaletteItem; 34] = [
         "Terminal acoplada: mostrar/ocultar",
         Some("Ctrl+`"),
     ),
+    item(PaletteAction::Theme(ThemeId::Grafito), "Tema: Grafito", None),
+    item(PaletteAction::Theme(ThemeId::Nordico), "Tema: Nórdico", None),
+    item(PaletteAction::Theme(ThemeId::Calido), "Tema: Cálido", None),
+    item(PaletteAction::Theme(ThemeId::Claro), "Tema: Claro", None),
     item(PaletteAction::Theme(ThemeId::Blue), "Tema: Blue", None),
     item(PaletteAction::Theme(ThemeId::Dark), "Tema: Dark", None),
     item(PaletteAction::Theme(ThemeId::White), "Tema: White", None),
@@ -361,12 +365,12 @@ mod tests {
         let mut p = PaletteState::new();
         assert_eq!(p.filtered().len(), ITEMS.len());
         p.insert("tema");
-        assert_eq!(p.filtered().len(), 3);
-        assert_eq!(p.selected_action(), Some(PaletteAction::Theme(ThemeId::Blue)));
+        assert_eq!(p.filtered().len(), 7);
+        assert_eq!(p.selected_action(), Some(PaletteAction::Theme(ThemeId::Grafito)));
         p.select_prev();
         assert_eq!(p.selected_action(), Some(PaletteAction::Theme(ThemeId::White)));
         p.select_next();
-        assert_eq!(p.selected_action(), Some(PaletteAction::Theme(ThemeId::Blue)));
+        assert_eq!(p.selected_action(), Some(PaletteAction::Theme(ThemeId::Grafito)));
         p.insert(" whi");
         assert_eq!(p.selected_action(), Some(PaletteAction::Theme(ThemeId::White)));
         p.insert("zzz");

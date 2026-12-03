@@ -1,0 +1,37 @@
+# Nórdico · Ártico
+name = "Nórdico · Ártico"
+
+[fonts]
+ui = "Inter"
+mono = "Hack"
+size = 13
+
+[ui]
+window_gradient = ["#2e3440", "#2b313c"]
+titlebar = "#2e3440"
+surface = "#2e3440"
+surface_2 = "#3b4252"
+border = "#434c5e"
+popover = "#353c4a"
+text = "#eceff4"
+muted = "#aab3c5"
+accent = "#88c0d0"
+accent_2 = "#b48ead"
+ok = "#a3be8c"
+warn = "#ebcb8b"
+error = "#ee949b"
+terminal_bg = "#242933"
+
+[ansi]
+colors = ["#3b4252","#ee949b","#a3be8c","#ebcb8b","#81a1c1","#b48ead","#88c0d0","#e5e9f0",
+          "#4c566a","#f2a7ad","#b5cf9e","#f0d69e","#93b1d1","#c6a1bf","#9fd0dd","#eceff4"]
+
+[syntax]
+keyword = "#81a1c1"
+function = "#88c0d0"
+string = "#a3be8c"
+comment = "#7b88a1"
+number = "#b48ead"
+type = "#8fbcbb"
+variable = "#eceff4"
+operator = "#aab3c5"
