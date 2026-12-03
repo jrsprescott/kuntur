@@ -5,6 +5,12 @@ use alacritty_terminal::vte::ansi::CursorShape;
 use crate::emulator::Emulator;
 use crate::palette::{Palette, Rgb8};
 
+/// Fondo de las coincidencias de la búsqueda y de la elegida (como VS Code: amarillo y naranja),
+/// iguales en los tres temas; el texto va oscuro para leerse sobre ambos.
+const SEARCH_MATCH_BG: Rgb8 = Rgb8 { r: 0xf2, g: 0xcc, b: 0x60 };
+const SEARCH_CURRENT_BG: Rgb8 = Rgb8 { r: 0xff, g: 0x96, b: 0x32 };
+const SEARCH_FG: Rgb8 = Rgb8 { r: 0x1a, g: 0x1a, b: 0x1a };
+
 /// Una celda lista para dibujar (colores ya resueltos a RGB).
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[expect(
@@ -90,6 +96,21 @@ impl Screen {
                 wide: flags.contains(Flags::WIDE_CHAR),
                 selected,
             };
+        }
+
+        // Coincidencias de la búsqueda (Ctrl+Shift+F); la selección tiene prioridad.
+        for h in emu.search_highlights() {
+            if h.row >= rows {
+                continue;
+            }
+            let bg = if h.current { SEARCH_CURRENT_BG } else { SEARCH_MATCH_BG };
+            for col in h.first_col..=h.last_col.min(cols - 1) {
+                let cell = &mut cells[h.row * cols + col];
+                if !cell.selected {
+                    cell.bg = bg;
+                    cell.fg = SEARCH_FG;
+                }
+            }
         }
 
         let cursor_pos = (cursor.shape != CursorShape::Hidden)

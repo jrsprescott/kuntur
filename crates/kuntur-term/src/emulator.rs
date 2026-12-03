@@ -9,6 +9,10 @@ use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 
+mod search;
+
+pub use search::{Highlight, SearchStatus};
+
 use crate::mouse::{MouseMode, MouseReporting};
 use crate::shell::AbsPoint;
 use crate::size::GridSize;
@@ -61,6 +65,8 @@ pub struct Emulator {
     term: Term<EventSink>,
     parser: Processor<StdSyncHandler>,
     events: EventSink,
+    /// Búsqueda abierta (Ctrl+Shift+F), ver `search.rs`.
+    search: Option<search::Search>,
 }
 
 /// El estado de alacritty no implementa `Debug`: se muestra el tamaño de la grilla.
@@ -85,12 +91,14 @@ impl Emulator {
             term,
             parser: Processor::new(),
             events,
+            search: None,
         }
     }
 
     /// Procesa bytes que llegan del programa (salida del PTY).
     pub fn feed(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.term, bytes);
+        self.search_mark_dirty();
     }
 
     /// Cuándo vence la actualización sincronizada abierta (modo 2026, `CSI ? 2026 h`), si hay una.
@@ -106,6 +114,7 @@ impl Emulator {
         match self.sync_deadline() {
             Some(deadline) if Instant::now() >= deadline => {
                 self.parser.stop_sync(&mut self.term);
+                self.search_mark_dirty();
                 true
             }
             _ => false,

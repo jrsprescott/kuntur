@@ -252,6 +252,12 @@ texts! {
     ImageUploaded => "Imagen subida al servidor; se pegó su ruta", "Image uploaded to the server; its path was pasted";
     ImageFailed => "No se pudo usar la imagen", "Could not use the image";
     FilesPathsPasted => "Se pegaron las rutas", "The paths were pasted";
+    // ── Buscar en la salida (Ctrl+Shift+F) ──
+    SearchPlaceholder => "Buscar en la salida", "Find in output";
+    SearchNoResults => "Sin resultados", "No results";
+    SearchOlder => "Anterior, más arriba (Enter)", "Previous, further up (Enter)";
+    SearchNewer => "Siguiente, más abajo (Shift+Enter)", "Next, further down (Shift+Enter)";
+    SearchClose => "Cerrar (Esc)", "Close (Esc)";
     // ── Actualizaciones ──
     Updates => "Actualizaciones", "Updates";
     UpdatesAuto => "Buscar actualizaciones automáticamente", "Check for updates automatically";

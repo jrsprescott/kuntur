@@ -1373,6 +1373,18 @@ impl Workspace {
                 self.open_preview(base.join(p.trim()), None, window, cx);
             }
         }
+        // `KUNTUR_SMOKE_SEARCH=texto`: abre "Buscar en la salida" en la primera sesión con ese texto.
+        if let Ok(query) = std::env::var("KUNTUR_SMOKE_SEARCH") {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                let _ = this.update_in(cx, |w, _window, cx| {
+                    if let Some(first) = w.sessions.iter().next().map(|e| e.value.view.clone()) {
+                        first.update(cx, |v, cx| v.smoke_search(&query, cx));
+                    }
+                });
+            })
+            .detach();
+        }
         if std::env::var("KUNTUR_SMOKE_LINKS").is_ok() {
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(delay).await;

@@ -1,6 +1,7 @@
 mod blocks;
 pub(crate) mod ghost;
 mod image_bar;
+mod search_bar;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -164,6 +165,8 @@ pub struct TerminalView {
     /// Celda del cursor y medidas del último dibujo: ahí se abre la ventana del IME.
     ime_cursor: Option<(usize, usize)>,
     ime_metrics: Option<Metrics>,
+    /// Buscar en la salida (Ctrl+Shift+F), ver `search_bar.rs`.
+    search: Option<search_bar::SearchBar>,
     _pump: Task<()>,
 }
 
@@ -242,6 +245,7 @@ impl TerminalView {
             marked: None,
             ime_cursor: None,
             ime_metrics: None,
+            search: None,
             _pump: pump,
         }
     }
@@ -410,6 +414,17 @@ impl TerminalView {
         let m = ks.modifiers;
         let key = ks.key.as_str();
 
+        // Buscar en la salida: Ctrl+Shift+F abre o cierra; abierta, las teclas son de la búsqueda.
+        if m.control && m.shift && !m.alt && key == "f" {
+            self.toggle_search(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.search_open() && self.search_key(ev, cx) {
+            cx.stop_propagation();
+            return;
+        }
+
         // Atajos de copiar/pegar (como Windows Terminal).
         match (m.control, m.shift, key) {
             (true, true, "c") => {
@@ -535,6 +550,10 @@ impl TerminalView {
     fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
         let text: String = text.chars().filter(|c| !c.is_control()).collect();
         if text.is_empty() || !take_char_input(&text, cx) {
+            return;
+        }
+        if self.search_open() {
+            self.search_type(&text, cx);
             return;
         }
         self.pane.with_emulator(|e: &mut Emulator| {
@@ -700,7 +719,10 @@ impl Render for TerminalView {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
         let metrics = self.metrics(window);
-        let screen = self.pane.with_emulator(|e| Screen::capture(e, &self.palette));
+        let screen = self.pane.with_emulator(|e| {
+            e.search_refresh();
+            Screen::capture(e, &self.palette)
+        });
         let bg = self.background;
         let cursor_color = to_color(self.palette.cursor);
         // Con dos paneles (principal y acoplada) el cursor dice cuál tiene el teclado.
@@ -724,11 +746,13 @@ impl Render for TerminalView {
             error: to_color(self.palette.ansi[1]).opacity(0.85),
         };
         let image_bar = self.render_image_bar(cx);
+        let search_bar = self.render_search_bar(cx);
         self.ime_cursor = screen.cursor;
         self.ime_metrics = Some(metrics);
         let (input_view, input_focus) = (cx.entity(), self.focus.clone());
 
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -802,6 +826,7 @@ impl Render for TerminalView {
                 .flex_1()
                 .min_h_0(),
             )
+            .children(search_bar)
     }
 }
 
