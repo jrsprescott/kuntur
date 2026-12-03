@@ -1,7 +1,9 @@
-//! Paleta de comandos (Ctrl+Shift+P): lista de acciones, filtro y estado. Sin GPUI: se prueba
-//! aparte; el `Workspace` la dibuja y ejecuta la acción elegida.
+//! Paleta de comandos (Ctrl+Shift+P), al estilo de Spotlight: "Comandos recientes" de la sesión
+//! activa y "Acciones", con un solo filtro para los dos grupos. Sin GPUI: se prueba aparte; el
+//! `Workspace` la dibuja (`workspace/palette_view.rs`) y ejecuta lo elegido.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use kuntur_config::ThemeId;
 
@@ -58,6 +60,8 @@ pub enum PaletteAction {
     Settings,
     /// Vuelve a leer la IA local (ajustes v0.2.1).
     LocalAiRefresh,
+    /// Vista general de las sesiones, como Mission Control (Ctrl+Shift+Espacio).
+    Overview,
 }
 
 #[derive(Clone, Debug)]
@@ -76,8 +80,13 @@ const fn item(action: PaletteAction, label: &'static str, shortcut: Option<&'sta
 }
 
 /// Las acciones fijas, en el orden en que se muestran (después van las de abrir cada agente instalado).
-pub static ITEMS: [PaletteItem; 38] = [
+pub static ITEMS: [PaletteItem; 39] = [
     item(PaletteAction::NewSession, "Nueva sesión", Some("Ctrl+Shift+T")),
+    item(
+        PaletteAction::Overview,
+        "Vista general de sesiones",
+        Some("Ctrl+Shift+Espacio"),
+    ),
     item(PaletteAction::Settings, "Configuración", Some("Ctrl+,")),
     item(PaletteAction::RenameSession, "Renombrar sesión", None),
     item(PaletteAction::CloseSession, "Cerrar sesión", Some("Ctrl+Shift+W")),
@@ -181,6 +190,51 @@ pub fn matches(query: &str, label: &str) -> bool {
     normalize(query).split_whitespace().all(|w| label.contains(w))
 }
 
+/// Un comando terminado de la sesión activa ("Comandos recientes").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecentCommand {
+    pub command: String,
+    /// Código de salida (`None` si el shell no lo informó).
+    pub exit: Option<i32>,
+    /// Cuánto tardó.
+    pub duration: Option<Duration>,
+}
+
+/// Comandos recientes que se muestran como máximo (el filtro busca en todos).
+pub const MAX_RECENT: usize = 6;
+
+/// Grupos de la lista, en el orden en que se muestran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaletteGroup {
+    Recent,
+    Actions,
+}
+
+/// Una fila de la lista.
+#[derive(Clone, Copy, Debug)]
+pub enum PaletteEntry<'a> {
+    Recent(&'a RecentCommand),
+    Action(&'a PaletteItem),
+}
+
+/// Lo elegido: volver a correr (o pegar) un comando, o ejecutar una acción.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PaletteChoice {
+    Command(String),
+    Action(PaletteAction),
+}
+
+/// Detalle a la derecha de un comando reciente: "0,1 s" si salió bien; "código 1 · 0,1 s" si falló.
+/// `duration` ya viene formateada.
+pub fn recent_meta(exit: Option<i32>, duration: Option<&str>) -> String {
+    let code = exit.filter(|&c| c != 0).map(|c| format!("código {c}"));
+    [code.as_deref(), duration]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 /// Qué hace el campo de texto: filtrar acciones o escribir el nombre nuevo de una sesión.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaletteMode {
@@ -202,6 +256,8 @@ pub struct PaletteState {
     pub shells: Vec<String>,
     /// Acciones de abrir cada agente y cada shell.
     extra: Vec<PaletteItem>,
+    /// Comandos terminados de la sesión activa, del más nuevo al más viejo, sin repetidos.
+    recent: Vec<RecentCommand>,
 }
 
 impl Default for PaletteState {
@@ -220,7 +276,23 @@ impl PaletteState {
             agents: Vec::new(),
             shells: Vec::new(),
             extra: Vec::new(),
+            recent: Vec::new(),
         }
+    }
+
+    /// Agrega los comandos recientes (del más nuevo al más viejo): sin vacíos y, si uno se repite,
+    /// solo su vez más nueva.
+    #[must_use]
+    pub fn with_recent(mut self, recent: Vec<RecentCommand>) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        self.recent = recent
+            .into_iter()
+            .filter_map(|mut r| {
+                r.command = r.command.trim().to_string();
+                (!r.command.is_empty() && seen.insert(r.command.clone())).then_some(r)
+            })
+            .collect();
+        self
     }
 
     /// Agrega "Nueva sesión: <shell>" por cada shell instalado (`(nombre, línea de comando)`).
@@ -267,8 +339,70 @@ impl PaletteState {
         }
     }
 
+    /// Comandos recientes que coinciden con lo escrito (como mucho [`MAX_RECENT`]; vacío en modo
+    /// renombrar).
+    pub fn filtered_recent(&self) -> Vec<&RecentCommand> {
+        match self.mode {
+            PaletteMode::Search => self
+                .recent
+                .iter()
+                .filter(|r| matches(&self.query, &r.command))
+                .take(MAX_RECENT)
+                .collect(),
+            PaletteMode::Rename { .. } => Vec::new(),
+        }
+    }
+
+    /// Todas las filas, en orden: primero los comandos recientes y después las acciones.
+    pub fn entries(&self) -> Vec<PaletteEntry<'_>> {
+        self.filtered_recent()
+            .into_iter()
+            .map(PaletteEntry::Recent)
+            .chain(self.filtered().into_iter().map(PaletteEntry::Action))
+            .collect()
+    }
+
+    /// Grupos con filas y cuántas tiene cada uno (los vacíos no se muestran).
+    pub fn sections(&self) -> Vec<(PaletteGroup, usize)> {
+        [
+            (PaletteGroup::Recent, self.filtered_recent().len()),
+            (PaletteGroup::Actions, self.filtered().len()),
+        ]
+        .into_iter()
+        .filter(|&(_, n)| n > 0)
+        .collect()
+    }
+
+    /// Lugar de la fila `entry` entre los hijos de la lista, contando los títulos de grupo que van
+    /// antes (para llevarla a la vista al moverse con el teclado).
+    pub fn row_position(&self, entry: usize) -> usize {
+        let mut first = 0;
+        let mut headers = 0;
+        for (_, n) in self.sections() {
+            headers += 1;
+            if entry < first + n {
+                break;
+            }
+            first += n;
+        }
+        entry + headers
+    }
+
+    pub fn selected_choice(&self) -> Option<PaletteChoice> {
+        self.entries().get(self.selected).map(|e| match e {
+            PaletteEntry::Recent(r) => PaletteChoice::Command(r.command.clone()),
+            PaletteEntry::Action(i) => PaletteChoice::Action(i.action),
+        })
+    }
+
+    /// La acción elegida (`None` si lo elegido es un comando reciente). La app usa
+    /// [`Self::selected_choice`]; esta es la forma corta de las pruebas.
+    #[cfg(test)]
     pub fn selected_action(&self) -> Option<PaletteAction> {
-        self.filtered().get(self.selected).map(|i| i.action)
+        match self.selected_choice()? {
+            PaletteChoice::Action(a) => Some(a),
+            PaletteChoice::Command(_) => None,
+        }
     }
 
     /// Agrega texto escrito o pegado (solo la primera línea, sin caracteres de control).
@@ -302,14 +436,14 @@ impl PaletteState {
     }
 
     pub fn select_next(&mut self) {
-        let n = self.filtered().len();
+        let n = self.entries().len();
         if n > 0 {
             self.selected = (self.selected + 1) % n;
         }
     }
 
     pub fn select_prev(&mut self) {
-        let n = self.filtered().len();
+        let n = self.entries().len();
         if n > 0 {
             self.selected = (self.selected + n - 1) % n;
         }
@@ -459,6 +593,110 @@ mod tests {
         assert_eq!(p.rename_value().as_deref(), Some("web-api"));
         p.insert(&"x".repeat(100));
         assert_eq!(p.query.chars().count(), MAX_NAME);
+    }
+
+    fn rc(command: &str, exit: Option<i32>) -> RecentCommand {
+        RecentCommand {
+            command: command.into(),
+            exit,
+            duration: None,
+        }
+    }
+
+    #[test]
+    fn recientes_primero_y_despues_las_acciones() {
+        let p = PaletteState::new().with_recent(vec![rc("git status", Some(0)), rc("cargo test", Some(101))]);
+        assert_eq!(p.entries().len(), 2 + ITEMS.len());
+        assert_eq!(
+            p.sections(),
+            vec![(PaletteGroup::Recent, 2), (PaletteGroup::Actions, ITEMS.len())]
+        );
+        assert_eq!(p.selected_choice(), Some(PaletteChoice::Command("git status".into())));
+        assert_eq!(p.selected_action(), None, "lo elegido es un comando, no una acción");
+    }
+
+    #[test]
+    fn recientes_sin_repetidos_ni_vacios() {
+        let p = PaletteState::new().with_recent(vec![
+            rc("git status", Some(0)),
+            rc("   ", None),
+            rc("ls", Some(0)),
+            rc(" git status ", Some(1)),
+        ]);
+        let cmds: Vec<&str> = p.filtered_recent().iter().map(|r| r.command.as_str()).collect();
+        assert_eq!(cmds, ["git status", "ls"]);
+        // Queda la vez más nueva (la primera de la lista).
+        assert_eq!(p.filtered_recent()[0].exit, Some(0));
+    }
+
+    #[test]
+    fn como_mucho_max_recent_comandos() {
+        let many = (0..20).map(|i| rc(&format!("echo {i}"), Some(0))).collect();
+        let mut p = PaletteState::new().with_recent(many);
+        assert_eq!(p.filtered_recent().len(), MAX_RECENT);
+        assert_eq!(p.filtered_recent()[0].command, "echo 0");
+        // Filtrando se buscan en todos, no solo en los que se ven sin filtro.
+        p.insert("echo 17");
+        assert_eq!(p.selected_choice(), Some(PaletteChoice::Command("echo 17".into())));
+    }
+
+    #[test]
+    fn el_filtro_vale_para_los_dos_grupos() {
+        let mut p = PaletteState::new().with_recent(vec![rc("git status", Some(0)), rc("cargo build", Some(0))]);
+        p.insert("sesion");
+        assert!(p.filtered_recent().is_empty());
+        assert_eq!(p.sections().first().map(|s| s.0), Some(PaletteGroup::Actions));
+        assert_eq!(p.selected_action(), Some(PaletteAction::NewSession));
+        p.clear();
+        p.insert("CARGO");
+        assert_eq!(p.sections(), vec![(PaletteGroup::Recent, 1)]);
+        assert_eq!(p.selected_choice(), Some(PaletteChoice::Command("cargo build".into())));
+    }
+
+    #[test]
+    fn navegar_cruza_los_grupos_dando_la_vuelta() {
+        let mut p = PaletteState::new().with_recent(vec![rc("git status", Some(0)), rc("ls", Some(0))]);
+        p.select_prev();
+        assert_eq!(p.selected, ITEMS.len() + 1, "de la primera fila a la última acción");
+        p.select_next();
+        assert_eq!(p.selected_choice(), Some(PaletteChoice::Command("git status".into())));
+        p.select_next();
+        p.select_next();
+        assert_eq!(p.selected_action(), Some(PaletteAction::NewSession));
+    }
+
+    #[test]
+    fn posicion_en_la_lista_cuenta_los_titulos() {
+        let p = PaletteState::new().with_recent(vec![rc("git status", Some(0)), rc("ls", Some(0))]);
+        // 0: "Comandos recientes", 1-2: comandos, 3: "Acciones", 4…: acciones.
+        assert_eq!(p.row_position(0), 1);
+        assert_eq!(p.row_position(1), 2);
+        assert_eq!(p.row_position(2), 4);
+        assert_eq!(PaletteState::new().row_position(0), 1);
+    }
+
+    #[test]
+    fn detalle_de_un_comando_reciente() {
+        assert_eq!(recent_meta(Some(0), Some("0,1 s")), "0,1 s");
+        assert_eq!(recent_meta(Some(1), Some("2,5 s")), "código 1 · 2,5 s");
+        assert_eq!(recent_meta(Some(2), None), "código 2");
+        assert_eq!(recent_meta(None, None), "");
+    }
+
+    #[test]
+    fn renombrar_no_muestra_recientes() {
+        let mut p = PaletteState::new().with_recent(vec![rc("git status", Some(0))]);
+        p.start_rename(1, "web");
+        assert!(p.entries().is_empty());
+        assert!(p.sections().is_empty());
+        assert_eq!(p.selected_choice(), None);
+    }
+
+    #[test]
+    fn la_vista_general_se_encuentra() {
+        let mut p = PaletteState::new();
+        p.insert("vista general");
+        assert_eq!(p.selected_action(), Some(PaletteAction::Overview));
     }
 
     #[test]

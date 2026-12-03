@@ -11,6 +11,8 @@
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -Theme white -Palette -PaletteQuery 'tema' -Out target\smoke-palette.png
 .EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 3 -Commands 'git status' -Overview -Out target\smoke-vista.png
+.EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Panel files -Out target\smoke-files.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Usage 30 -Theme dark -Out target\smoke-usage.png
@@ -58,11 +60,16 @@ param(
     [ValidateRange(0, 9)][int]$Sessions = 0,
     # Tema inicial, aplicado en vivo sobre las sesiones ya abiertas.
     [ValidateSet('', 'blue', 'dark', 'white', 'grafito', 'nordico', 'calido', 'claro')][string]$Theme = '',
-    # Abre la paleta de comandos al iniciar (solo para capturarla), con texto opcional en el filtro.
-    # -PaletteRename la abre ya en "Renombrar sesión" (el texto se agrega al nombre actual).
+    # Abre la paleta de comandos después de los comandos (solo para capturarla, con los recientes),
+    # con texto opcional en el filtro. -PaletteRename la abre ya en "Renombrar sesión" (el texto se
+    # agrega al nombre actual).
     [switch]$Palette,
     [string]$PaletteQuery = '',
     [switch]$PaletteRename,
+    # Abre la vista general de sesiones (Ctrl+Shift+Espacio) después de los comandos, con texto
+    # opcional en el filtro.
+    [switch]$Overview,
+    [string]$OverviewQuery = '',
     # -TabMenu abre el menú del clic derecho de la pestaña activa (Renombrar…, Cerrar pestaña).
     [switch]$TabMenu,
     # -ShellMenu abre el menú de shells del botón "+" (PowerShell 7, cmd, Git Bash, WSL…).
@@ -216,6 +223,8 @@ if ($Sessions -gt 0) { $smokeEnv.KUNTUR_SMOKE_SESSIONS = "$Sessions" }
 if ($Theme) { $smokeEnv.KUNTUR_SMOKE_THEME = $Theme }
 if ($Palette -or $PaletteQuery -or $PaletteRename) { $smokeEnv.KUNTUR_SMOKE_PALETTE = $(if ($PaletteRename) { 'rename' } else { '1' }) }
 if ($PaletteQuery) { $smokeEnv.KUNTUR_SMOKE_PALETTE_QUERY = $PaletteQuery }
+if ($Overview -or $OverviewQuery) { $smokeEnv.KUNTUR_SMOKE_OVERVIEW = '1' }
+if ($OverviewQuery) { $smokeEnv.KUNTUR_SMOKE_OVERVIEW_QUERY = $OverviewQuery }
 if ($TabMenu) { $smokeEnv.KUNTUR_SMOKE_TAB_MENU = '1' }
 if ($ShellMenu) { $smokeEnv.KUNTUR_SMOKE_SHELL_MENU = '1' }
 if ($Panel) { $smokeEnv.KUNTUR_SMOKE_PANEL = $Panel }

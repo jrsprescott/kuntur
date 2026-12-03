@@ -4,6 +4,7 @@ mod cursor;
 pub use blocks::BlockEvent;
 pub(crate) mod ghost;
 mod image_bar;
+mod recent;
 mod scrollbar;
 mod search_bar;
 
