@@ -25,6 +25,20 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 - **File icons by type** in the Files panel, like VS Code: colors per language and format (Python, JS/TS, Rust,
   Excel, Word, PDF, images…), special files (Cargo.toml, package.json, .gitignore, Dockerfile, LICENSE, README) and
   folders (.git, src, scripts, tests, docs…). Darker shades on the White theme so they stay readable.
+- **Mica window background** (Windows 11 22H2+): Settings → "Window background" offers Mica (default), Mica Alt or
+  none. The title bar and side panels let the desktop tint show through, like Windows Terminal; the window frame
+  follows the theme (dark or light) and its border takes the accent color. All three themes still meet WCAG AA over
+  Mica (checked by a test). Older Windows versions keep an opaque window.
+- **Cursor shape and motion**: the cursor takes the shape the program asks for (block, bar or underline: DECSCUSR,
+  used by vim, fish and agents) and slides to its new cell while typing or moving.
+- **Menus and panels fade in** (palette, Settings, every menu, usage cards) with a soft two-layer shadow; the newly
+  selected tab fades its background in. Turned off when Windows "Animation effects" is off.
+- **Scrollbar with a mark per command**: a thin bar on the right of the terminal with one mark per command (red if
+  it failed); click a mark to bring that command to the top, click elsewhere or drag to scroll.
+- **Command duration** in the command menu ("1.5 s", "1 min 05 s").
+- **Visual bell**: BEL flashes the terminal border instead of making a sound.
+- **Unfocused terminal dimmed** when the main and docked terminals are both visible, so it's clear which one gets
+  the keyboard.
 
 ### Fixed
 - **Tab and Shift+Tab reach the shell** again: gpui-kit's focus navigation took them first, so the ghost-text

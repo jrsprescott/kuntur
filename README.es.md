@@ -143,6 +143,7 @@ kuntur/
 | Ctrl+clic / clic derecho sobre un enlace | Abrir / menú del enlace (también hipervínculos OSC 8; con Ctrl encima se ve adónde lleva) |
 | Ctrl+Shift+F | Buscar en la salida (Enter / Shift+Enter o ↑ ↓: siguiente / anterior, Esc: cerrar) |
 | Ctrl+Shift+↑ / ↓ | Saltar al comando anterior / siguiente |
+| Clic en una marca de la barra de desplazamiento | Llevar ese comando arriba (marcas rojas: el comando falló) |
 | Clic en la raya izquierda de un comando | Copiar el comando, copiar su salida o enviar la salida al agente de la sesión |
 | Shift+Enter | Nueva línea sin ejecutar (prompt de PowerShell, Claude Code y otros agentes) |
 | Tab | Aceptar la sugerencia en gris |
