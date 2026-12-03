@@ -14,6 +14,7 @@ mod image_paste_view;
 mod local_ai_view;
 mod mcp_view;
 mod preview_view;
+mod quicklook_view;
 mod sash;
 mod settings_view;
 mod shell_menu_view;
@@ -1324,7 +1325,9 @@ impl Workspace {
             return;
         }
         // Ajustes v0.2: árbol de archivos enfocado (flechas, F2, Supr, Ctrl+C/X/V…).
-        if self.files.focus.is_focused(window) && self.on_files_key(ev, window, cx) {
+        // El vistazo rápido abierto se queda con el teclado aunque el árbol haya perdido el foco.
+        if (self.files.focus.is_focused(window) || self.files.quicklook.is_open()) && self.on_files_key(ev, window, cx)
+        {
             cx.stop_propagation();
             return;
         }
@@ -1712,6 +1715,7 @@ impl Render for Workspace {
         let mcp = self.mcp.open.then(|| self.render_mcp(cx));
         let settings = self.settings_panel.open.then(|| self.render_settings(cx));
         let file_menu = self.render_file_menu(cx);
+        let quicklook = self.render_quicklook(cx);
         let link_menu = self.render_link_menu(cx);
         let block_menu = self.render_block_menu(cx);
         let local_menu = self.render_local_menu(cx);
@@ -1789,6 +1793,7 @@ impl Render for Workspace {
             .children(mcp)
             .children(settings)
             .children(file_menu)
+            .children(quicklook)
             .children(link_menu)
             .children(block_menu)
             .children(local_menu)

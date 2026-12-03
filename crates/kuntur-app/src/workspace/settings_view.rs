@@ -1,23 +1,32 @@
-//! Panel "Configuración" (ajustes v0.2; botón ⚙, Ctrl+, o la paleta): apariencia (temas como
-//! círculos con sus colores y el nombre debajo, fuente de la terminal y de la interfaz con una
-//! muestra, tamaño de letra, instalar las fuentes en Windows, panel lateral, idioma) y
-//! notificaciones (cuáles, cada cuánto y solo en segundo plano). Cada cambio se guarda al instante.
+//! "Configuración" como los Ajustes del Sistema de macOS (botón ⚙, Ctrl+, o la paleta): una ventana
+//! centrada con la **barra lateral** (buscador y secciones con su ícono de color) y, a la derecha, el
+//! título de la sección y sus grupos "inset" (filas redondeadas separadas por una línea), con
+//! interruptores, controles segmentados y los temas como miniaturas. Cada cambio se guarda al instante.
 //!
-//! Teclado: ↑/↓ (o Tab) eligen la fila, ←/→ cambian el valor, Enter o Espacio alternan, Esc cierra.
+//! Secciones: Apariencia (tema, fondo de la ventana, fuente de la interfaz, panel lateral, título que
+//! se desplaza), Terminal (fuente, tamaño, fuentes en Windows), Notificaciones, Idioma y
+//! Actualizaciones.
+//!
+//! Teclado: escribir filtra las filas por su título o su explicación; ↑/↓ (o Tab) eligen la fila (y
+//! la sección la sigue), ←/→ cambian el valor, Enter (o Espacio sin búsqueda) alterna, Esc borra la
+//! búsqueda o cierra.
 
 use kuntur_config::{Language, NotificationSettings, WindowEffect};
 
 use super::*;
-use crate::i18n::{self, T, t};
-use crate::theme_bridge::to_hsla;
+use crate::i18n::{self, Lang, T, t, tr};
 
-const PANEL_W: f32 = 440.0;
+/// Tamaño de la ventana de Configuración (se achica con la ventana de Kuntur).
+const MODAL_W: f32 = 880.0;
+const MODAL_H: f32 = 600.0;
+const SIDEBAR_W: f32 = 220.0;
+/// Columnas de la cuadrícula de temas.
+const THEME_COLS: usize = 4;
 /// Opciones del tiempo mínimo entre avisos (minutos; 0 = sin límite).
 const INTERVALS: [u32; 5] = [0, 1, 5, 15, 30];
 const LANGUAGES: [Language; 3] = [Language::Auto, Language::Es, Language::En];
-const SWATCH: f32 = 44.0;
 
-/// Filas del panel, en orden (las que se eligen con el teclado).
+/// Filas del panel, en el orden en que se ven (sección por sección): ↑/↓ las recorren así.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Row {
     Theme,
@@ -41,21 +50,26 @@ pub(super) enum Row {
 
 impl Row {
     const ALL: [Row; 17] = [
+        // Apariencia
         Row::Theme,
+        Row::WindowEffect,
+        Row::UiFont,
+        Row::Sidebar,
+        Row::Marquee,
+        // Terminal
         Row::TerminalFont,
         Row::FontSize,
-        Row::UiFont,
         Row::InstallFonts,
-        Row::Sidebar,
-        Row::WindowEffect,
-        Row::Marquee,
-        Row::Language,
+        // Notificaciones
         Row::Notify,
         Row::Waiting,
         Row::Permission,
         Row::Finished,
         Row::Interval,
         Row::Background,
+        // Idioma
+        Row::Language,
+        // Actualizaciones
         Row::UpdatesAuto,
         Row::UpdatesNow,
     ];
@@ -71,16 +85,178 @@ impl Row {
             Row::Waiting | Row::Permission | Row::Finished | Row::Interval | Row::Background
         )
     }
+
+    /// Título y explicación de la fila (lo que mira el buscador).
+    fn texts(self) -> (T, Option<T>) {
+        match self {
+            Row::Theme => (T::Theme, None),
+            Row::WindowEffect => (T::WindowEffect, Some(T::WindowEffectHint)),
+            Row::UiFont => (T::UiFont, None),
+            Row::Sidebar => (T::SidePanel, None),
+            Row::Marquee => (T::Marquee, Some(T::MarqueeHint)),
+            Row::TerminalFont => (T::TerminalFont, None),
+            Row::FontSize => (T::FontSize, None),
+            Row::InstallFonts => (T::FontsWindows, Some(T::FontsWindowsHint)),
+            Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
+            Row::Waiting => (T::NotifyWaiting, None),
+            Row::Permission => (T::NotifyPermission, None),
+            Row::Finished => (T::NotifyFinished, None),
+            Row::Interval => (T::NotifyInterval, Some(T::NotifyIntervalHint)),
+            Row::Background => (T::NotifyBackground, None),
+            Row::Language => (T::Language, None),
+            Row::UpdatesAuto => (T::UpdatesAuto, Some(T::UpdatesAutoHint)),
+            Row::UpdatesNow => (T::UpdatesVersion, None),
+        }
+    }
 }
 
-/// Muestra de un tema para su círculo.
+/// Secciones de la barra lateral, en orden.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Section {
+    Appearance,
+    Terminal,
+    Notifications,
+    Language,
+    Updates,
+}
+
+impl Section {
+    const ALL: [Section; 5] = [
+        Section::Appearance,
+        Section::Terminal,
+        Section::Notifications,
+        Section::Language,
+        Section::Updates,
+    ];
+
+    /// Grupos "inset" de la sección (cada uno, una tarjeta redondeada con sus filas).
+    fn groups(self) -> &'static [&'static [Row]] {
+        match self {
+            Section::Appearance => &[
+                &[Row::Theme, Row::WindowEffect, Row::UiFont],
+                &[Row::Sidebar, Row::Marquee],
+            ],
+            Section::Terminal => &[&[Row::TerminalFont, Row::FontSize], &[Row::InstallFonts]],
+            Section::Notifications => &[
+                &[Row::Notify],
+                &[Row::Waiting, Row::Permission, Row::Finished],
+                &[Row::Interval, Row::Background],
+            ],
+            Section::Language => &[&[Row::Language]],
+            Section::Updates => &[&[Row::UpdatesAuto, Row::UpdatesNow]],
+        }
+    }
+
+    fn rows(self) -> Vec<Row> {
+        self.groups().iter().flat_map(|g| g.iter().copied()).collect()
+    }
+
+    /// Sección donde está la fila.
+    fn of(row: Row) -> Section {
+        Section::ALL
+            .into_iter()
+            .find(|s| s.groups().iter().any(|g| g.contains(&row)))
+            .unwrap_or(Section::Appearance)
+    }
+
+    /// Fila que se elige al pulsar la sección en la barra lateral.
+    fn first_row(self) -> Row {
+        self.groups()
+            .first()
+            .and_then(|g| g.first())
+            .copied()
+            .unwrap_or(Row::Theme)
+    }
+
+    fn title(self) -> T {
+        match self {
+            Section::Appearance => T::Appearance,
+            Section::Terminal => T::SectionTerminal,
+            Section::Notifications => T::Notifications,
+            Section::Language => T::Language,
+            Section::Updates => T::Updates,
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            Section::Appearance => IconName::Palette,
+            Section::Terminal => IconName::SquareTerminal,
+            Section::Notifications => IconName::Bell,
+            Section::Language => IconName::Globe,
+            Section::Updates => IconName::RefreshCw,
+        }
+    }
+
+    /// Color del cuadradito del ícono (con el glifo en blanco). Apariencia toma el acento del tema;
+    /// las demás, colores fijos de la paleta de íconos, oscurecidos para que el blanco se lea.
+    fn tint(self, c: &UiColors) -> Hsla {
+        use crate::file_icons::{EXCEL, GREY, PURPLE, RED, for_theme};
+        let fixed = |hex: u32| -> Hsla { rgb(for_theme(hex, true)).into() };
+        match self {
+            Section::Appearance => c.accent,
+            Section::Terminal => fixed(GREY),
+            Section::Notifications => fixed(RED),
+            Section::Language => fixed(PURPLE),
+            Section::Updates => fixed(EXCEL),
+        }
+    }
+}
+
+/// Texto para comparar en el buscador: minúsculas, sin tildes ni espacios en los extremos.
+fn fold(text: &str) -> String {
+    text.trim()
+        .to_lowercase()
+        .chars()
+        .map(|ch| match ch {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            other => other,
+        })
+        .collect()
+}
+
+/// Filas cuyo título o explicación (en `lang`) contiene la búsqueda; sin búsqueda, todas.
+fn filter_rows(query: &str, lang: Lang) -> Vec<Row> {
+    let q = fold(query);
+    if q.is_empty() {
+        return Row::ALL.to_vec();
+    }
+    Row::ALL
+        .into_iter()
+        .filter(|row| {
+            let (label, hint) = row.texts();
+            let mut text = fold(tr(lang, label));
+            if let Some(h) = hint {
+                text.push(' ');
+                text.push_str(&fold(tr(lang, h)));
+            }
+            text.contains(&q)
+        })
+        .collect()
+}
+
+/// Fila siguiente (`forward`) o anterior entre las visibles, sin dar la vuelta. Si la actual quedó
+/// oculta por la búsqueda, la primera visible.
+fn step_visible(visible: &[Row], current: Row, forward: bool) -> Option<Row> {
+    match visible.iter().position(|&r| r == current) {
+        Some(i) => visible.get(crate::keynav::step(i, visible.len(), forward)).copied(),
+        None => visible.first().copied(),
+    }
+}
+
+/// Miniatura de un tema: fondo de su terminal, una barra con su acento y dos líneas de texto.
 #[derive(Clone)]
 struct Swatch {
     id: ThemeId,
     name: SharedString,
-    fill: Background,
+    bg: Hsla,
     accent: Hsla,
-    edge: Hsla,
+    text: Hsla,
 }
 
 /// "Instalar en Windows" (fuentes incluidas, solo para el usuario actual).
@@ -96,15 +272,44 @@ pub(super) enum FontInstall {
 #[derive(Default)]
 pub(super) struct SettingsPanel {
     pub(super) open: bool,
+    /// Fila elegida (índice en `Row::ALL`); la sección de la derecha es la suya.
     selected: usize,
     /// Se usó el teclado: la fila elegida se marca.
     keyboard: bool,
+    /// Texto del buscador de la barra lateral.
+    query: String,
     swatches: Vec<Swatch>,
     /// Fuentes que se pueden elegir (incluidas + las del sistema), al abrir el panel.
     mono_options: Vec<SharedString>,
     ui_options: Vec<SharedString>,
     font_install: FontInstall,
     _font_install_task: Option<Task<()>>,
+}
+
+impl SettingsPanel {
+    fn row(&self) -> Row {
+        Row::ALL[self.selected.min(Row::ALL.len() - 1)]
+    }
+
+    /// Filas que se ven con la búsqueda actual.
+    fn visible_rows(&self) -> Vec<Row> {
+        filter_rows(&self.query, i18n::current())
+    }
+
+    fn searching(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
+
+    /// Cambia la búsqueda; si la fila elegida quedó oculta, pasa a la primera que se ve.
+    fn set_query(&mut self, query: String) {
+        self.query = query;
+        let visible = self.visible_rows();
+        if !visible.contains(&self.row())
+            && let Some(&first) = visible.first()
+        {
+            self.selected = first.index();
+        }
+    }
 }
 
 /// Siguiente / anterior opción de fuente: `None` (la del tema) y después la lista.
@@ -126,7 +331,6 @@ fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) ->
     all[next].cloned()
 }
 
-/// Siguiente / anterior intervalo de la lista (un valor escrito a mano salta al vecino de la lista).
 /// Opciones de "Fondo de la ventana", en orden.
 const EFFECTS: [WindowEffect; 3] = [WindowEffect::Mica, WindowEffect::MicaAlt, WindowEffect::None];
 
@@ -135,6 +339,7 @@ fn window_effect_available() -> bool {
     crate::window_effect::supported(WindowEffect::Mica) != WindowEffect::None
 }
 
+/// Siguiente / anterior intervalo de la lista (un valor escrito a mano salta al vecino de la lista).
 fn step_interval(current: u32, forward: bool) -> u32 {
     if forward {
         INTERVALS
@@ -168,6 +373,16 @@ fn language_label(lang: Language) -> &'static str {
     }
 }
 
+/// Colores del control segmentado: (pista, opción elegida). En los temas claros la elegida es
+/// blanca sobre gris, como en macOS; en los oscuros, más clara que la pista.
+fn segmented_colors(c: &UiColors) -> (Hsla, Hsla) {
+    if c.light {
+        (c.surface, c.popover)
+    } else {
+        (c.popover, c.border)
+    }
+}
+
 impl Workspace {
     // ── Estado ──────────────────────────────────────────────────────────────
 
@@ -186,6 +401,7 @@ impl Workspace {
         let p = &mut self.settings_panel;
         p.open = true;
         p.keyboard = false;
+        p.query.clear();
         p.selected = row.unwrap_or(Row::Theme).index();
         p.mono_options = crate::fonts::options(crate::fonts::Kind::Mono, cx);
         p.ui_options = crate::fonts::options(crate::fonts::Kind::Ui, cx);
@@ -199,9 +415,13 @@ impl Workspace {
                     Swatch {
                         id,
                         name: name.into(),
-                        fill: colors.window,
-                        accent: to_hsla(theme.ui.accent),
-                        edge: colors.border,
+                        // Opaco: la miniatura no deja ver lo de atrás.
+                        bg: Hsla {
+                            a: 1.0,
+                            ..colors.terminal
+                        },
+                        accent: colors.accent,
+                        text: colors.text,
                     }
                 })
                 .collect();
@@ -301,6 +521,14 @@ impl Workspace {
         self.persist();
     }
 
+    /// Elige una sección desde la barra lateral: borra la búsqueda y va a su primera fila.
+    fn pick_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        let p = &mut self.settings_panel;
+        p.query.clear();
+        p.selected = section.first_row().index();
+        cx.notify();
+    }
+
     pub(super) fn on_settings_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &ev.keystroke;
         let m = ks.modifiers;
@@ -309,27 +537,64 @@ impl Workspace {
             self.close_settings(window, cx);
             return;
         }
-        let len = Row::ALL.len();
-        let selected = self.settings_panel.selected.min(len - 1);
-        let row = Row::ALL[selected];
+        let p = &self.settings_panel;
+        let row = p.row();
+        let visible = p.visible_rows();
+        let shown = visible.contains(&row);
+        let typing = p.searching();
+        let step = |forward: bool| step_visible(&visible, row, forward).map(Row::index);
         match key.as_str() {
+            "escape" if !self.settings_panel.query.is_empty() => self.settings_panel.set_query(String::new()),
             "escape" => {
                 self.close_settings(window, cx);
                 return;
             }
-            "tab" if m.shift => self.settings_panel.selected = crate::keynav::step(selected, len, false),
-            "tab" => self.settings_panel.selected = crate::keynav::step(selected, len, true),
-            _ if m.modified() => return,
-            "up" | "down" => self.settings_panel.selected = crate::keynav::step(selected, len, key == "down"),
-            "left" | "right" => self.change_setting(row, key == "right", window, cx),
-            "enter" | "space" => self.change_setting(row, true, window, cx),
-            _ => return,
+            "tab" => {
+                if let Some(i) = step(!m.shift) {
+                    self.settings_panel.selected = i;
+                }
+            }
+            "backspace" => {
+                let mut q = std::mem::take(&mut self.settings_panel.query);
+                if m.control {
+                    q.clear();
+                } else {
+                    q.pop();
+                }
+                self.settings_panel.set_query(q);
+            }
+            "v" if m.control && !m.alt => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) {
+                    let line = text.lines().next().unwrap_or_default().to_string();
+                    let q = format!("{}{line}", self.settings_panel.query);
+                    self.settings_panel.set_query(q);
+                }
+            }
+            // Ctrl+algo (sin AltGr) no escribe: es un atajo.
+            _ if (m.control && !m.alt) || m.platform => return,
+            "up" | "down" => {
+                if let Some(i) = step(key == "down") {
+                    self.settings_panel.selected = i;
+                }
+            }
+            "left" | "right" if shown => self.change_setting(row, key == "right", window, cx),
+            "enter" if shown => self.change_setting(row, true, window, cx),
+            // Espacio alterna; con una búsqueda escrita, es parte del texto.
+            "space" if shown && !typing => self.change_setting(row, true, window, cx),
+            _ => match ks.key_char.as_deref() {
+                Some(text) if !text.is_empty() && !text.chars().any(char::is_control) => {
+                    let q = format!("{}{text}", self.settings_panel.query);
+                    self.settings_panel.set_query(q);
+                }
+                _ => return,
+            },
         }
         self.settings_panel.keyboard = true;
         cx.notify();
     }
 
     /// Prueba de humo: `KUNTUR_SMOKE_SETTINGS=1` abre el panel (sin guardar nada).
+    /// `KUNTUR_SMOKE_SETTINGS_QUERY` escribe en el buscador.
     pub(super) fn smoke_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Ok(v) = std::env::var("KUNTUR_SMOKE_SETTINGS") {
             self.config_path = None;
@@ -339,73 +604,300 @@ impl Workspace {
                 _ => {}
             }
             self.open_settings(None, window, cx);
+            if let Ok(section) = std::env::var("KUNTUR_SMOKE_SETTINGS_SECTION") {
+                let pick = Section::ALL
+                    .into_iter()
+                    .find(|s| fold(tr(Lang::Es, s.title())).starts_with(&fold(&section)));
+                if let Some(s) = pick {
+                    self.pick_section(s, cx);
+                }
+            }
+            if let Ok(q) = std::env::var("KUNTUR_SMOKE_SETTINGS_QUERY") {
+                self.settings_panel.set_query(q);
+                self.settings_panel.keyboard = true;
+            }
         }
     }
 
     // ── Dibujo ──────────────────────────────────────────────────────────────
 
-    #[expect(clippy::too_many_lines, reason = "vista de GPUI larga; pendiente de dividir")]
     pub(super) fn render_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = self.colors.clone();
+        let window_card = h_flex()
+            .id("settings")
+            .track_focus(&self.focus)
+            .w(px(MODAL_W))
+            .h(px(MODAL_H))
+            .max_w(relative(0.94))
+            .max_h(relative(0.9))
+            .bg(c.popover)
+            .border_1()
+            .border_color(c.border)
+            .rounded(px(12.))
+            .shadow(crate::motion::popover_shadow(c.light))
+            .overflow_hidden()
+            .occlude()
+            .font_family(self.ui_font.clone())
+            .text_size(px(13.))
+            .text_color(c.text)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(self.render_settings_sidebar(cx))
+            .child(self.render_settings_main(cx));
+
+        deferred(
+            div()
+                .id("settings-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(gpui_kit::black().opacity(if c.light { 0.12 } else { 0.28 }))
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.close_settings(window, cx)),
+                )
+                .child(crate::motion::appear(window_card, "settings-appear")),
+        )
+        .with_priority(1)
+        .into_any_element()
+    }
+
+    /// Barra lateral: buscador y secciones con su ícono de color.
+    fn render_settings_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
         let hover = c.hover;
-        let header = h_flex()
-            .h(px(44.))
-            .px(px(14.))
+        let p = &self.settings_panel;
+        let current = Section::of(p.row());
+        let searching = p.searching();
+        let search = h_flex()
+            .h(px(30.))
+            .px(px(10.))
+            .mb(px(10.))
             .gap(px(8.))
             .items_center()
-            .border_b_1()
+            .rounded(px(8.))
+            .bg(c.surface_2)
+            .border_1()
+            .border_color(if searching { c.accent.opacity(0.6) } else { c.border })
+            .text_color(c.muted)
+            .child(Icon::new(IconName::Search).size(px(14.)).flex_shrink_0())
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .map(|d| {
+                        if p.query.is_empty() {
+                            d.child(div().w(px(1.)).h(px(14.)).bg(c.accent))
+                                .child(div().pl(px(2.)).child(t(T::SettingsSearch)))
+                        } else {
+                            d.child(div().text_color(c.text).child(p.query.clone()))
+                                .child(div().w(px(1.)).h(px(14.)).bg(c.accent))
+                        }
+                    }),
+            );
+        let items = Section::ALL.into_iter().map(|s| {
+            let active = s == current && !searching;
+            div()
+                .id(SharedString::from(format!("settings-section-{s:?}")))
+                .h(px(34.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .rounded(px(8.))
+                .cursor_pointer()
+                .map(|d| {
+                    if active {
+                        d.bg(c.surface_2).font_weight(FontWeight::MEDIUM)
+                    } else {
+                        d.hover(move |st| st.bg(hover))
+                    }
+                })
+                .on_click(cx.listener(move |this, _, _, cx| this.pick_section(s, cx)))
+                .child(
+                    div()
+                        .size(px(22.))
+                        .flex_shrink_0()
+                        .rounded(px(6.))
+                        .bg(s.tint(c))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(Icon::new(s.icon()).size(px(13.)).text_color(gpui_kit::white())),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(t(s.title())),
+                )
+        });
+        v_flex()
+            .w(px(SIDEBAR_W))
+            .flex_shrink_0()
+            .h_full()
+            .px(px(10.))
+            .py(px(16.))
+            .gap(px(2.))
+            .bg(c.surface)
+            .border_r_1()
             .border_color(c.border)
-            .child(Icon::new(IconName::Settings).size(px(15.)).text_color(c.muted))
+            .child(
+                div()
+                    .px(px(4.))
+                    .pb(px(10.))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(c.muted)
+                    .child(t(T::Settings)),
+            )
+            .child(search)
+            .children(items)
+            .child(div().flex_1())
+            .child(
+                div()
+                    .px(px(8.))
+                    .text_size(px(11.))
+                    .line_height(px(16.))
+                    .text_color(c.muted)
+                    .child(t(T::SettingsKeys)),
+            )
+            .into_any_element()
+    }
+
+    /// Lado derecho: título de la sección y sus grupos; con búsqueda, los resultados por sección.
+    fn render_settings_main(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
+        let hover = c.hover;
+        let p = &self.settings_panel;
+        let searching = p.searching();
+        let title: &'static str = if searching {
+            t(T::SettingsResults)
+        } else {
+            t(Section::of(p.row()).title())
+        };
+        let header = h_flex()
+            .flex_shrink_0()
+            .px(px(28.))
+            .pt(px(20.))
+            .pb(px(14.))
+            .items_center()
             .child(
                 div()
                     .flex_1()
-                    .text_size(px(13.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(t(T::Settings)),
+                    .min_w_0()
+                    .text_size(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
             )
             .child(
                 div()
                     .id("settings-close")
-                    .size(px(24.))
-                    .rounded(px(6.))
+                    .size(px(26.))
+                    .rounded(px(7.))
                     .flex()
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
                     .text_color(c.muted)
                     .hover(move |s| s.bg(hover))
+                    .tooltip(|window, cx| Tooltip::new(t(T::SearchClose)).build(window, cx))
                     .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx)))
                     .child(Icon::new(IconName::Close).size(px(14.))),
             );
 
-        let notify_on = self.settings.alerts;
-        let n = &self.settings.notifications;
-        let body = v_flex()
+        let mut body = v_flex()
             .id("settings-body")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .px(px(8.))
-            .py(px(6.))
-            .gap(px(2.))
-            .child(section_title(t(T::Appearance), &c))
-            .child(self.render_themes(cx))
-            .child(self.setting_row(
-                Row::TerminalFont,
-                t(T::TerminalFont),
-                None,
-                self.font_picker(Row::TerminalFont, cx),
-                cx,
-            ))
-            .child(self.setting_row(Row::FontSize, t(T::FontSize), None, self.font_control(cx), cx))
-            .child(self.setting_row(Row::UiFont, t(T::UiFont), None, self.font_picker(Row::UiFont, cx), cx))
-            .child(self.install_fonts_row(cx))
-            .child(self.setting_row(
-                Row::Sidebar,
-                t(T::SidePanel),
-                None,
-                self.segmented(
-                    Row::Sidebar,
+            .px(px(28.))
+            .pb(px(22.))
+            .gap(px(18.));
+        if searching {
+            let visible = p.visible_rows();
+            if visible.is_empty() {
+                body = body.child(div().pt(px(40.)).text_center().text_color(c.muted).child(format!(
+                    "{} «{}»",
+                    t(T::SettingsNoResults),
+                    p.query.trim()
+                )));
+            }
+            for s in Section::ALL {
+                let rows: Vec<Row> = s.rows().into_iter().filter(|r| visible.contains(r)).collect();
+                if rows.is_empty() {
+                    continue;
+                }
+                body = body.child(
+                    v_flex()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .px(px(4.))
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(c.muted)
+                                .child(t(s.title())),
+                        )
+                        .child(self.render_group(&rows, cx)),
+                );
+            }
+        } else {
+            for group in Section::of(p.row()).groups() {
+                body = body.child(self.render_group(group, cx));
+            }
+        }
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(header)
+            .child(body)
+            .into_any_element()
+    }
+
+    /// Grupo "inset": tarjeta redondeada con sus filas separadas por una línea.
+    fn render_group(&self, rows: &[Row], cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
+        v_flex()
+            .flex_shrink_0()
+            .bg(c.surface_2)
+            .border_1()
+            .border_color(c.border)
+            .rounded(px(10.))
+            .overflow_hidden()
+            .children(rows.iter().enumerate().map(|(i, &row)| {
+                div()
+                    .when(i > 0, |d| d.border_t_1().border_color(c.border))
+                    .child(self.row_element(row, cx))
+            }))
+            .into_any_element()
+    }
+
+    /// La fila con su control.
+    fn row_element(&self, row: Row, cx: &mut Context<Self>) -> AnyElement {
+        let notify_on = self.settings.alerts;
+        let n = &self.settings.notifications;
+        match row {
+            Row::Theme => self.render_themes(cx),
+            Row::WindowEffect => self.window_effect_row(cx),
+            Row::UiFont | Row::TerminalFont => self.setting_row(row, None, self.font_picker(row, cx), cx),
+            Row::FontSize => self.setting_row(row, None, self.font_control(cx), cx),
+            Row::InstallFonts => self.install_fonts_row(cx),
+            Row::Sidebar => {
+                let control = self.segmented(
+                    row,
                     vec![
                         (t(T::SidePanelFull).into(), self.settings.sidebar == SidebarMode::Full),
                         (t(T::SidePanelIcons).into(), self.settings.sidebar == SidebarMode::Icons),
@@ -415,151 +907,53 @@ impl Workspace {
                     },
                     true,
                     cx,
-                ),
-                cx,
-            ))
-            .child(self.window_effect_row(cx))
-            .child(self.switch_row(
-                Row::Marquee,
-                t(T::Marquee),
-                Some(t(T::MarqueeHint)),
-                self.settings.marquesina,
-                true,
-                cx,
-            ))
-            .child(
-                self.setting_row(
-                    Row::Language,
-                    t(T::Language),
-                    None,
-                    self.segmented(
-                        Row::Language,
-                        LANGUAGES
-                            .iter()
-                            .map(|&l| (language_label(l).into(), self.settings.language == l))
-                            .collect(),
-                        |this, i, _window, cx| this.set_language(LANGUAGES[i], cx),
-                        true,
-                        cx,
-                    ),
+                );
+                self.setting_row(row, None, control, cx)
+            }
+            Row::Marquee => self.switch_row(row, self.settings.marquesina, true, cx),
+            Row::Language => {
+                let options = LANGUAGES
+                    .iter()
+                    .map(|&l| (language_label(l).into(), self.settings.language == l))
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, _window, cx| this.set_language(LANGUAGES[i], cx),
+                    true,
                     cx,
-                ),
-            )
-            .child(section_title(t(T::Notifications), &c))
-            .child(self.switch_row(
-                Row::Notify,
-                t(T::NotifyEnabled),
-                Some(t(T::NotifyEnabledHint)),
-                notify_on,
-                true,
-                cx,
-            ))
-            .child(self.switch_row(Row::Waiting, t(T::NotifyWaiting), None, n.waiting, notify_on, cx))
-            .child(self.switch_row(
-                Row::Permission,
-                t(T::NotifyPermission),
-                None,
-                n.permission,
-                notify_on,
-                cx,
-            ))
-            .child(self.switch_row(Row::Finished, t(T::NotifyFinished), None, n.finished, notify_on, cx))
-            .child(
-                self.setting_row(
-                    Row::Interval,
-                    t(T::NotifyInterval),
-                    Some(t(T::NotifyIntervalHint)),
-                    self.segmented(
-                        Row::Interval,
-                        INTERVALS
-                            .iter()
-                            .map(|&v| (interval_label(v), n.interval_min == v))
-                            .collect(),
-                        |this, i, _window, _cx| this.set_notifications(|n| n.interval_min = INTERVALS[i]),
-                        notify_on,
-                        cx,
-                    ),
+                );
+                self.setting_row(row, None, control, cx)
+            }
+            Row::Notify => self.switch_row(row, notify_on, true, cx),
+            Row::Waiting => self.switch_row(row, n.waiting, notify_on, cx),
+            Row::Permission => self.switch_row(row, n.permission, notify_on, cx),
+            Row::Finished => self.switch_row(row, n.finished, notify_on, cx),
+            Row::Interval => {
+                let options = INTERVALS
+                    .iter()
+                    .map(|&v| (interval_label(v), n.interval_min == v))
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, _window, _cx| this.set_notifications(|n| n.interval_min = INTERVALS[i]),
+                    notify_on,
                     cx,
-                ),
-            )
-            .child(self.switch_row(
-                Row::Background,
-                t(T::NotifyBackground),
-                None,
-                n.only_background,
-                notify_on,
-                cx,
-            ))
-            .child(section_title(t(T::Updates), &c))
-            .child(self.switch_row(
-                Row::UpdatesAuto,
-                t(T::UpdatesAuto),
-                Some(t(T::UpdatesAutoHint)),
-                self.settings.check_updates,
-                true,
-                cx,
-            ))
-            .child(self.updates_now_row(cx));
-
-        let footer = div()
-            .px(px(14.))
-            .py(px(8.))
-            .border_t_1()
-            .border_color(c.border)
-            .text_size(px(11.))
-            .text_color(c.muted)
-            .child(t(T::SettingsKeys));
-
-        let panel = v_flex()
-            .id("settings")
-            .track_focus(&self.focus)
-            .w(px(PANEL_W))
-            .max_w(relative(0.95))
-            .max_h(relative(0.94))
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .rounded(px(10.))
-            .shadow(crate::motion::popover_shadow(c.light))
-            .overflow_hidden()
-            .occlude()
-            .font_family(self.ui_font.clone())
-            .text_color(c.text)
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(header)
-            .child(body)
-            .child(footer);
-
-        deferred(
-            div()
-                .id("settings-backdrop")
-                .absolute()
-                .top(TITLE_BAR_HEIGHT)
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .flex()
-                .items_start()
-                .justify_end()
-                .pt(px(6.))
-                .pr(px(8.))
-                .occlude()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.close_settings(window, cx)),
-                )
-                .child(crate::motion::appear(panel, "settings-appear")),
-        )
-        .with_priority(1)
-        .into_any_element()
+                );
+                self.setting_row(row, None, control, cx)
+            }
+            Row::Background => self.switch_row(row, n.only_background, notify_on, cx),
+            Row::UpdatesAuto => self.switch_row(row, self.settings.check_updates, true, cx),
+            Row::UpdatesNow => self.updates_now_row(cx),
+        }
     }
 
-    /// Fila con el título a la izquierda y el control a la derecha; la elegida con el teclado se
-    /// marca. Un clic en la fila la elige.
+    /// Fila con el título (y su explicación) a la izquierda y el control a la derecha; la elegida
+    /// con el teclado se marca. Un clic en la fila la elige. `hint` reemplaza la explicación fija.
     fn setting_row(
         &self,
         row: Row,
-        label: &'static str,
         hint: Option<&'static str>,
         control: AnyElement,
         cx: &mut Context<Self>,
@@ -567,13 +961,15 @@ impl Workspace {
         let c = &self.colors;
         let marked = self.settings_panel.keyboard && self.settings_panel.selected == row.index();
         let dim = row.needs_notify() && !self.settings.alerts;
+        let (label, fixed_hint) = row.texts();
+        let hint = hint.or(fixed_hint.map(t));
         h_flex()
             .id(("setting-row", row.index()))
-            .px(px(8.))
-            .py(px(7.))
-            .gap(px(12.))
+            .min_h(px(48.))
+            .px(px(16.))
+            .py(px(8.))
+            .gap(px(16.))
             .items_center()
-            .rounded(px(7.))
             .when(marked, |d| d.bg(c.hover))
             .when(dim, |d| d.opacity(0.45))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -584,41 +980,31 @@ impl Workspace {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(1.))
-                    .child(div().text_size(px(12.5)).child(label))
+                    .gap(px(2.))
+                    .child(div().child(t(label)))
                     .when_some(hint, |d, h| {
-                        d.child(div().text_size(px(11.)).text_color(c.muted).child(h))
+                        d.child(div().text_size(px(12.)).text_color(c.muted).child(h))
                     }),
             )
             .child(control)
             .into_any_element()
     }
 
+    /// Interruptor como el de macOS (38×22, perilla blanca).
     #[expect(
         clippy::fn_params_excessive_bools,
         reason = "helper privado de dibujo: sus usos están en este archivo"
     )]
-    fn switch_row(
-        &self,
-        row: Row,
-        label: &'static str,
-        hint: Option<&'static str>,
-        on: bool,
-        enabled: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn switch_row(&self, row: Row, on: bool, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
-        let track = if on { c.accent } else { c.surface_2 };
-        let knob = if on { c.popover } else { c.muted };
+        let track = if on { c.accent } else { c.text.opacity(0.2) };
         let control = div()
             .id(("setting-switch", row.index()))
-            .w(px(32.))
-            .h(px(18.))
+            .w(px(38.))
+            .h(px(22.))
             .flex_shrink_0()
             .rounded_full()
             .bg(track)
-            .border_1()
-            .border_color(c.border)
             .p(px(2.))
             .flex()
             .items_center()
@@ -628,9 +1014,16 @@ impl Workspace {
                 this.settings_panel.selected = row.index();
                 this.change_setting(row, true, window, cx);
             }))
-            .child(div().size(px(12.)).rounded_full().bg(knob))
+            .child(
+                div()
+                    .size(px(18.))
+                    .rounded_full()
+                    .bg(gpui_kit::white())
+                    .border_1()
+                    .border_color(gpui_kit::black().opacity(0.08)),
+            )
             .into_any_element();
-        self.setting_row(row, label, hint, control, cx)
+        self.setting_row(row, None, control, cx)
     }
 
     /// Botones de opción unidos ("segmentado"); `pick(i)` aplica la opción i.
@@ -644,29 +1037,32 @@ impl Workspace {
     ) -> AnyElement {
         let c = &self.colors;
         let hover = c.hover;
+        let (track, picked) = segmented_colors(c);
         h_flex()
             .flex_shrink_0()
             .p(px(2.))
             .gap(px(2.))
-            .rounded(px(7.))
-            .bg(c.surface_2)
+            .rounded(px(8.))
+            .bg(track)
+            .border_1()
+            .border_color(c.border)
             .children(options.into_iter().enumerate().map(|(i, (label, active))| {
                 div()
                     .id(SharedString::from(format!("seg-{}-{i}", row.index())))
-                    .px(px(8.))
-                    .h(px(22.))
+                    .px(px(10.))
+                    .h(px(24.))
                     .flex()
                     .items_center()
-                    .rounded(px(5.))
-                    .text_size(px(11.5))
+                    .rounded(px(6.))
+                    .text_size(px(12.))
                     .map(|d| {
                         if active {
-                            d.bg(c.popover).text_color(c.text).font_weight(FontWeight::MEDIUM)
+                            d.bg(picked).text_color(c.text).font_weight(FontWeight::MEDIUM)
                         } else {
                             d.text_color(c.muted)
                         }
                     })
-                    .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
+                    .when(enabled && !active, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if !enabled {
                             return;
@@ -686,8 +1082,8 @@ impl Workspace {
         let button = |id: &'static str, icon: IconName, tip: &'static str, step: f32, cx: &mut Context<Self>| {
             div()
                 .id(id)
-                .size(px(22.))
-                .rounded(px(5.))
+                .size(px(24.))
+                .rounded(px(6.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -716,7 +1112,6 @@ impl Workspace {
                 div()
                     .w(px(30.))
                     .text_center()
-                    .text_size(px(12.))
                     .child(format!("{}", crate::num::round_i32(self.settings.font_size))),
             )
             .child(button("font-bigger", IconName::Plus, t(T::FontBigger), FONT_STEP, cx))
@@ -740,9 +1135,9 @@ impl Workspace {
         let arrow = |id: &'static str, icon: IconName, forward: bool, cx: &mut Context<Self>| {
             div()
                 .id(SharedString::from(format!("{id}-{}", row.index())))
-                .size(px(22.))
+                .size(px(24.))
                 .flex_shrink_0()
-                .rounded(px(5.))
+                .rounded(px(6.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -762,20 +1157,18 @@ impl Workspace {
             .child(arrow("font-prev", IconName::ChevronLeft, false, cx))
             .child(
                 div()
-                    .w(px(150.))
+                    .w(px(170.))
                     .text_center()
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .text_ellipsis()
-                    .text_size(px(12.))
+                    .text_color(c.muted)
                     .child(label),
             )
             .child(arrow("font-next", IconName::ChevronRight, true, cx))
             .into_any_element()
     }
 
-    /// Fila "Fuentes en Windows": copia las incluidas que falten a las fuentes del usuario actual
-    /// (para usarlas en otros programas). Kuntur no lo necesita: ya las carga solo.
     /// Fondo de la ventana: Mica, Mica Alt o ninguno (apagado donde Windows no tiene Mica).
     fn window_effect_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let available = window_effect_available();
@@ -785,33 +1178,25 @@ impl Workspace {
             .zip([T::EffectMica, T::EffectMicaAlt, T::EffectNone])
             .map(|(&e, label)| (t(label).into(), available && e == current))
             .collect();
-        let hint = if available {
-            t(T::WindowEffectHint)
-        } else {
-            t(T::WindowEffectUnsupported)
-        };
-        self.setting_row(
+        let hint = (!available).then(|| t(T::WindowEffectUnsupported));
+        let control = self.segmented(
             Row::WindowEffect,
-            t(T::WindowEffect),
-            Some(hint),
-            self.segmented(
-                Row::WindowEffect,
-                options,
-                |this, i, window, cx| {
-                    if let Some(&effect) = EFFECTS.get(i) {
-                        this.set_window_effect(effect, window, cx);
-                    }
-                },
-                available,
-                cx,
-            ),
+            options,
+            |this, i, window, cx| {
+                if let Some(&effect) = EFFECTS.get(i) {
+                    this.set_window_effect(effect, window, cx);
+                }
+            },
+            available,
             cx,
-        )
+        );
+        self.setting_row(Row::WindowEffect, hint, control, cx)
     }
 
+    /// Fila "Fuentes en Windows": copia las incluidas que falten a las fuentes del usuario actual
+    /// (para usarlas en otros programas). Kuntur no lo necesita: ya las carga solo.
     fn install_fonts_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
-        let hover = c.hover;
         let status: SharedString = match &self.settings_panel.font_install {
             FontInstall::Idle => SharedString::default(),
             FontInstall::Running => t(T::FontsInstalling).into(),
@@ -830,36 +1215,46 @@ impl Workspace {
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .text_ellipsis()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(if failed { c.error } else { c.muted })
                     .child(status),
             )
-            .child(
-                div()
-                    .id("install-fonts")
-                    .px(px(8.))
-                    .h(px(22.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(5.))
-                    .bg(c.surface_2)
-                    .text_size(px(11.5))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.settings_panel.selected = Row::InstallFonts.index();
-                        this.change_setting(Row::InstallFonts, true, window, cx);
-                    }))
-                    .child(t(T::FontsInstall)),
-            )
+            .child(self.row_button("install-fonts", Row::InstallFonts, t(T::FontsInstall), cx))
             .into_any_element();
-        self.setting_row(
-            Row::InstallFonts,
-            t(T::FontsWindows),
-            Some(t(T::FontsWindowsHint)),
-            control,
-            cx,
-        )
+        self.setting_row(Row::InstallFonts, None, control, cx)
+    }
+
+    /// Botón con texto de una fila (aplica la fila, como Enter).
+    fn row_button(
+        &self,
+        id: &'static str,
+        row: Row,
+        label: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = &self.colors;
+        let hover = c.hover;
+        let (_, picked) = segmented_colors(c);
+        div()
+            .id(id)
+            .flex_shrink_0()
+            .px(px(12.))
+            .h(px(26.))
+            .flex()
+            .items_center()
+            .rounded(px(7.))
+            .bg(picked)
+            .border_1()
+            .border_color(c.border)
+            .text_size(px(12.))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.settings_panel.selected = row.index();
+                this.change_setting(row, true, window, cx);
+            }))
+            .child(label.into())
+            .into_any_element()
     }
 
     /// Copia y registra las fuentes en segundo plano (archivos y registro de Windows).
@@ -885,74 +1280,83 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Temas como círculos con sus colores (fondo + acento) y el nombre debajo; el actual con anillo.
+    /// Temas como miniaturas (fondo de su terminal, barra de acento y dos líneas de texto) en una
+    /// cuadrícula de 4 columnas que se achica con la ventana: se ven los 7. El actual, con anillo.
     fn render_themes(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let marked = self.settings_panel.keyboard && self.settings_panel.selected == Row::Theme.index();
-        let circles = self.settings_panel.swatches.iter().map(|sw| {
-            let current = sw.id == self.theme_id;
-            let id = sw.id;
-            let ring = if current {
-                c.accent
-            } else {
-                gpui_kit::transparent_black()
-            };
-            v_flex()
-                .id(SharedString::from(format!("theme-{}", sw.id.key())))
-                .items_center()
-                .gap(px(6.))
-                .px(px(6.))
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.settings_panel.selected = Row::Theme.index();
-                    this.set_theme(id, window, cx);
-                }))
-                .child(
-                    div()
-                        .size(px(SWATCH + 6.))
-                        .rounded_full()
-                        .border_2()
-                        .border_color(ring)
-                        .p(px(2.))
-                        .child(
-                            div()
-                                .size_full()
-                                .rounded_full()
-                                .bg(sw.fill)
-                                .border_1()
-                                .border_color(sw.edge)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(div().size(px(14.)).rounded_full().bg(sw.accent)),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .when(current, |d| d.font_weight(FontWeight::MEDIUM))
-                        .text_color(if current { c.text } else { c.muted })
-                        .child(sw.name.clone()),
-                )
+        let swatches = &self.settings_panel.swatches;
+        let rows = swatches.chunks(THEME_COLS).map(|chunk| {
+            let filler = THEME_COLS - chunk.len();
+            h_flex()
+                .w_full()
+                .gap(px(12.))
+                .children(chunk.iter().map(|sw| self.theme_thumb(sw, cx)))
+                .children((0..filler).map(|_| div().flex_1().min_w_0()))
         });
         v_flex()
-            .px(px(8.))
-            .py(px(7.))
-            .gap(px(8.))
-            .rounded(px(7.))
+            .px(px(16.))
+            .py(px(14.))
+            .gap(px(10.))
             .when(marked, |d| d.bg(c.hover))
-            .child(div().text_size(px(12.5)).child(t(T::Theme)))
-            .child(h_flex().gap(px(14.)).children(circles))
+            .child(div().child(t(T::Theme)))
+            .child(v_flex().gap(px(12.)).children(rows))
             .into_any_element()
     }
-}
 
-impl Workspace {
+    fn theme_thumb(&self, sw: &Swatch, cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
+        let current = sw.id == self.theme_id;
+        let id = sw.id;
+        let line = |w: f32, h: f32, color: Hsla| div().w(relative(w)).h(px(h)).rounded(px(3.)).bg(color);
+        v_flex()
+            .id(SharedString::from(format!("theme-{}", sw.id.key())))
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(6.))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.settings_panel.selected = Row::Theme.index();
+                this.set_theme(id, window, cx);
+            }))
+            .child(
+                v_flex()
+                    .w_full()
+                    .h(px(54.))
+                    .p(px(8.))
+                    .gap(px(5.))
+                    .rounded(px(8.))
+                    .bg(sw.bg)
+                    .map(|d| {
+                        if current {
+                            d.border_2().border_color(c.accent)
+                        } else {
+                            d.border_1().border_color(c.border)
+                        }
+                    })
+                    .child(line(0.6, 6., sw.accent))
+                    .child(line(0.85, 5., sw.text.opacity(0.55)))
+                    .child(line(0.45, 5., sw.text.opacity(0.55))),
+            )
+            .child(
+                div()
+                    .max_w_full()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_size(px(12.))
+                    .when(current, |d| d.font_weight(FontWeight::MEDIUM))
+                    .text_color(if current { c.text } else { c.muted })
+                    .child(sw.name.clone()),
+            )
+            .into_any_element()
+    }
+
     /// Fila "Versión instalada": estado (al día, disponible, descargando…) y el botón "Buscar
     /// ahora" o "Actualizar".
     fn updates_now_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
-        let hover = c.hover;
         let available = self.update_available();
         let label = self.update_action_label();
         let control = h_flex()
@@ -961,52 +1365,95 @@ impl Workspace {
             .items_center()
             .child(
                 div()
-                    .max_w(px(180.))
+                    .max_w(px(200.))
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .text_ellipsis()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(if available { c.accent } else { c.muted })
                     .child(self.update_status_text()),
             )
-            .child(
-                div()
-                    .id("updates-now")
-                    .px(px(8.))
-                    .h(px(22.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(5.))
-                    .bg(c.surface_2)
-                    .text_size(px(11.5))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.settings_panel.selected = Row::UpdatesNow.index();
-                        this.change_setting(Row::UpdatesNow, true, window, cx);
-                    }))
-                    .child(label),
-            )
+            .child(self.row_button("updates-now", Row::UpdatesNow, label, cx))
             .into_any_element();
-        let version: &'static str = t(T::UpdatesVersion);
-        self.setting_row(Row::UpdatesNow, version, None, control, cx)
+        self.setting_row(Row::UpdatesNow, None, control, cx)
     }
-}
-
-fn section_title(label: &'static str, c: &UiColors) -> Div {
-    div()
-        .px(px(8.))
-        .pt(px(10.))
-        .pb(px(2.))
-        .text_size(px(11.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(c.muted)
-        .child(label.to_uppercase())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SharedString, cycle_font, step_interval};
+    use super::{Row, Section, SharedString, cycle_font, filter_rows, fold, step_interval, step_visible};
+    use crate::i18n::Lang;
+
+    #[test]
+    fn las_secciones_cubren_todas_las_filas_en_orden() {
+        // ↑/↓ recorren las filas en el orden en que se ven, sección por sección.
+        let flat: Vec<Row> = Section::ALL.iter().flat_map(|s| s.rows()).collect();
+        assert_eq!(flat, Row::ALL.to_vec());
+        for s in Section::ALL {
+            assert!(s.groups().iter().all(|g| !g.is_empty()), "{s:?} con un grupo vacío");
+        }
+    }
+
+    #[test]
+    fn seccion_de_cada_fila() {
+        assert_eq!(Section::of(Row::Theme), Section::Appearance);
+        assert_eq!(Section::of(Row::WindowEffect), Section::Appearance);
+        assert_eq!(Section::of(Row::FontSize), Section::Terminal);
+        assert_eq!(Section::of(Row::TerminalFont), Section::Terminal);
+        assert_eq!(Section::of(Row::Interval), Section::Notifications);
+        assert_eq!(Section::of(Row::Language), Section::Language);
+        assert_eq!(Section::of(Row::UpdatesNow), Section::Updates);
+        for row in Row::ALL {
+            assert!(Section::of(row).rows().contains(&row));
+        }
+    }
+
+    #[test]
+    fn la_barra_lateral_elige_la_primera_fila_de_la_seccion() {
+        assert_eq!(Section::Appearance.first_row(), Row::Theme);
+        assert_eq!(Section::Terminal.first_row(), Row::TerminalFont);
+        assert_eq!(Section::Notifications.first_row(), Row::Notify);
+        assert_eq!(Section::Language.first_row(), Row::Language);
+        assert_eq!(Section::Updates.first_row(), Row::UpdatesAuto);
+    }
+
+    #[test]
+    fn buscar_ignora_mayusculas_y_tildes() {
+        assert_eq!(fold("Tamaño de Letra"), "tamano de letra");
+        assert_eq!(fold("  Íconos ÚNICOS  "), "iconos unicos");
+        assert_eq!(fold("Automático"), "automatico");
+    }
+
+    #[test]
+    fn el_buscador_filtra_por_titulo_y_explicacion() {
+        // Sin texto: todas.
+        assert_eq!(filter_rows("", Lang::Es), Row::ALL.to_vec());
+        assert_eq!(filter_rows("   ", Lang::Es), Row::ALL.to_vec());
+        // Por el título, sin tildes ni mayúsculas.
+        assert_eq!(filter_rows("TAMANO", Lang::Es), vec![Row::FontSize]);
+        assert_eq!(
+            filter_rows("fuente", Lang::Es),
+            vec![Row::UiFont, Row::TerminalFont, Row::InstallFonts]
+        );
+        // Por la explicación de la fila ("Mica deja ver el color del escritorio").
+        assert_eq!(filter_rows("escritorio", Lang::Es), vec![Row::WindowEffect]);
+        // En el idioma de la interfaz.
+        assert_eq!(filter_rows("font size", Lang::En), vec![Row::FontSize]);
+        assert!(filter_rows("zzz", Lang::Es).is_empty());
+    }
+
+    #[test]
+    fn flechas_entre_las_filas_visibles() {
+        let visible = [Row::UiFont, Row::TerminalFont, Row::InstallFonts];
+        assert_eq!(step_visible(&visible, Row::UiFont, true), Some(Row::TerminalFont));
+        assert_eq!(step_visible(&visible, Row::TerminalFont, false), Some(Row::UiFont));
+        // Sin dar la vuelta.
+        assert_eq!(step_visible(&visible, Row::InstallFonts, true), Some(Row::InstallFonts));
+        assert_eq!(step_visible(&visible, Row::UiFont, false), Some(Row::UiFont));
+        // Una fila que el buscador ocultó: la primera visible.
+        assert_eq!(step_visible(&visible, Row::Theme, true), Some(Row::UiFont));
+        assert_eq!(step_visible(&[], Row::Theme, true), None);
+    }
 
     #[test]
     fn la_fuente_pasa_por_la_del_tema_y_la_lista() {

@@ -128,6 +128,9 @@ param(
     [ValidateSet('', 'local', 'remote')][string]$Files = '',
     # Con -Files: abre el menú contextual sobre la primera carpeta del árbol (ajustes v0.2).
     [switch]$FileMenu,
+    # Con -Files local: abre el vistazo rápido (Espacio) sobre el archivo con ese nombre (o el
+    # primero del árbol si no está), después de leer la carpeta.
+    [string]$QuickLook = '',
     # Gestor de MCP (F10) con servidores SINTÉTICOS (el servidor falso kuntur-mcp-falso, uno que no
     # existe y uno http a un puerto cerrado) y secretos en memoria: 'list' abre el panel, 'probar'
     # además prueba todos (el falso deja una captura que se abre en la vista previa) y 'linea' pega
@@ -135,6 +138,11 @@ param(
     [ValidateSet('', 'list', 'probar', 'linea')][string]$Mcp = '',
     # Panel "Configuración" (ajustes v0.2) abierto; 'es' / 'en' además fijan el idioma (sin guardar).
     [ValidateSet('', 'open', 'es', 'en')][string]$Settings = '',
+    # Con -Settings: sección elegida en la barra lateral (por el comienzo de su nombre en español:
+    # 'apariencia', 'terminal', 'notificaciones', 'idioma', 'actualizaciones').
+    [string]$SettingsSection = '',
+    # Con -Settings: texto escrito en el buscador de la barra lateral.
+    [string]$SettingsQuery = '',
     # Captura lo que se ve en la pantalla (con Mica y el borde de DWM) en vez de PrintWindow, que
     # no incluye el fondo del sistema. La ventana de prueba pasa a "siempre visible" para que nada la
     # tape (se cierra enseguida).
@@ -230,6 +238,8 @@ if ($HooksInstall) {
 if ($Dock -and $DockCommands.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_DOCK_INPUT = ($DockCommands -join '\n') }
 if ($Connections) { $smokeEnv.KUNTUR_SMOKE_CONNECTIONS = $Connections }
 if ($Settings) { $smokeEnv.KUNTUR_SMOKE_SETTINGS = $Settings }
+if ($SettingsSection) { $smokeEnv.KUNTUR_SMOKE_SETTINGS_SECTION = $SettingsSection }
+if ($SettingsQuery) { $smokeEnv.KUNTUR_SMOKE_SETTINGS_QUERY = $SettingsQuery }
 if ($Effect) { $smokeEnv.KUNTUR_SMOKE_EFFECT = $Effect }
 if ($LocalAi) { $smokeEnv.KUNTUR_SMOKE_LOCAL_AI = $LocalAi }
 if ($PasteImage) {
@@ -274,6 +284,10 @@ if ($FileMenu) {
     $smokeEnv.KUNTUR_SMOKE_FILE_MENU = '1'
     # Después de los comandos de la sesión (2,5 s + 0,6 s por comando) y de leer la carpeta.
     $smokeEnv.KUNTUR_SMOKE_FILE_MENU_MS = "$(2500 + 600 * $Commands.Count + 2000)"
+}
+if ($QuickLook) {
+    $smokeEnv.KUNTUR_SMOKE_QUICKLOOK = $QuickLook
+    $smokeEnv.KUNTUR_SMOKE_QUICKLOOK_MS = "$(2500 + 600 * $Commands.Count + 2000)"
 }
 if ($Mcp) {
     $smokeEnv.KUNTUR_SMOKE_MCP = $Mcp
