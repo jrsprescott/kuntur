@@ -6,6 +6,8 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.3.0] — Rediseño estilo Mac: bloques plegables, paleta Spotlight y avisos dentro de la ventana
+
 ### Added
 - **Mac-style redesign.** The terminal is a floating card with rounded corners and a soft shadow; tabs are capsules
   with an icon colored by shell (blue PowerShell, purple Git Bash, yellow WSL, green remote, the agent's brand color);
