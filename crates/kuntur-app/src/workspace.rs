@@ -30,7 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, TITLE_BAR_HEIGHT, h_flex, tooltip::Tooltip, v_flex};
+use gpui_kit::component::{Icon, h_flex, tooltip::Tooltip, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use kuntur_agents::{
@@ -57,7 +57,7 @@ use local_ai_view::LocalAiState;
 use mcp_view::McpState;
 use preview_view::PreviewState;
 use settings_view::SettingsPanel;
-use title_bar::TabMarquee;
+use title_bar::{TITLE_BAR_HEIGHT, TabMarquee};
 use update_view::UpdateState;
 use usage_view::UsageState;
 

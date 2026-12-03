@@ -6,6 +6,7 @@
 use kuntur_term::shells::{ShellChoice, detect_shells};
 
 use super::*;
+use crate::menu::{self, Row};
 
 impl Workspace {
     /// Busca los shells instalados sin frenar la apertura de la ventana.
@@ -45,56 +46,29 @@ impl Workspace {
     pub(super) fn render_shell_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let position = self.shell_menu?;
         let c = &self.colors;
-        let hover = c.hover;
         let row = |n: usize, shell: &ShellChoice| {
             let command = shell.command.clone();
-            h_flex()
-                .id(("shell-menu-item", n))
-                .h(px(28.))
-                .px(px(10.))
-                .gap(px(8.))
-                .items_center()
-                .rounded(px(6.))
-                .text_size(px(12.5))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
+            Row::new(("shell-menu-item", n), shell.label.clone())
+                .icon(IconName::Terminal)
+                .render(c)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.shell_menu = None;
                     this.new_session_with(Some(command.clone()), window, cx);
                 }))
-                .child(Icon::new(IconName::SquareTerminal).size(px(14.)).text_color(c.muted))
-                .child(shell.label.clone())
         };
-        let list = v_flex()
-            .id("shell-menu")
+        let list = menu::panel("shell-menu", c)
             .min_w(px(220.))
-            .p(px(4.))
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .rounded(px(8.))
-            .shadow(crate::motion::popover_shadow(c.light))
-            .occlude()
-            .text_color(c.text)
             .font_family(self.ui_font.clone())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .px(px(10.))
-                    .py(px(4.))
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .child(crate::i18n::t(crate::i18n::T::ShellMenuTitle)),
-            )
+            .child(menu::section(c, crate::i18n::t(crate::i18n::T::ShellMenuTitle)))
             .children(self.shells.iter().enumerate().map(|(n, s)| row(n, s)))
             .when(self.shells.is_empty(), |this| {
                 this.child(
-                    div()
-                        .px(px(10.))
-                        .py(px(6.))
-                        .text_size(px(12.))
-                        .text_color(c.muted)
-                        .child(crate::i18n::t(crate::i18n::T::ShellMenuSearching)),
+                    Row::new(
+                        "shell-menu-searching",
+                        crate::i18n::t(crate::i18n::T::ShellMenuSearching),
+                    )
+                    .enabled(false)
+                    .render(c),
                 )
             });
         Some(

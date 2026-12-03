@@ -16,6 +16,7 @@ mod idle;
 mod image_paste;
 mod keynav;
 mod marquee;
+mod menu;
 mod monitor;
 mod motion;
 mod notify;
@@ -77,7 +78,10 @@ gpui_kit::assets::icon_assets!(
         FolderCheck,
         FolderBookmark,
         FolderOutput,
-        FolderHeart
+        FolderHeart,
+        // Pestañas: ícono de shell y de conexión remota (ver `workspace/title_bar.rs`).
+        Terminal,
+        Monitor
     ]
 );
 
