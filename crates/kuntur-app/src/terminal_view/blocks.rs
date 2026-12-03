@@ -240,60 +240,176 @@ pub(super) struct LabelStyle {
     pub size: Pixels,
 }
 
-/// Ícono de estado y etiqueta de cada encabezado: se dibuja encima del texto. Devuelve dónde quedó
-/// cada etiqueta que pliega (para el clic).
+/// Encabezado fijo (como las secciones de una lista de macOS): el bloque de arriba de la pantalla
+/// cuyo encabezado ya subió fuera de la vista. Solo si del bloque se ven al menos dos filas.
+pub(super) fn sticky(segs: &[Segment]) -> Option<&Segment> {
+    segs.iter().find(|s| s.top == 0 && s.header.is_none() && s.bottom > 0)
+}
+
+/// Encabezado fijo a dibujar: el bloque y la línea de su comando.
+pub(super) struct Pinned {
+    pub seg: Segment,
+    pub command: String,
+}
+
+/// Qué hace un clic en lo dibujado encima del texto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Hit {
+    /// La etiqueta: pliega o despliega el bloque que empieza en esa línea.
+    Fold(i64),
+    /// El encabezado fijo: lleva al comienzo del comando.
+    Top(i64),
+}
+
+impl Hit {
+    fn start(self) -> i64 {
+        match self {
+            Self::Fold(s) | Self::Top(s) => s,
+        }
+    }
+}
+
+/// Ícono de estado y etiqueta de cada encabezado, y el encabezado fijo: se dibuja encima del texto.
+/// Devuelve dónde quedó lo que responde al clic (lo primero gana).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pintado de GPUI: ventana, contexto, medidas y estilos van juntos"
+)]
 pub(super) fn paint_front(
     segs: &[Segment],
+    pinned: Option<&Pinned>,
     bounds: Bounds<Pixels>,
     m: Metrics,
     colors: &BlockColors,
     style: &LabelStyle,
     window: &mut Window,
     cx: &mut App,
-) -> Vec<(Bounds<Pixels>, i64)> {
+) -> Vec<(Bounds<Pixels>, Hit)> {
     let mut hits = Vec::new();
     for seg in segs {
         let Some((h0, _)) = seg.header else { continue };
         let cy = row_y(bounds, m, h0) + m.line_h / 2.0;
         paint_status(seg.status, point(bounds.origin.x - px(14.), cy), colors, window);
-
-        let text = label(seg);
-        if text.is_empty() && !seg.foldable {
-            continue;
+        if let Some(pill) = paint_label(seg, h0, bounds, m, colors, style, window, cx) {
+            hits.push((pill, Hit::Fold(seg.start)));
         }
-        let text_size = style.size * 0.85;
-        let color = colors.fg.opacity(0.62);
+    }
+    if let Some(p) = pinned {
+        hits.extend(paint_pinned(p, bounds, m, colors, style, window, cx));
+    }
+    hits
+}
+
+/// La barra del encabezado fijo, sobre la primera fila.
+fn paint_pinned(
+    p: &Pinned,
+    bounds: Bounds<Pixels>,
+    m: Metrics,
+    colors: &BlockColors,
+    style: &LabelStyle,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<(Bounds<Pixels>, Hit)> {
+    let (head, border) = colors.of(p.seg.status);
+    let x0 = bounds.origin.x - px(FRAME_LEFT);
+    let width = bounds.size.width + px(FRAME_LEFT) - px(2.);
+    let bar = Bounds::new(
+        point(x0, bounds.origin.y + px(GAP / 2.0)),
+        size(width, m.line_h - px(GAP / 2.0)),
+    );
+    // Opaca (tapa el texto que pasa por debajo), con el tono del encabezado.
+    window.paint_quad(fill(bar, colors.label_bg).corner_radii(px(RADIUS)));
+    window.paint_quad(
+        fill(bar, head)
+            .corner_radii(px(RADIUS))
+            .border_widths(px(1.))
+            .border_color(border),
+    );
+    let cy = bounds.origin.y + m.line_h / 2.0;
+    paint_status(p.seg.status, point(bounds.origin.x - px(14.), cy), colors, window);
+    let command: String = p.command.lines().next().unwrap_or_default().trim_end().to_string();
+    if !command.is_empty() {
         let run = TextRun {
-            len: text.len(),
+            len: command.len(),
             font: super::terminal_font(style.family.clone()),
-            color,
+            color: colors.fg,
             background_color: None,
             underline: None,
             strikethrough: None,
         };
-        let line = window.text_system().shape_line(text.into(), text_size, &[run], None);
-        let chevron = if seg.foldable { px(12.) } else { px(0.) };
-        let pad = px(6.);
-        let w = line.width + chevron + pad * 2.0;
-        let h = m.line_h - px(4.);
-        let right = bounds.origin.x + bounds.size.width - px(8.);
-        let pill = Bounds::new(point(right - w, cy - h / 2.0), size(w, h));
-        window.paint_quad(fill(pill, colors.label_bg).corner_radii(px(4.)));
+        let line = window
+            .text_system()
+            .shape_line(command.into(), style.size, &[run], None);
         let _ = line.paint(
-            point(pill.origin.x + pad, row_y(bounds, m, h0)),
+            point(bounds.origin.x, bounds.origin.y),
             m.line_h,
             TextAlign::Left,
             None,
             window,
             cx,
         );
-        if seg.foldable {
-            let at = point(pill.origin.x + pad + line.width + px(6.), cy);
-            paint_chevron(at, seg.hidden > 0, color, window);
-            hits.push((pill, seg.start));
-        }
     }
+    let mut hits = Vec::new();
+    if let Some(pill) = paint_label(&p.seg, 0, bounds, m, colors, style, window, cx) {
+        hits.push((pill, Hit::Fold(p.seg.start)));
+    }
+    hits.push((bar, Hit::Top(p.seg.start)));
     hits
+}
+
+/// La etiqueta de la derecha de un encabezado (duración, código, líneas ocultas y flecha) en la
+/// fila `row`. Devuelve su recuadro si pliega.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pintado de GPUI: ventana, contexto, medidas y estilos van juntos"
+)]
+fn paint_label(
+    seg: &Segment,
+    row: usize,
+    bounds: Bounds<Pixels>,
+    m: Metrics,
+    colors: &BlockColors,
+    style: &LabelStyle,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Bounds<Pixels>> {
+    let text = label(seg);
+    if text.is_empty() && !seg.foldable {
+        return None;
+    }
+    let cy = row_y(bounds, m, row) + m.line_h / 2.0;
+    let text_size = style.size * 0.85;
+    let color = colors.fg.opacity(0.62);
+    let run = TextRun {
+        len: text.len(),
+        font: super::terminal_font(style.family.clone()),
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window.text_system().shape_line(text.into(), text_size, &[run], None);
+    let chevron = if seg.foldable { px(12.) } else { px(0.) };
+    let pad = px(6.);
+    let w = line.width + chevron + pad * 2.0;
+    let h = m.line_h - px(4.);
+    let right = bounds.origin.x + bounds.size.width - px(8.);
+    let pill = Bounds::new(point(right - w, cy - h / 2.0), size(w, h));
+    window.paint_quad(fill(pill, colors.label_bg).corner_radii(px(4.)));
+    let _ = line.paint(
+        point(pill.origin.x + pad, row_y(bounds, m, row)),
+        m.line_h,
+        TextAlign::Left,
+        None,
+        window,
+        cx,
+    );
+    if !seg.foldable {
+        return None;
+    }
+    let at = point(pill.origin.x + pad + line.width + px(6.), cy);
+    paint_chevron(at, seg.hidden > 0, color, window);
+    Some(pill)
 }
 
 /// ✓ en un círculo (bien), ✗ (falló) o un punto con anillo (en curso), centrado en `c`.
@@ -347,7 +463,7 @@ fn paint_chevron(at: Point<Pixels>, folded: bool, color: Hsla, window: &mut Wind
 }
 
 /// Dónde quedaron las etiquetas que pliegan en el último cuadro.
-pub(super) type FoldHits = Rc<RefCell<Vec<(Bounds<Pixels>, i64)>>>;
+pub(super) type FoldHits = Rc<RefCell<Vec<(Bounds<Pixels>, Hit)>>>;
 
 /// Pedidos de la terminal al `Workspace` sobre un bloque (un comando terminado).
 #[derive(Clone, Debug)]
@@ -371,21 +487,33 @@ impl TerminalView {
         self.pane.block_at_line(self.line_of_row(row))
     }
 
-    /// La etiqueta de plegado bajo `pos`, si hay: el comienzo de su bloque.
-    fn fold_under(&self, pos: Point<Pixels>) -> Option<i64> {
+    /// La etiqueta o el encabezado fijo bajo `pos`, si hay.
+    fn hit_under(&self, pos: Point<Pixels>) -> Option<Hit> {
         self.fold_hits
             .borrow()
             .iter()
             .find(|(b, _)| b.contains(&pos))
-            .map(|&(_, s)| s)
+            .map(|&(_, h)| h)
+    }
+
+    /// El encabezado fijo del cuadro actual, si hace falta.
+    pub(super) fn pinned_header(&self, segs: &[Segment]) -> Option<Pinned> {
+        let seg = sticky(segs)?.clone();
+        let command = self.pane.with_emulator(|e| e.text_of_lines(seg.start, seg.start));
+        Some(Pinned { seg, command })
     }
 
     /// Clic en la etiqueta (pliega) o en el margen (menú) de un bloque. `true` si lo usó.
     pub(super) fn block_click(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if ev.button == MouseButton::Left
-            && let Some(start) = self.fold_under(ev.position)
+            && let Some(hit) = self.hit_under(ev.position)
         {
-            self.pane.toggle_fold(start);
+            match hit {
+                Hit::Fold(start) => {
+                    self.pane.toggle_fold(start);
+                }
+                Hit::Top(start) => self.pane.with_emulator(|e| e.scroll_to_abs_line(start)),
+            }
             cx.notify();
             return true;
         }
@@ -420,7 +548,8 @@ impl TerminalView {
     /// El mouse pasó por el margen o por una etiqueta: mano.
     pub(super) fn update_block_hover(&mut self, pos: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let over = self
-            .fold_under(pos)
+            .hit_under(pos)
+            .map(Hit::start)
             .or_else(|| self.block_under(pos, window).map(|b| b.start));
         if over != self.hover_block {
             self.hover_block = over;
@@ -518,7 +647,7 @@ impl TerminalView {
 #[cfg(test)]
 mod tests {
     // Sin `use super::*`: gpui-kit exporta su propio `test`.
-    use super::{Segment, Status, duration_label, label, segments};
+    use super::{Segment, Status, duration_label, label, segments, sticky};
     use kuntur_term::Block;
     use std::time::Duration;
 
@@ -562,6 +691,21 @@ mod tests {
         let lines = vec![Some(12), Some(13), Some(17), Some(18)];
         let segs = segments(&lines, &[block(13, 14, 16, Some(0), true)], None, None);
         assert_eq!((segs[0].top, segs[0].bottom, segs[0].hidden), (1, 1, 3));
+    }
+
+    /// Encabezado fijo: un comando largo cuyo encabezado subió fuera de la pantalla deja su
+    /// encabezado pegado arriba mientras se ve su salida.
+    #[test]
+    fn el_encabezado_que_salio_por_arriba_queda_fijo() {
+        // Pantalla 10..=19; el bloque 5..=15 empezó arriba (encabezado 5, fuera de la vista).
+        let segs = segments(&all(10..=19), &[block(5, 6, 15, Some(0), false)], None, None);
+        assert_eq!(sticky(&segs).map(|s| s.start), Some(5));
+        // Con el encabezado a la vista no hace falta.
+        let segs = segments(&all(0..=9), &[block(5, 6, 15, Some(0), false)], None, None);
+        assert_eq!(sticky(&segs), None);
+        // Si del bloque queda una sola fila, taparla no tiene sentido.
+        let segs = segments(&all(15..=24), &[block(5, 6, 15, Some(0), false)], None, None);
+        assert_eq!(sticky(&segs), None);
     }
 
     #[test]

@@ -785,6 +785,7 @@ impl Render for TerminalView {
         let segs = self.block_segments(&screen, cx);
         let block_colors = self.block_colors();
         let fold_hits = Rc::clone(&self.fold_hits);
+        let pinned = self.pinned_header(&segs);
         let image_bar = self.render_image_bar(cx);
         let search_bar = self.render_search_bar(cx);
         let link_status = self.render_link_status();
@@ -877,8 +878,16 @@ impl Render for TerminalView {
                             family: family.clone(),
                             size: font_size,
                         };
-                        *fold_hits.borrow_mut() =
-                            blocks::paint_front(&segs, bounds, metrics, &block_colors, &label, window, cx);
+                        *fold_hits.borrow_mut() = blocks::paint_front(
+                            &segs,
+                            pinned.as_ref(),
+                            bounds,
+                            metrics,
+                            &block_colors,
+                            &label,
+                            window,
+                            cx,
+                        );
                         if let Some(g) = &ghost {
                             let style = ghost::GhostStyle {
                                 family,
