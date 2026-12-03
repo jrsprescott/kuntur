@@ -1298,53 +1298,24 @@ impl Workspace {
                 (MenuAction::Copy, IconName::Copy, "Copiar ruta"),
             ],
         };
-        let hover = c.hover;
         let rows: Vec<AnyElement> = items
             .into_iter()
             .enumerate()
             .map(|(n, (action, icon, label))| {
-                h_flex()
-                    .id(("link-menu-item", n))
-                    .h(px(28.))
-                    .px(px(10.))
-                    .gap(px(8.))
-                    .items_center()
-                    .rounded(px(5.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
+                crate::menu::Row::new(("link-menu-item", n), label.to_string())
+                    .icon(icon)
+                    .render(&c)
                     .on_click(cx.listener(move |this, _, window, cx| this.run_menu_action(action, window, cx)))
-                    .child(Icon::new(icon).size(px(14.)).text_color(c.muted))
-                    .child(label.to_string())
                     .into_any_element()
             })
             .collect();
         let title = menu.link.display();
-        let panel = v_flex()
-            .id("link-menu")
+        let panel = crate::menu::panel("link-menu", &c)
             .absolute()
             .left(menu.pos.x)
             .top(menu.pos.y)
             .w(px(MENU_WIDTH))
-            .p(px(4.))
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .rounded(px(8.))
-            .shadow(crate::motion::popover_shadow(c.light))
-            .occlude()
-            .text_size(px(12.5))
-            .text_color(c.text)
-            .child(
-                div()
-                    .px(px(10.))
-                    .py(px(4.))
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .child(title),
-            )
+            .child(crate::menu::header(&c).child(title))
             .children(rows);
         Some(
             deferred(

@@ -10,6 +10,7 @@ use kuntur_term::BlockText;
 use super::*;
 use crate::dock::Slot;
 use crate::i18n::{T, t};
+use crate::menu::{self, Row};
 use crate::terminal_view::BlockEvent;
 
 const MENU_WIDTH: f32 = 250.0;
@@ -226,23 +227,14 @@ impl Workspace {
                 format!("{} {name}", t(T::BlockSendToAgent)),
             ));
         }
-        let hover = c.hover;
         let rows: Vec<AnyElement> = items
             .into_iter()
             .enumerate()
             .map(|(n, (action, icon, label))| {
-                h_flex()
-                    .id(("block-menu-item", n))
-                    .h(px(28.))
-                    .px(px(10.))
-                    .gap(px(8.))
-                    .items_center()
-                    .rounded(px(5.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
+                Row::new(("block-menu-item", n), label)
+                    .icon(icon)
+                    .render(&c)
                     .on_click(cx.listener(move |this, _, window, cx| this.run_block_action(action, window, cx)))
-                    .child(Icon::new(icon).size(px(14.)).text_color(c.muted))
-                    .child(label)
                     .into_any_element()
             })
             .collect();
@@ -254,29 +246,15 @@ impl Workspace {
             let _ = write!(status, "  ·  {}: {code}", t(T::BlockExitCode));
         }
         let title = menu.text.command.lines().next().unwrap_or_default().to_string();
-        let panel = v_flex()
-            .id("block-menu")
+        let panel = menu::panel("block-menu", &c)
             .absolute()
             .left(menu.pos.x)
             .top(menu.pos.y)
             .w(px(MENU_WIDTH))
-            .p(px(4.))
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .rounded(px(8.))
-            .shadow(crate::motion::popover_shadow(c.light))
-            .occlude()
-            .text_size(px(12.5))
-            .text_color(c.text)
             // El comando se corta con elipsis; la duración y el código siempre se ven.
             .child(
-                h_flex()
-                    .px(px(10.))
-                    .py(px(4.))
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .whitespace_nowrap()
+                menu::header(&c)
+                    .flex()
                     .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().child(title))
                     .child(div().flex_shrink_0().child(status)),
             )
