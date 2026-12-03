@@ -1,4 +1,5 @@
-//! Notificaciones de Windows (toasts) de las alertas (§12).
+//! Notificaciones de Windows (toasts) de las alertas (§12) y qué alerta avisa por dónde (los
+//! avisos flotantes de dentro de la ventana están en `workspace/toast_view.rs`).
 //!
 //! Nunca se muestran en las pruebas de humo (cualquier variable `KUNTUR_SMOKE_*`) ni desde las
 //! pruebas (`cfg(test)`): el usuario puede estar usando la pantalla principal (por ejemplo, jugando).
@@ -43,41 +44,70 @@ pub fn toasts_allowed_now(alerts: bool) -> bool {
     )
 }
 
-/// Decide qué alertas además muestran la notificación del sistema (ajustes v0.2): por tipo, solo
-/// con Kuntur en segundo plano y como mucho una por sesión cada `interval_min` minutos. Lo que no
-/// pasa solo suma a la insignia de la pestaña.
+/// Por dónde llega el aviso de una alerta.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    /// Solo la insignia de la pestaña.
+    None,
+    /// Aviso flotante dentro de Kuntur (la ventana tiene el foco, ver `workspace/toast_view.rs`).
+    InApp,
+    /// Notificación de Windows (Kuntur en segundo plano).
+    System,
+    /// Las dos: Kuntur al frente con "solo en segundo plano" apagado.
+    Both,
+}
+
+impl Delivery {
+    /// ¿Se muestra el aviso flotante de Kuntur?
+    pub fn in_app(self) -> bool {
+        matches!(self, Self::InApp | Self::Both)
+    }
+
+    /// ¿Se muestra la notificación de Windows?
+    pub fn system(self) -> bool {
+        matches!(self, Self::System | Self::Both)
+    }
+}
+
+/// Decide qué alertas además de la insignia muestran un aviso (ajustes v0.2): por tipo y como mucho
+/// uno por sesión cada `interval_min` minutos. Con Kuntur al frente, el aviso flotante de la
+/// ventana; en segundo plano, la notificación de Windows.
 #[derive(Debug, Default)]
 pub struct ToastGate {
-    /// Última notificación mostrada de cada sesión.
+    /// Último aviso mostrado de cada sesión.
     last: HashMap<u64, Instant>,
 }
 
 impl ToastGate {
-    /// ¿Se muestra la notificación de esta alerta? Si sí, cuenta para el tiempo mínimo.
-    pub fn allow(
+    /// ¿Por dónde avisa esta alerta? Si avisa, cuenta para el tiempo mínimo.
+    pub fn decide(
         &mut self,
         session: u64,
         kind: AlertKind,
         window_active: bool,
         prefs: &NotificationSettings,
         now: Instant,
-    ) -> bool {
+    ) -> Delivery {
         let wanted = match kind {
             AlertKind::Waiting => prefs.waiting,
             AlertKind::Permission => prefs.permission,
             AlertKind::Finished => prefs.finished,
         };
-        if !wanted || (prefs.only_background && window_active) {
-            return false;
+        if !wanted {
+            return Delivery::None;
         }
         let gap = Duration::from_secs(u64::from(prefs.interval_min) * 60);
         if let Some(&last) = self.last.get(&session)
             && now.saturating_duration_since(last) < gap
         {
-            return false;
+            return Delivery::None;
         }
         self.last.insert(session, now);
-        true
+        match (window_active, prefs.only_background) {
+            (false, _) => Delivery::System,
+            (true, true) => Delivery::InApp,
+            (true, false) => Delivery::Both,
+        }
     }
 
     /// Olvida las sesiones cerradas.
@@ -143,7 +173,7 @@ pub fn show_toast(title: String, body: String) {
 #[cfg(test)]
 mod tests {
     // Importes explícitos: `super::*` no hace falta y en este crate puede traer la macro `test` de GPUI.
-    use super::{APP_ID, APP_ID_KEY, POWERSHELL_APP_ID, ToastGate, toast_app_id, toasts_allowed};
+    use super::{APP_ID, APP_ID_KEY, Delivery, POWERSHELL_APP_ID, ToastGate, toast_app_id, toasts_allowed};
     use kuntur_agents::AlertKind;
     use kuntur_config::NotificationSettings;
     use std::time::{Duration, Instant};
@@ -153,13 +183,15 @@ mod tests {
         let prefs = NotificationSettings::default(); // 5 min, solo en segundo plano
         let mut gate = ToastGate::default();
         let t0 = Instant::now();
-        assert!(gate.allow(1, AlertKind::Waiting, false, &prefs, t0));
+        assert_eq!(gate.decide(1, AlertKind::Waiting, false, &prefs, t0), Delivery::System);
         // Otra alerta de la misma sesión antes de 5 min: solo insignia.
-        assert!(!gate.allow(1, AlertKind::Permission, false, &prefs, t0 + Duration::from_secs(60)));
+        let t1 = t0 + Duration::from_secs(60);
+        assert_eq!(gate.decide(1, AlertKind::Permission, false, &prefs, t1), Delivery::None);
         // Otra sesión no comparte el tiempo.
-        assert!(gate.allow(2, AlertKind::Waiting, false, &prefs, t0 + Duration::from_secs(60)));
+        assert_eq!(gate.decide(2, AlertKind::Waiting, false, &prefs, t1), Delivery::System);
         // Pasados los 5 min, vuelve a avisar.
-        assert!(gate.allow(1, AlertKind::Finished, false, &prefs, t0 + Duration::from_secs(301)));
+        let t2 = t0 + Duration::from_secs(301);
+        assert_eq!(gate.decide(1, AlertKind::Finished, false, &prefs, t2), Delivery::System);
     }
 
     #[test]
@@ -170,27 +202,41 @@ mod tests {
         };
         let mut gate = ToastGate::default();
         let t0 = Instant::now();
-        assert!(gate.allow(1, AlertKind::Waiting, false, &prefs, t0));
-        assert!(gate.allow(1, AlertKind::Waiting, false, &prefs, t0));
+        assert_eq!(gate.decide(1, AlertKind::Waiting, false, &prefs, t0), Delivery::System);
+        assert_eq!(gate.decide(1, AlertKind::Waiting, false, &prefs, t0), Delivery::System);
     }
 
     #[test]
-    fn con_kuntur_al_frente_o_tipo_apagado_no_avisa() {
+    fn con_kuntur_al_frente_avisa_dentro_de_la_ventana() {
         let mut gate = ToastGate::default();
         let t0 = Instant::now();
         let prefs = NotificationSettings::default();
-        assert!(!gate.allow(1, AlertKind::Waiting, true, &prefs, t0));
-        // Lo que no se mostró no cuenta para el intervalo.
-        assert!(gate.allow(1, AlertKind::Waiting, false, &prefs, t0));
+        assert_eq!(gate.decide(1, AlertKind::Waiting, true, &prefs, t0), Delivery::InApp);
+        // El aviso dentro de Kuntur también cuenta para el intervalo.
+        assert_eq!(gate.decide(1, AlertKind::Waiting, false, &prefs, t0), Delivery::None);
 
+        // "Solo en segundo plano" apagado: al frente, además la notificación de Windows.
         let todo = NotificationSettings {
             only_background: false,
             interval_min: 0,
             waiting: false,
             ..Default::default()
         };
-        assert!(gate.allow(3, AlertKind::Permission, true, &todo, t0));
-        assert!(!gate.allow(3, AlertKind::Waiting, true, &todo, t0));
+        assert_eq!(gate.decide(3, AlertKind::Permission, true, &todo, t0), Delivery::Both);
+        assert_eq!(
+            gate.decide(3, AlertKind::Permission, false, &todo, t0),
+            Delivery::System
+        );
+        // Tipo apagado: solo insignia, y no cuenta para el intervalo.
+        assert_eq!(gate.decide(3, AlertKind::Waiting, true, &todo, t0), Delivery::None);
+    }
+
+    #[test]
+    fn que_llega_por_cada_via() {
+        assert!(Delivery::InApp.in_app() && !Delivery::InApp.system());
+        assert!(!Delivery::System.in_app() && Delivery::System.system());
+        assert!(Delivery::Both.in_app() && Delivery::Both.system());
+        assert!(!Delivery::None.in_app() && !Delivery::None.system());
     }
 
     #[test]
@@ -198,9 +244,9 @@ mod tests {
         let prefs = NotificationSettings::default();
         let mut gate = ToastGate::default();
         let t0 = Instant::now();
-        assert!(gate.allow(1, AlertKind::Waiting, false, &prefs, t0));
+        assert_eq!(gate.decide(1, AlertKind::Waiting, false, &prefs, t0), Delivery::System);
         gate.retain(|id| id != 1);
-        assert!(gate.allow(1, AlertKind::Waiting, false, &prefs, t0));
+        assert_eq!(gate.decide(1, AlertKind::Waiting, false, &prefs, t0), Delivery::System);
     }
 
     #[test]

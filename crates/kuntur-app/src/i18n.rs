@@ -246,6 +246,16 @@ texts! {
     ToastPermission => "pide permiso", "asks for permission";
     ToastFinished => "terminó", "finished";
     ToastSession => "Sesión", "Session";
+    // ── Avisos flotantes dentro de Kuntur ──
+    ToastTab => "Pestaña", "Tab";
+    ToastGoToTab => "Ir a la pestaña", "Go to tab";
+    ToastDismiss => "Descartar", "Dismiss";
+    ToastLongDone => "Terminó un comando largo", "A long command finished";
+    ToastLongFailed => "Falló un comando largo", "A long command failed";
+    ToastSeeOutput => "Ver salida", "See output";
+    ToastAskAgent => "Pedir ayuda al agente", "Ask the agent for help";
+    ToastOutputCopied => "Salida copiada", "Output copied";
+    ToastCommandCopied => "Comando copiado", "Command copied";
     // ── Imágenes como Warp (barra del agente) ──
     ImagePick => "Imagen…", "Image…";
     ImagePickTip => "Elegir una imagen para el agente", "Choose an image for the agent";
