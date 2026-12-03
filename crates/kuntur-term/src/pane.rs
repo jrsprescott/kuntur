@@ -117,6 +117,8 @@ pub struct Pane {
     last_output: Arc<Mutex<Instant>>,
     agent_signal: Arc<Mutex<Option<AgentSignal>>>,
     shell: Arc<Mutex<ShellState>>,
+    /// `ConPTY` pidió `win32-input-mode` (ver [`crate::keys::encode_key_for`]).
+    win32_input: Arc<AtomicBool>,
 }
 
 /// El transporte es un `dyn Transport`: se muestra si el programa sigue vivo y su carpeta.
@@ -126,6 +128,74 @@ impl std::fmt::Debug for Pane {
             .field("exited", &self.exited.load(Ordering::SeqCst))
             .field("cwd", &self.cwd.lock().ok().and_then(|c| c.clone()))
             .finish_non_exhaustive()
+    }
+}
+
+/// Aviso de salida nueva, compartido por el hilo lector y el del modo 2026.
+type OnChange = Arc<Mutex<Box<dyn Fn() + Send>>>;
+
+fn notify(on_change: &OnChange) {
+    (on_change.lock().expect("mutex envenenado: otro hilo entró en pánico"))();
+}
+
+/// Adónde van las respuestas y avisos del emulador.
+struct Outputs {
+    transport: Arc<dyn Transport>,
+    clipboard: Arc<Mutex<Option<String>>>,
+    title: Arc<Mutex<Option<String>>>,
+}
+
+/// Atiende los eventos del emulador: respuestas al programa, portapapeles (OSC 52) y título.
+fn dispatch_events(
+    events: Vec<Event>,
+    transport: &Arc<dyn Transport>,
+    clipboard: &Mutex<Option<String>>,
+    title: &Mutex<Option<String>>,
+) {
+    for event in events {
+        match event {
+            // Respuestas que el programa pidió (posición del cursor, atributos…).
+            Event::PtyWrite(s) => {
+                let _ = transport.write(s.as_bytes());
+            }
+            Event::ClipboardStore(_, text) => {
+                *clipboard.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(text);
+            }
+            Event::Title(t) => {
+                *title.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(t);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Espera a que venza la actualización sincronizada abierta y, si el programa no la cerró, dibuja
+/// lo que quedó guardado. El hilo lector no puede hacerlo: está bloqueado leyendo.
+fn watch_sync(emulator: Arc<Mutex<Emulator>>, armed: &Arc<AtomicBool>, out: Outputs, on_change: OnChange) {
+    let flag = Arc::clone(armed);
+    let spawned = thread::Builder::new().name("kuntur-sync-2026".into()).spawn(move || {
+        loop {
+            let deadline = emulator
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .sync_deadline();
+            let Some(deadline) = deadline else { break };
+            thread::sleep(deadline.saturating_duration_since(Instant::now()));
+            let events = {
+                let mut emu = emulator.lock().expect("mutex envenenado: otro hilo entró en pánico");
+                if !emu.flush_expired_sync() {
+                    // Se cerró (o empezó otra): volver a mirar el plazo.
+                    continue;
+                }
+                emu.take_events()
+            };
+            dispatch_events(events, &out.transport, &out.clipboard, &out.title);
+            notify(&on_change);
+        }
+        flag.store(false, Ordering::SeqCst);
+    });
+    if spawned.is_err() {
+        armed.store(false, Ordering::SeqCst);
     }
 }
 
@@ -179,8 +249,14 @@ impl Pane {
         let last_output = Arc::new(Mutex::new(Instant::now()));
         let agent_signal = Arc::new(Mutex::new(None));
         let shell = Arc::new(Mutex::new(ShellState::default()));
+        let win32_input = Arc::new(AtomicBool::new(false));
+        // También lo llama el hilo del modo 2026: `on_change` no tiene por qué ser `Sync`.
+        let on_change: OnChange = Arc::new(Mutex::new(Box::new(on_change)));
+        // Hay un hilo esperando que venza una actualización sincronizada (modo 2026).
+        let sync_watch = Arc::new(AtomicBool::new(false));
 
         {
+            let win32_input = Arc::clone(&win32_input);
             let agent_signal = Arc::clone(&agent_signal);
             let shell = Arc::clone(&shell);
             let (emulator, transport, exited, title, clipboard, cwd, last_output) = (
@@ -201,6 +277,9 @@ impl Pane {
                         Ok(n) => n,
                     };
                     *last_output.lock().expect("mutex envenenado: otro hilo entró en pánico") = Instant::now();
+                    if let Some(on) = crate::keys::win32_input_mode_change(&buf[..n]) {
+                        win32_input.store(on, Ordering::SeqCst);
+                    }
                     // Antes del emulador y sin tocar los bytes, un único escáner: carpeta nueva
                     // (OSC 7 / 9;9), marcas de shell (OSC 133) y estado de un agente (OSC 7501). El
                     // emulador se alimenta por tramos para saber dónde quedó el cursor en cada marca.
@@ -236,27 +315,25 @@ impl Pane {
                             }
                         }
                         emu.feed(&chunk[fed..]);
+                        if emu.sync_deadline().is_some() && !sync_watch.swap(true, Ordering::SeqCst) {
+                            watch_sync(
+                                Arc::clone(&emulator),
+                                &sync_watch,
+                                Outputs {
+                                    transport: Arc::clone(&transport),
+                                    clipboard: Arc::clone(&clipboard),
+                                    title: Arc::clone(&title),
+                                },
+                                Arc::clone(&on_change),
+                            );
+                        }
                         emu.take_events()
                     };
-                    for event in events {
-                        match event {
-                            // Respuestas que el programa pidió (posición del cursor, atributos…).
-                            Event::PtyWrite(s) => {
-                                let _ = transport.write(s.as_bytes());
-                            }
-                            Event::ClipboardStore(_, text) => {
-                                *clipboard.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(text);
-                            }
-                            Event::Title(t) => {
-                                *title.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(t);
-                            }
-                            _ => {}
-                        }
-                    }
-                    on_change();
+                    dispatch_events(events, &transport, &clipboard, &title);
+                    notify(&on_change);
                 }
                 exited.store(true, Ordering::SeqCst);
-                on_change();
+                notify(&on_change);
             })?;
         }
 
@@ -270,7 +347,13 @@ impl Pane {
             last_output,
             agent_signal,
             shell,
+            win32_input,
         })
+    }
+
+    /// `ConPTY` pidió `win32-input-mode`: las teclas que VT no distingue se pueden mandar completas.
+    pub fn win32_input(&self) -> bool {
+        self.win32_input.load(Ordering::SeqCst)
     }
 
     /// Envía bytes al programa (teclas).
@@ -752,5 +835,40 @@ mod tests {
         assert!(pane.take_agent_signal().is_none(), "se entrega una sola vez");
         let screen: Vec<String> = pane.with_emulator(|e| (0..24).map(|r| e.line_text(r)).collect());
         assert!(!screen.iter().any(|l| l.contains("state=")), "{screen:?}");
+    }
+
+    /// `ConPTY` pide `win32-input-mode` al arrancar y, en el prompt de PowerShell, Shift+Enter llega
+    /// como la tecla de verdad: `PSReadLine` agrega una línea (`>>`) en vez de ejecutar.
+    #[test]
+    fn shift_enter_agrega_una_linea_en_powershell() {
+        use crate::keys::{InputSide, Key, KeyTarget, Mods, encode_key_for};
+        let mut opts = PaneOptions::default_shell(GridSize::new(120, 30));
+        opts.program = "powershell.exe".into();
+        opts.args.insert(1, "-NoProfile".into());
+        opts.cwd = Some(std::env::current_dir().unwrap());
+        let pane = Pane::spawn(&opts, || {}).unwrap();
+        assert!(wait_until(|| pane.prompt_input().is_some()));
+        assert!(pane.win32_input(), "ConPTY pidió win32-input-mode");
+
+        pane.write(b"echo uno").unwrap();
+        assert!(wait_until(|| pane.prompt_input().is_some_and(|l| l.text == "echo uno")));
+        let shift = Mods {
+            ctrl: false,
+            alt: false,
+            shift: true,
+        };
+        let target = KeyTarget {
+            app_cursor: false,
+            kitty: false,
+            input: InputSide::ShellWin32,
+        };
+        pane.write(&encode_key_for(&Key::Enter, shift, target).unwrap())
+            .unwrap();
+        pane.write(b"echo dos").unwrap();
+        assert!(
+            wait_until(|| pane.with_emulator(|e| e.contains_text(">> echo dos"))),
+            "PSReadLine no agregó la línea"
+        );
+        assert_eq!(pane.shell_state().finished, 0, "no se ejecutó nada");
     }
 }

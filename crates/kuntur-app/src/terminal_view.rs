@@ -8,8 +8,9 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use kuntur_term::{
-    Emulator, GridSize, Key, Mods, MouseAction, MouseButtonKind, MouseMode, MouseReport, MouseReporting, Palette, Pane,
-    PaneOptions, Rgb8, Screen, SelectionKind, Side, TermMode, encode_key, encode_mouse,
+    Emulator, GridSize, InputSide, Key, KeyTarget, Mods, MouseAction, MouseButtonKind, MouseMode, MouseReport,
+    MouseReporting, Palette, Pane, PaneOptions, Rgb8, Screen, SelectionKind, Side, TermMode, encode_key_for,
+    encode_mouse,
 };
 
 mod links;
@@ -506,8 +507,19 @@ impl TerminalView {
                 }
             }
         };
-        let app_cursor = self.pane.with_emulator(|e| e.mode().contains(TermMode::APP_CURSOR));
-        if let Some(bytes) = encode_key(&k, mods, app_cursor) {
+        let term_mode = self.pane.with_emulator(|e| e.mode());
+        // Shift+Enter y compañía: según quién lee la línea (ver `encode_key_for`).
+        let input = match (self.pane.prompt_input().is_some(), self.pane.win32_input()) {
+            (true, true) => InputSide::ShellWin32,
+            (true, false) => InputSide::Shell,
+            (false, _) => InputSide::Program,
+        };
+        let target = KeyTarget {
+            app_cursor: term_mode.contains(TermMode::APP_CURSOR),
+            kitty: term_mode.intersects(TermMode::KITTY_KEYBOARD_PROTOCOL),
+            input,
+        };
+        if let Some(bytes) = encode_key_for(&k, mods, target) {
             self.pane.with_emulator(|e: &mut Emulator| {
                 e.clear_selection();
                 if e.display_offset() > 0 {

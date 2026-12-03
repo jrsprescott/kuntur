@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -90,6 +91,25 @@ impl Emulator {
     /// Procesa bytes que llegan del programa (salida del PTY).
     pub fn feed(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.term, bytes);
+    }
+
+    /// Cuándo vence la actualización sincronizada abierta (modo 2026, `CSI ? 2026 h`), si hay una.
+    /// Mientras está abierta, el parser guarda la salida sin dibujarla.
+    pub fn sync_deadline(&self) -> Option<Instant> {
+        self.parser.sync_timeout().sync_timeout()
+    }
+
+    /// Si la actualización sincronizada venció (el programa no la cerró a tiempo), procesa lo
+    /// guardado. Devuelve si hizo algo. Sin esto, la pantalla quedaría congelada hasta la próxima
+    /// salida del programa.
+    pub fn flush_expired_sync(&mut self) -> bool {
+        match self.sync_deadline() {
+            Some(deadline) if Instant::now() >= deadline => {
+                self.parser.stop_sync(&mut self.term);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Apaga el seguimiento del mouse si un programa lo dejó encendido. Se usa al volver el prompt
@@ -434,5 +454,25 @@ mod tests {
                 sgr: true
             }
         );
+    }
+
+    /// Modo 2026: lo que llega dentro de una actualización sincronizada no se dibuja hasta que el
+    /// programa la cierra; si no la cierra, se dibuja al vencer el plazo (150 ms).
+    #[test]
+    fn la_actualizacion_sincronizada_vence() {
+        let mut emu = Emulator::new(GridSize::new(40, 5));
+        emu.feed(b"[?2026hsincronizado");
+        assert!(!emu.contains_text("sincronizado"), "se guarda sin dibujar");
+        assert!(emu.sync_deadline().is_some());
+        assert!(!emu.flush_expired_sync(), "todavía no venció");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(emu.flush_expired_sync());
+        assert!(emu.contains_text("sincronizado"));
+        assert!(emu.sync_deadline().is_none());
+
+        // Cerrada a tiempo: se dibuja de una vez y no queda nada pendiente.
+        emu.feed(b"[?2026h listo[?2026l");
+        assert!(emu.contains_text("listo"));
+        assert!(emu.sync_deadline().is_none());
     }
 }
