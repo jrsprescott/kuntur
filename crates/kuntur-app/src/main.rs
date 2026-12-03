@@ -8,6 +8,7 @@ mod clipboard_image;
 mod command_palette;
 mod connections;
 mod dock;
+mod file_icons;
 mod file_menu;
 mod fonts;
 mod i18n;
@@ -47,7 +48,34 @@ gpui_kit::assets::icon_assets!(
         Plug,
         FileCode,
         FileImage,
-        FileArchive
+        FileArchive,
+        // Panel de Archivos: ícono por tipo, como VS Code (ver `file_icons.rs`).
+        FileText,
+        FileBraces,
+        FileCog,
+        FileKey,
+        FileLock,
+        FileTerminal,
+        FileSpreadsheet,
+        FileMusic,
+        FileVideoCamera,
+        FileType,
+        FileClock,
+        Presentation,
+        Database,
+        Package,
+        GitBranch,
+        Container,
+        Scale,
+        BookOpen,
+        FolderGit,
+        FolderGit2,
+        FolderCode,
+        FolderCog,
+        FolderCheck,
+        FolderBookmark,
+        FolderOutput,
+        FolderHeart
     ]
 );
 

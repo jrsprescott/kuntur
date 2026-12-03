@@ -188,31 +188,6 @@ impl FilesState {
     }
 }
 
-/// Ícono según el tipo de archivo.
-fn file_icon(entry: &FileEntry, expanded: bool) -> IconName {
-    if entry.is_dir {
-        return if expanded {
-            IconName::FolderOpen
-        } else {
-            IconName::Folder
-        };
-    }
-    let ext = entry
-        .name
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" => IconName::FileImage,
-        "zip" | "tar" | "gz" | "tgz" | "7z" | "rar" | "xz" | "zst" | "bz2" => IconName::FileArchive,
-        "md" | "txt" | "log" | "csv" | "pdf" | "doc" | "docx" | "rtf" => IconName::FileText,
-        "rs" | "js" | "ts" | "tsx" | "jsx" | "py" | "go" | "c" | "h" | "cpp" | "hpp" | "cs" | "java" | "kt" | "rb"
-        | "php" | "sh" | "ps1" | "bat" | "cmd" | "toml" | "yaml" | "yml" | "json" | "html" | "css" | "scss" | "sql"
-        | "lua" | "swift" | "vue" | "svelte" | "xml" => IconName::FileCode,
-        _ => IconName::File,
-    }
-}
-
 /// Salida de `git -C dir …` (sin abrir una consola en Windows). `None` si falla.
 fn git_output(dir: &str, args: &[&str]) -> Option<String> {
     let mut cmd = std::process::Command::new("git");
@@ -1841,12 +1816,21 @@ impl Workspace {
             )
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .child(div().w(px(12.)).flex_shrink_0().flex().justify_center().child(chevron))
-            .child(
-                Icon::new(file_icon(entry, row.expanded))
-                    .size(px(14.))
-                    .flex_shrink_0()
-                    .text_color(if entry.is_dir { c.accent } else { c.muted }),
-            )
+            .child({
+                // Punto 6: ícono y color por extensión o nombre, como VS Code.
+                let kind = match (entry.is_dir, row.expanded) {
+                    (false, _) => crate::file_icons::Entry::File,
+                    (true, false) => crate::file_icons::Entry::Dir,
+                    (true, true) => crate::file_icons::Entry::OpenDir,
+                };
+                let style = crate::file_icons::file_style(&entry.name, kind);
+                let color = match style.color {
+                    Some(hex) => rgb(crate::file_icons::for_theme(hex, self.theme.is_light())).into(),
+                    None if entry.is_dir => c.accent,
+                    None => c.muted,
+                };
+                Icon::new(style.icon).size(px(14.)).flex_shrink_0().text_color(color)
+            })
             .child(name)
             .into_any_element()
     }
