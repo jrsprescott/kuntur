@@ -37,7 +37,7 @@ use kuntur_agents::{
     AgentKey, AgentKind, AlertKind, AlertTracker, Catalog, ExtraAgent, Observation, RunningAgent, ShellFlavor,
     launch_line, state_for,
 };
-use kuntur_config::{SessionConfig, Settings, SidebarMode, Theme, ThemeId, builtin};
+use kuntur_config::{SessionConfig, Settings, SidebarMode, Theme, ThemeId, WindowEffect, builtin};
 use kuntur_term::{GridSize, PaneOptions};
 use kuntur_usage::codex::Limits;
 
@@ -214,7 +214,7 @@ impl Workspace {
             sessions: SessionList::new(),
             config_path,
             theme_id,
-            colors: UiColors::from_theme(&theme),
+            colors: UiColors::from_theme_with(&theme, Self::window_alpha_for(&settings)),
             mono_font,
             ui_font,
             theme,
@@ -263,6 +263,8 @@ impl Workspace {
         };
         apply_to_kit(&this.theme, cx);
         this.preview.restore_ratio(this.settings.preview_ratio);
+        // Windows 11: Mica detrás del degradado, marco oscuro o claro y borde de acento.
+        this.apply_window_frame(window);
         // El último dato guardado: el anillo se ve desde el arranque, antes de la primera lectura.
         this.codex_limits = this.limits_log.latest(AgentKind::Codex).cloned();
         this.exact.claude_limits = this.limits_log.latest(AgentKind::ClaudeCode).cloned();
@@ -326,6 +328,16 @@ impl Workspace {
         {
             this.config_path = None;
             this.set_theme(id, window, cx);
+        }
+        // Fondo de la ventana de la prueba (no se guarda).
+        if let Ok(key) = std::env::var("KUNTUR_SMOKE_EFFECT") {
+            let effect = match key.as_str() {
+                "mica_alt" => WindowEffect::MicaAlt,
+                "ninguno" => WindowEffect::None,
+                _ => WindowEffect::Mica,
+            };
+            this.config_path = None;
+            this.set_window_effect(effect, window, cx);
         }
 
         // Prueba de humo: paleta abierta (con texto, o ya en "renombrar") para poder capturarla.
@@ -937,6 +949,29 @@ impl Workspace {
         cx.notify();
     }
 
+    // ── Fondo de la ventana (Mica) ──────────────────────────────────────────
+
+    /// Opacidad del degradado según el efecto elegido (1 si este Windows no tiene Mica).
+    fn window_alpha_for(settings: &Settings) -> f32 {
+        crate::window_effect::window_alpha(crate::window_effect::supported(settings.window_effect))
+    }
+
+    /// Efecto, modo claro/oscuro del marco y borde de acento, según la configuración y el tema.
+    fn apply_window_frame(&self, window: &Window) {
+        let a = self.theme.ui.accent;
+        let accent = (u32::from(a.r) << 16) | (u32::from(a.g) << 8) | u32::from(a.b);
+        crate::window_effect::apply(window, self.settings.window_effect, accent, self.theme.is_light());
+    }
+
+    /// Configuración: Mica, Mica Alt o ninguno.
+    fn set_window_effect(&mut self, effect: WindowEffect, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.window_effect = effect;
+        self.colors = UiColors::from_theme_with(&self.theme, Self::window_alpha_for(&self.settings));
+        self.apply_window_frame(window);
+        self.persist();
+        cx.notify();
+    }
+
     // ── Fuente ──────────────────────────────────────────────────────────────
 
     /// Cambia el tamaño de letra de todas las terminales (9–28 pt) y lo guarda.
@@ -983,15 +1018,16 @@ impl Workspace {
     // ── Tema ────────────────────────────────────────────────────────────────
 
     /// Cambia el tema en vivo: ventana, barra, riel y todas las terminales.
-    fn set_theme(&mut self, id: ThemeId, _window: &mut Window, cx: &mut Context<Self>) {
+    fn set_theme(&mut self, id: ThemeId, window: &mut Window, cx: &mut Context<Self>) {
         let theme = builtin(id);
-        self.colors = UiColors::from_theme(&theme);
+        self.colors = UiColors::from_theme_with(&theme, Self::window_alpha_for(&self.settings));
         let palette = palette_from(&theme);
         for view in self.all_terminals() {
             view.update(cx, |v, cx| v.set_palette(palette.clone(), self.colors.terminal, cx));
         }
         apply_to_kit(&theme, cx);
         self.theme = theme;
+        self.apply_window_frame(window);
         self.apply_fonts(cx);
         self.theme_id = id;
         self.settings.theme = id.key().into();

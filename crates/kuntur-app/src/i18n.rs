@@ -110,6 +110,12 @@ texts! {
     SidePanelFull => "Completo", "Full";
     SidePanelIcons => "Íconos", "Icons";
     Marquee => "Desplazar el título de la pestaña", "Scroll the tab title";
+    WindowEffect => "Fondo de la ventana", "Window background";
+    WindowEffectHint => "Mica deja ver el color del escritorio (Windows 11)", "Mica lets the desktop color show through (Windows 11)";
+    WindowEffectUnsupported => "Requiere Windows 11 22H2 o posterior", "Requires Windows 11 22H2 or later";
+    EffectMica => "Mica", "Mica";
+    EffectMicaAlt => "Mica Alt", "Mica Alt";
+    EffectNone => "Ninguno", "None";
     // ── Uso de agentes (ajustes v0.2.1) ──
     UsageNotInstalled => "no instalado", "not installed";
     UsageLocal => "local", "local";

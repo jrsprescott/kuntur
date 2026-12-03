@@ -25,6 +25,7 @@ mod taskbar;
 mod terminal_view;
 mod theme_bridge;
 mod usage_format;
+mod window_effect;
 mod workspace;
 
 use std::borrow::Cow;
