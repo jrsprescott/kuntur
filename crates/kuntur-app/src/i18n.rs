@@ -298,6 +298,8 @@ texts! {
     BlockCopyCommand => "Copiar comando", "Copy command";
     BlockCopyOutput => "Copiar salida", "Copy output";
     BlockSendToAgent => "Enviar la salida a", "Send the output to";
+    BlockFold => "Plegar salida", "Fold output";
+    BlockUnfold => "Desplegar salida", "Unfold output";
     BlockOutputOf => "Salida de", "Output of";
     BlockExitCode => "código", "exit code";
     BlockLinesOmitted => "líneas anteriores omitidas", "earlier lines omitted";

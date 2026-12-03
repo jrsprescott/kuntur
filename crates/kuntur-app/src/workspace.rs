@@ -1218,6 +1218,11 @@ impl Workspace {
                 }
             }
             PaletteAction::CopyLastOutput => self.copy_last_output(cx),
+            PaletteAction::FoldAll(folded) => {
+                if let Some(view) = self.sessions.active_id().and_then(|id| self.focus_target(id)) {
+                    view.update(cx, |v, cx| v.set_all_folded(folded, cx));
+                }
+            }
             PaletteAction::SendLastOutputToAgent => self.send_last_output_to_agent(window, cx),
             PaletteAction::SendSuggestion => self.send_suggestion(window, cx),
             PaletteAction::InstallClaudeHooks => self.open_installer(cx),

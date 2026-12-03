@@ -53,6 +53,7 @@ fn action_icon(action: PaletteAction) -> IconName {
         A::SendSelectionToDock | A::SendSuggestion | A::SendLastOutputToAgent => IconName::ArrowRight,
         A::FindInOutput => IconName::Search,
         A::CopyLastOutput => IconName::Copy,
+        A::FoldAll(_) => IconName::ChevronsUpDown,
         A::Connections | A::NewConnection | A::Reconnect => IconName::Server,
         A::Mcp => IconName::Plug,
         A::Settings => IconName::Settings,

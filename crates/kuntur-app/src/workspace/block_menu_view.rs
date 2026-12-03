@@ -11,7 +11,7 @@ use super::*;
 use crate::dock::Slot;
 use crate::i18n::{T, t};
 use crate::menu::{self, Row};
-use crate::terminal_view::BlockEvent;
+use crate::terminal_view::{BlockEvent, BlockFold};
 
 const MENU_WIDTH: f32 = 250.0;
 /// Líneas de salida que se le pasan al agente como máximo (las últimas: ahí suele estar el error).
@@ -24,6 +24,8 @@ pub(super) struct BlockMenu {
     session: u64,
     /// La terminal del bloque es la acoplada.
     docked: bool,
+    /// Si tuvo salida: se puede plegar o desplegar.
+    fold: Option<BlockFold>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +33,12 @@ enum BlockAction {
     CopyCommand,
     CopyOutput,
     SendToAgent,
+    ToggleFold,
+}
+
+/// Texto del ítem de plegado: "Plegar salida" o "Desplegar salida"; ninguno si no tuvo salida.
+fn fold_label(fold: Option<BlockFold>) -> Option<&'static str> {
+    fold.map(|f| t(if f.folded { T::BlockUnfold } else { T::BlockFold }))
 }
 
 /// Mensaje para el agente: el comando, su código y la salida (las últimas líneas) en un bloque de
@@ -78,13 +86,14 @@ impl Workspace {
     /// Escucha los bloques de una terminal (principal o acoplada).
     pub(super) fn watch_blocks(view: &Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) {
         cx.subscribe_in(view, window, |this, view, ev: &BlockEvent, _window, cx| {
-            let BlockEvent::Menu(text, pos) = ev;
+            let BlockEvent::Menu(text, pos, fold) = ev;
             if let Some((session, docked)) = this.locate_terminal(view) {
                 this.block_menu = Some(BlockMenu {
                     text: text.clone(),
                     pos: *pos,
                     session,
                     docked,
+                    fold: *fold,
                 });
                 cx.notify();
             }
@@ -158,6 +167,11 @@ impl Workspace {
                 self.send_output_to_agent(menu.session, menu.docked, &menu.text, window, cx);
                 return;
             }
+            BlockAction::ToggleFold => {
+                if let (Some(fold), Some(view)) = (menu.fold, self.terminal(menu.session, menu.docked).cloned()) {
+                    view.update(cx, |v, cx| v.toggle_fold(fold.start, cx));
+                }
+            }
         }
         self.focus_active(window, cx);
         cx.notify();
@@ -220,6 +234,9 @@ impl Workspace {
                 t(T::BlockCopyOutput).to_string(),
             ),
         ];
+        if let Some(label) = fold_label(menu.fold) {
+            items.push((BlockAction::ToggleFold, IconName::ChevronsUpDown, label.to_string()));
+        }
         if let Some((_, name)) = &agent {
             items.push((
                 BlockAction::SendToAgent,
@@ -284,9 +301,20 @@ impl Workspace {
 mod tests {
     use std::time::Duration;
 
-    use super::{agent_message, duration_label};
+    use super::{agent_message, duration_label, fold_label};
     use crate::i18n::{self, Lang};
+    use crate::terminal_view::BlockFold;
     use kuntur_term::BlockText;
+
+    /// El menú ofrece plegar la salida, o desplegarla si ya está plegada; nada si no tuvo salida.
+    #[test]
+    fn plegar_o_desplegar_desde_el_menu() {
+        i18n::set(Lang::Es);
+        let fold = |folded| Some(BlockFold { start: 4, folded });
+        assert_eq!(fold_label(fold(false)), Some("Plegar salida"));
+        assert_eq!(fold_label(fold(true)), Some("Desplegar salida"));
+        assert_eq!(fold_label(None), None);
+    }
 
     #[test]
     fn el_mensaje_lleva_comando_codigo_y_salida() {

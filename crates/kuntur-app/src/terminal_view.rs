@@ -1,7 +1,7 @@
 mod attention;
 mod blocks;
 mod cursor;
-pub use blocks::BlockEvent;
+pub use blocks::{BlockEvent, BlockFold};
 pub(crate) mod ghost;
 mod image_bar;
 mod recent;

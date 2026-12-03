@@ -470,7 +470,25 @@ pub(super) type FoldHits = Rc<RefCell<Vec<(Bounds<Pixels>, Hit)>>>;
 pub enum BlockEvent {
     /// Clic en el margen de un bloque: menú (copiar comando o salida, enviar la salida al agente) en
     /// esa posición de la ventana.
-    Menu(BlockText, Point<Pixels>),
+    Menu(BlockText, Point<Pixels>, Option<BlockFold>),
+}
+
+/// Plegado de un comando con salida, para el menú del bloque.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockFold {
+    /// Primera línea del bloque (lo identifica).
+    pub start: i64,
+    pub folded: bool,
+}
+
+impl BlockFold {
+    /// `None` si el comando no tuvo salida (no hay qué plegar).
+    fn of(block: &Block) -> Option<Self> {
+        (block.output <= block.end).then_some(Self {
+            start: block.start,
+            folded: block.folded,
+        })
+    }
 }
 
 impl EventEmitter<BlockEvent> for TerminalView {}
@@ -524,7 +542,7 @@ impl TerminalView {
             return false;
         };
         let text = self.pane.block_text(&block);
-        cx.emit(BlockEvent::Menu(text, ev.position));
+        cx.emit(BlockEvent::Menu(text, ev.position, BlockFold::of(&block)));
         true
     }
 
@@ -536,10 +554,6 @@ impl TerminalView {
     }
 
     /// Pliega o despliega todos los comandos (paleta).
-    #[expect(
-        dead_code,
-        reason = "se conecta al menú del bloque y a la paleta al integrar esas ramas"
-    )]
     pub fn set_all_folded(&mut self, folded: bool, cx: &mut Context<Self>) {
         self.pane.set_all_folded(folded);
         cx.notify();
@@ -577,7 +591,7 @@ impl TerminalView {
         let b = self.bounds.get();
         let pos = point(b.origin.x - px(14.), b.origin.y + m.line_h * (row as f32 + 1.0));
         let text = self.pane.block_text(&block);
-        cx.emit(BlockEvent::Menu(text, pos));
+        cx.emit(BlockEvent::Menu(text, pos, BlockFold::of(&block)));
     }
 
     /// Prueba de humo (`KUNTUR_SMOKE_FOLD`): pliega el primer comando con salida.

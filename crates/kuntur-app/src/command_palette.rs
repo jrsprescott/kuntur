@@ -47,6 +47,8 @@ pub enum PaletteAction {
     FindInOutput,
     /// Copia la salida del último comando de la terminal con el teclado.
     CopyLastOutput,
+    /// Pliega (`true`) o despliega la salida de todos los comandos de la terminal con el teclado.
+    FoldAll(bool),
     /// Pega la salida del último comando en el agente de la sesión, sin Enter.
     SendLastOutputToAgent,
     /// Muestra qué se agregará a `~/.claude/settings.json` y lo instala si el usuario confirma (F5b).
@@ -80,7 +82,7 @@ const fn item(action: PaletteAction, label: &'static str, shortcut: Option<&'sta
 }
 
 /// Las acciones fijas, en el orden en que se muestran (después van las de abrir cada agente instalado).
-pub static ITEMS: [PaletteItem; 39] = [
+pub static ITEMS: [PaletteItem; 41] = [
     item(PaletteAction::NewSession, "Nueva sesión", Some("Ctrl+Shift+T")),
     item(
         PaletteAction::Overview,
@@ -135,6 +137,16 @@ pub static ITEMS: [PaletteItem; 39] = [
     item(
         PaletteAction::CopyLastOutput,
         "Terminal: copiar la salida del último comando",
+        None,
+    ),
+    item(
+        PaletteAction::FoldAll(true),
+        "Terminal: plegar todos los comandos",
+        None,
+    ),
+    item(
+        PaletteAction::FoldAll(false),
+        "Terminal: desplegar todos los comandos",
         None,
     ),
     item(
@@ -697,6 +709,16 @@ mod tests {
         let mut p = PaletteState::new();
         p.insert("vista general");
         assert_eq!(p.selected_action(), Some(PaletteAction::Overview));
+    }
+
+    #[test]
+    fn plegar_y_desplegar_todos_los_comandos() {
+        let mut p = PaletteState::new();
+        p.insert("plegar todos");
+        assert_eq!(p.selected_action(), Some(PaletteAction::FoldAll(true)));
+        let mut p = PaletteState::new();
+        p.insert("desplegar todos");
+        assert_eq!(p.selected_action(), Some(PaletteAction::FoldAll(false)));
     }
 
     #[test]
