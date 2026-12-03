@@ -78,6 +78,25 @@ pub fn install_keyboard_tracking(cx: &mut App) {
     .detach();
 }
 
+/// Contexto de teclado de la terminal (ver [`key_bindings`]).
+const KEY_CONTEXT: &str = "Terminal";
+
+/// Atajos que se apagan dentro de la terminal: el `Root` de gpui-kit usa Tab y Shift+Tab para pasar
+/// el foco al control siguiente, y GPUI despacha los atajos antes que `on_key_down`. Sin esto, Tab
+/// nunca llega al shell (ni al autocompletado de Kuntur ni al de `PSReadLine`) y la terminal pierde
+/// el foco. `NoAction` en un contexto más profundo anula el atajo de `Root` solo aquí.
+fn key_bindings() -> [KeyBinding; 2] {
+    [
+        KeyBinding::new("tab", NoAction, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-tab", NoAction, Some(KEY_CONTEXT)),
+    ]
+}
+
+/// Registra [`key_bindings`] (una vez, al arrancar, después de `gpui_kit::init`).
+pub fn install_key_bindings(cx: &mut App) {
+    cx.bind_keys(key_bindings());
+}
+
 /// ¿Se escribe este texto que llegó por carácter? (ver [`TerminalKeyboard`])
 fn take_char_input(text: &str, cx: &mut App) -> bool {
     let Some(kb) = cx.try_global::<TerminalKeyboard>() else {
@@ -707,6 +726,7 @@ impl Render for TerminalView {
             .pr(px(6.))
             .pt(px(8.))
             .pb(px(4.))
+            .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .on_any_mouse_down(cx.listener(Self::on_mouse_down))
@@ -978,6 +998,37 @@ fn paint_screen(
             window.paint_quad(fill(cell, cursor.opacity(0.55)));
         } else {
             window.paint_quad(outline(cell, cursor.opacity(0.7), BorderStyle::default()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Sin `use super::*`: gpui-kit exporta su propio `test`.
+    use super::{KEY_CONTEXT, key_bindings};
+    use gpui_kit::{KeyBinding, KeyContext, Keymap, Keystroke, actions};
+
+    actions!(prueba, [PasarFoco]);
+
+    /// Regresión: el `Root` de gpui-kit liga Tab/Shift+Tab a pasar el foco (contexto "Root"). Dentro
+    /// de la terminal no debe ganar ningún atajo, así la tecla llega a `on_key_down` y al shell;
+    /// fuera de ella (paneles, formularios) el de `Root` sigue igual.
+    #[test]
+    fn tab_llega_a_la_terminal_y_no_al_cambio_de_foco() {
+        let mut keymap = Keymap::default();
+        keymap.add_bindings([
+            KeyBinding::new("tab", PasarFoco, Some("Root")),
+            KeyBinding::new("shift-tab", PasarFoco, Some("Root")),
+        ]);
+        keymap.add_bindings(key_bindings());
+        let root = KeyContext::parse("Root").unwrap();
+        let terminal = KeyContext::parse(KEY_CONTEXT).unwrap();
+        for key in ["tab", "shift-tab"] {
+            let input = [Keystroke::parse(key).unwrap()];
+            let (en_terminal, _) = keymap.bindings_for_input(&input, &[root.clone(), terminal.clone()]);
+            assert!(en_terminal.is_empty(), "{key} no debe tener atajo en la terminal");
+            let (fuera, _) = keymap.bindings_for_input(&input, std::slice::from_ref(&root));
+            assert_eq!(fuera.len(), 1, "{key} sigue pasando el foco fuera de la terminal");
         }
     }
 }
