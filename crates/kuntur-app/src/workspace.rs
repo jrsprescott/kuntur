@@ -13,6 +13,8 @@ mod files_panel;
 mod image_paste_view;
 mod local_ai_view;
 mod mcp_view;
+mod overview_view;
+mod palette_view;
 mod preview_view;
 mod sash;
 mod settings_view;
@@ -42,7 +44,7 @@ use kuntur_term::{GridSize, PaneOptions};
 use kuntur_usage::codex::Limits;
 
 use crate::agents_panel::{AgentFilter, AgentRow};
-use crate::command_palette::{PaletteAction, PaletteItem, PaletteMode, PaletteState};
+use crate::command_palette::{PaletteAction, PaletteMode, PaletteState};
 use crate::dock::{DockState, is_toggle_key};
 use crate::monitor::{Sample, Sampler, ShellRef, SlowSample, home_dir, slow_sample};
 use crate::sessions::{SessionList, next_default_name, short_title};
@@ -70,7 +72,6 @@ const TITLE_PAD_LEFT: f32 = (PANEL_COMPACT - ICON_BUTTON) / 2.0;
 const STATUS_LINE: f32 = 22.0;
 const UI_TEXT: f32 = 12.5;
 
-const PALETTE_WIDTH: f32 = 520.0;
 /// Paso de Ctrl+= / Ctrl+- (puntos).
 const FONT_STEP: f32 = 1.0;
 
@@ -102,6 +103,10 @@ pub struct Workspace {
     ui_font: SharedString,
     /// Paleta de comandos abierta (Ctrl+Shift+P).
     palette: Option<PaletteState>,
+    /// Desplazamiento de la lista de la paleta (lleva a la vista la fila elegida con el teclado).
+    palette_scroll: ScrollHandle,
+    /// Vista general de las sesiones abierta (Ctrl+Shift+Espacio).
+    overview: Option<overview_view::OverviewState>,
     /// Menú de un bloque (comando terminado) de una terminal, ver `block_menu_view.rs`.
     block_menu: Option<block_menu_view::BlockMenu>,
     /// Progreso (OSC 9;4) en el botón de la barra de tareas; se crea en el primer dibujo.
@@ -220,6 +225,8 @@ impl Workspace {
             theme,
             settings,
             palette: None,
+            palette_scroll: ScrollHandle::new(),
+            overview: None,
             block_menu: None,
             taskbar: None,
             focus: cx.focus_handle(),
@@ -340,16 +347,11 @@ impl Workspace {
             this.set_window_effect(effect, window, cx);
         }
 
-        // Prueba de humo: paleta abierta (con texto, o ya en "renombrar") para poder capturarla.
-        if let Ok(mode) = std::env::var("KUNTUR_SMOKE_PALETTE") {
-            this.open_palette(window, cx);
-            if mode == "rename" {
-                this.run_action(PaletteAction::RenameSession, window, cx);
-            }
-            if let (Ok(q), Some(p)) = (std::env::var("KUNTUR_SMOKE_PALETTE_QUERY"), this.palette.as_mut()) {
-                p.insert(&q);
-            }
-        }
+        // Prueba de humo: paleta (con texto, o ya en "renombrar") o vista general abiertas, después de
+        // los comandos (así se ven los recientes y las miniaturas).
+        let after_commands = Duration::from_millis(2_500 + 600 * smoke_commands + 1_500);
+        Self::smoke_palette(after_commands, window, cx);
+        Self::smoke_overview(after_commands, window, cx);
 
         // Prueba de humo: menú del clic derecho de la pestaña activa.
         if std::env::var_os("KUNTUR_SMOKE_TAB_MENU").is_some() {
@@ -1093,7 +1095,13 @@ impl Workspace {
         self.connections.open = false;
         self.mcp.open = false;
         self.settings_panel.open = false;
-        self.palette = Some(PaletteState::with_agents(agents).with_shells(self.shell_items()));
+        self.overview = None;
+        let recent = self.palette_recent(cx);
+        self.palette = Some(
+            PaletteState::with_agents(agents)
+                .with_shells(self.shell_items())
+                .with_recent(recent),
+        );
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -1203,6 +1211,7 @@ impl Workspace {
             PaletteAction::LocalAiRefresh => self.refresh_local_ai(cx),
             PaletteAction::NewConnection => self.new_connection_form(window, cx),
             PaletteAction::Reconnect => self.reconnect_active(cx),
+            PaletteAction::Overview => self.open_overview(window, cx),
             PaletteAction::RenameSession => {}
         }
     }
@@ -1232,11 +1241,8 @@ impl Workspace {
         match ks.key.to_ascii_lowercase().as_str() {
             "escape" => self.close_palette(window, cx),
             "enter" => match p.mode.clone() {
-                PaletteMode::Search => {
-                    if let Some(action) = p.selected_action() {
-                        self.run_action(action, window, cx);
-                    }
-                }
+                // Ctrl+Enter en un comando reciente: se pega sin ejecutarlo.
+                PaletteMode::Search => self.run_palette_choice(m.control, window, cx),
                 PaletteMode::Rename { id, .. } => {
                     if let Some(name) = p.rename_value() {
                         self.close_palette(window, cx);
@@ -1263,6 +1269,7 @@ impl Workspace {
             }
             _ => {}
         }
+        self.scroll_palette_to_selection();
         cx.notify();
     }
 
@@ -1284,6 +1291,11 @@ impl Workspace {
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
             self.on_palette_key(ev, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.overview.is_some() {
+            self.on_overview_key(ev, window, cx);
             cx.stop_propagation();
             return;
         }
@@ -1368,6 +1380,7 @@ impl Workspace {
             (true, "b") => self.toggle_sidebar(cx),
             (true, "e") => self.toggle_files(cx),
             (true, "p") => self.toggle_palette(window, cx),
+            (true, "space") => self.toggle_overview(window, cx),
             (true, "u") => self.toggle_usage(window, cx),
             (true, "a") => self.toggle_audit(window, cx),
             (true, "o") => self.toggle_connections(window, cx),
@@ -1450,191 +1463,6 @@ fn accent_bar(color: Hsla, height: f32) -> Div {
 }
 
 impl Workspace {
-    /// Paleta flotante centrada arriba: campo de filtro y lista de acciones. Un clic fuera la cierra.
-    fn render_palette(&self, p: &PaletteState, cx: &mut Context<Self>) -> AnyElement {
-        let c = self.colors.clone();
-        let renaming = match &p.mode {
-            PaletteMode::Rename { current, .. } => Some(current.clone()),
-            PaletteMode::Search => None,
-        };
-        let placeholder = if renaming.is_some() {
-            "Nombre de la sesión"
-        } else {
-            "Buscar una acción"
-        };
-        let caret = div().w(px(1.5)).h(px(17.)).flex_shrink_0().bg(c.accent);
-
-        // Campo: ícono, texto (o guía tenue) y cursor.
-        let field = h_flex()
-            .h(px(46.))
-            .px(px(16.))
-            .gap(px(10.))
-            .items_center()
-            .border_b_1()
-            .border_color(c.border)
-            .child(
-                Icon::new(if renaming.is_some() {
-                    IconName::SquareTerminal
-                } else {
-                    IconName::Search
-                })
-                .size(px(16.))
-                .text_color(c.muted),
-            )
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .text_size(px(14.))
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .map(|this| {
-                        if p.query.is_empty() {
-                            this.child(caret)
-                                .child(div().ml(px(1.)).text_color(c.muted).child(placeholder))
-                        } else if p.replace_on_type {
-                            // Nombre propuesto, "seleccionado": lo que se escriba lo reemplaza.
-                            this.child(
-                                div()
-                                    .px(px(2.))
-                                    .rounded(px(3.))
-                                    .bg(c.accent.opacity(0.28))
-                                    .text_color(c.text)
-                                    .child(p.query.clone()),
-                            )
-                            .child(caret)
-                        } else {
-                            this.child(div().text_color(c.text).child(p.query.clone())).child(caret)
-                        }
-                    }),
-            );
-
-        let body: AnyElement = if let Some(current) = renaming {
-            h_flex()
-                .h(px(40.))
-                .px(px(16.))
-                .items_center()
-                .justify_between()
-                .text_size(px(12.))
-                .text_color(c.muted)
-                .child(format!("Renombrar «{current}»"))
-                .child(div().text_size(px(11.5)).child("Enter guarda · Esc cancela"))
-                .into_any_element()
-        } else {
-            let items = p.filtered();
-            if items.is_empty() {
-                div()
-                    .py(px(18.))
-                    .text_center()
-                    .text_size(px(12.5))
-                    .text_color(c.muted)
-                    .child("Sin resultados")
-                    .into_any_element()
-            } else {
-                let rows: Vec<AnyElement> = items
-                    .iter()
-                    .enumerate()
-                    .map(|(i, item)| self.palette_row(i, item, i == p.selected, cx))
-                    .collect();
-                v_flex()
-                    .id("palette-list")
-                    .max_h(px(430.))
-                    .overflow_y_scroll()
-                    .p(px(6.))
-                    .gap(px(1.))
-                    .children(rows)
-                    .into_any_element()
-            }
-        };
-
-        // El foco vive en el panel (no en la raíz): un clic en la barra o el riel no le quita el
-        // teclado a la terminal.
-        let panel = v_flex()
-            .id("palette")
-            .track_focus(&self.focus)
-            .w(px(PALETTE_WIDTH))
-            .max_w(relative(0.92))
-            .bg(c.popover)
-            .border_1()
-            .border_color(c.border)
-            .rounded(px(10.))
-            .shadow(crate::motion::popover_shadow(c.light))
-            .overflow_hidden()
-            .occlude()
-            .font_family(self.ui_font.clone())
-            .child(field)
-            .child(body);
-
-        deferred(
-            div()
-                .id("palette-backdrop")
-                .absolute()
-                .top(TITLE_BAR_HEIGHT)
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .flex()
-                .items_start()
-                .justify_center()
-                .pt(px(10.))
-                .occlude()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.close_palette(window, cx)),
-                )
-                .child(crate::motion::appear(panel, "palette-appear")),
-        )
-        .with_priority(1)
-        .into_any_element()
-    }
-
-    /// Fila de la paleta: "Grupo:" en tenue + acción; a la derecha ✓ (si es lo actual) y el atajo.
-    fn palette_row(&self, index: usize, item: &PaletteItem, selected: bool, cx: &mut Context<Self>) -> AnyElement {
-        let c = &self.colors;
-        let action = item.action;
-        let (group, label) = match item.label.split_once(": ") {
-            Some((g, l)) => (Some(format!("{g}:")), l.to_string()),
-            None => (None, item.label.to_string()),
-        };
-        let hover = c.hover;
-        h_flex()
-            .id(("palette-item", index))
-            .h(px(32.))
-            .px(px(10.))
-            .gap(px(5.))
-            .items_center()
-            .rounded(px(6.))
-            .cursor_pointer()
-            .text_size(px(13.))
-            .map(|this| {
-                if selected {
-                    this.bg(c.accent.opacity(0.16))
-                } else {
-                    this.hover(move |s| s.bg(hover))
-                }
-            })
-            .on_click(cx.listener(move |this, _, window, cx| this.run_action(action, window, cx)))
-            .when_some(group, |this, g| this.child(div().text_color(c.muted).child(g)))
-            .child(div().flex_1().min_w_0().text_color(c.text).child(label))
-            .when(self.is_current(action), |this| {
-                this.child(Icon::new(IconName::Check).size(px(14.)).text_color(c.accent))
-            })
-            .when_some(item.shortcut, |this, s| {
-                this.child(
-                    div()
-                        .ml(px(8.))
-                        .text_size(px(11.5))
-                        .font_family(self.mono_font.clone())
-                        .text_color(c.muted)
-                        .child(s),
-                )
-            })
-            .into_any_element()
-    }
-}
-
-impl Workspace {
     /// Línea inferior de 22 px: carpeta actual a la izquierda y la RAM de Kuntur a la derecha.
     fn render_status_line(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let c = &self.colors;
@@ -1693,6 +1521,7 @@ impl Render for Workspace {
         let c = self.colors.clone();
         self.update_marquee(window, cx);
         let palette = self.palette.as_ref().map(|p| self.render_palette(p, cx));
+        let overview = self.render_overview(cx);
         let connections = self.connections.open.then(|| self.render_connections(cx));
         let mcp = self.mcp.open.then(|| self.render_mcp(cx));
         let settings = self.settings_panel.open.then(|| self.render_settings(cx));
@@ -1704,8 +1533,11 @@ impl Render for Workspace {
         let shell_menu = self.render_shell_menu(cx);
         self.sync_web_visibility(cx);
         // Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
-        let keyboard_taken =
-            self.palette.is_some() || self.connections.open || self.mcp.open || self.settings_panel.open;
+        let keyboard_taken = self.palette.is_some()
+            || self.overview.is_some()
+            || self.connections.open
+            || self.mcp.open
+            || self.settings_panel.open;
         if let Some(kb) = cx.try_global::<crate::terminal_view::TerminalKeyboard>()
             && kb.blocked != keyboard_taken
         {
@@ -1768,6 +1600,7 @@ impl Render for Workspace {
                     ),
             )
             .children(palette)
+            .children(overview)
             .children(self.render_exact_overlay(cx))
             .children(connections)
             .children(mcp)
