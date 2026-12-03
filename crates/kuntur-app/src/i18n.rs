@@ -232,6 +232,17 @@ texts! {
     NoticeDeleted => "Se eliminó", "Deleted";
     PickDownloadHere => "Descargar aquí", "Download here";
     PickUploadHere => "Subir aquí", "Upload here";
+    // ── Vistazo rápido (Espacio en el árbol de archivos, como Quick Look) ──
+    QuickLookOpenEditor => "Abrir en el editor", "Open in editor";
+    QuickLookOpenEditorTip => "Abrir con su programa (Enter)", "Open with its app (Enter)";
+    QuickLookPastePath => "Pegar ruta", "Paste path";
+    QuickLookPastePathTip => "Pegar la ruta, entre comillas, en la terminal", "Paste the quoted path into the terminal";
+    QuickLookClose => "Cerrar (Espacio o Esc)", "Close (Space or Esc)";
+    QuickLookModified => "modificado", "modified";
+    QuickLookFolder => "Carpeta: ↑↓ para elegir un archivo", "Folder: ↑↓ to pick a file";
+    QuickLookNoPreview => "Sin vista rápida para este tipo de archivo", "No quick look for this kind of file";
+    QuickLookReadError => "No se pudo leer el archivo", "Could not read the file";
+    QuickLookPasted => "Ruta pegada en la terminal", "Path pasted into the terminal";
     // ── IA local (ajustes v0.2.1) ──
     LocalAi => "IA local", "Local AI";
     LocalServerOn => "servidor encendido", "server on";

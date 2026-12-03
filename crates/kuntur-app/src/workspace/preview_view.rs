@@ -92,13 +92,13 @@ struct DiffView {
     stats: DiffStats,
 }
 
-/// Lo que se leyó en segundo plano.
-struct LoadResult {
-    kind: FileKind,
-    content: Content,
-    image: Option<(ImageFormat, Vec<u8>)>,
+/// Lo que se leyó en segundo plano (también lo usa el vistazo rápido, `quicklook_view.rs`).
+pub(super) struct LoadResult {
+    pub(super) kind: FileKind,
+    pub(super) content: Content,
+    pub(super) image: Option<(ImageFormat, Vec<u8>)>,
     /// Archivo a mostrar en el visor web (el mismo PDF/HTML o el PDF convertido desde Office).
-    web_file: Option<PathBuf>,
+    pub(super) web_file: Option<PathBuf>,
 }
 
 enum TabState {
@@ -261,7 +261,7 @@ fn image_format(path: &Path) -> Option<ImageFormat> {
 }
 
 /// Lee el archivo (en segundo plano). Office → PDF solo si `LibreOffice` está instalado.
-fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path) -> Result<LoadResult, String> {
+pub(super) fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path) -> Result<LoadResult, String> {
     let (kind, content) = kuntur_preview::load(path).map_err(|e| e.to_string())?;
     let mut image = None;
     let mut web_file = None;
@@ -1152,7 +1152,13 @@ impl Workspace {
     }
 
     /// Texto con números de línea (lista virtual: solo se dibujan las filas visibles).
-    fn render_text_lines(&self, id: u64, lines: Rc<[SharedString]>, target: Option<u32>, c: &UiColors) -> AnyElement {
+    pub(super) fn render_text_lines(
+        &self,
+        id: u64,
+        lines: Rc<[SharedString]>,
+        target: Option<u32>,
+        c: &UiColors,
+    ) -> AnyElement {
         let digits = lines.len().max(1).to_string().len();
         let (muted, text, accent) = (c.muted, c.text, c.accent);
         let mono = self.mono_font.clone();

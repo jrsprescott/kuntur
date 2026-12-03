@@ -29,6 +29,7 @@ use kuntur_files::{
 };
 use kuntur_ssh::RemoteSession;
 
+use super::quicklook_view::QuickLookState;
 use super::*;
 use crate::file_menu::{
     MenuAction, MenuContext, MenuEntry, MenuItem, build_menu, chat_reference, python_venv_line, share_menu,
@@ -134,8 +135,8 @@ pub(super) struct FilesState {
     /// Carpeta de la sesión la última vez que se sincronizó: si la sesión cambia de carpeta, el
     /// panel la sigue.
     follow: Option<String>,
-    tree: Tree,
-    selected: Option<String>,
+    pub(super) tree: Tree,
+    pub(super) selected: Option<String>,
     /// Lectura en curso (se cancela al soltarla).
     task: Option<Task<()>>,
     scroll: UniformListScrollHandle,
@@ -157,6 +158,8 @@ pub(super) struct FilesState {
     cut_jobs: Vec<CutJob>,
     /// Prueba de humo: árbol remoto **sintético** (nunca un servidor real).
     smoke_fs: Option<Arc<dyn FileSystem>>,
+    /// Vistazo rápido (Espacio sobre un archivo; ver `quicklook_view.rs`).
+    pub(super) quicklook: QuickLookState,
 }
 
 impl FilesState {
@@ -184,6 +187,7 @@ impl FilesState {
             agent_groups: Vec::new(),
             cut_jobs: Vec::new(),
             smoke_fs: None,
+            quicklook: QuickLookState::default(),
         }
     }
 }
@@ -272,6 +276,7 @@ impl Workspace {
             self.files.edit = None;
             self.files.confirm_delete = None;
             self.files.task = None;
+            self.files.quicklook.close();
         }
         if cwd.is_some() && cwd != self.files.follow {
             self.files.follow.clone_from(&cwd);
@@ -521,6 +526,9 @@ impl Workspace {
         let ks = &ev.keystroke;
         let m = ks.modifiers;
         let key = ks.key.to_ascii_lowercase();
+        if self.files.quicklook.is_open() {
+            return self.on_quicklook_key(ev, window, cx);
+        }
         if self.files.edit.is_some() {
             self.on_edit_key(&key, m, ks.key_char.as_deref(), cx);
             return true;
@@ -555,14 +563,18 @@ impl Workspace {
             .as_ref()
             .and_then(|p| rows.iter().position(|r| &r.entry.path == p));
         let action = match (m.control, m.shift, m.alt, key.as_str()) {
-            (false, false, false, "up") => {
-                let i = index.map_or(0, |i| i.saturating_sub(1));
-                self.select_row(&rows, i);
+            (false, false, false, "up" | "down") => {
+                self.step_files_selection(key == "down");
                 None
             }
-            (false, false, false, "down") => {
-                let i = index.map_or(0, |i| (i + 1).min(rows.len().saturating_sub(1)));
-                self.select_row(&rows, i);
+            // Vistazo rápido del archivo elegido (local, como Enter → vista previa).
+            (false, false, false, "space") => {
+                if let Some(e) = index.map(|i| rows[i].entry.clone())
+                    && !e.is_dir
+                    && !self.files.remote
+                {
+                    self.open_quicklook(e, window, cx);
+                }
                 None
             }
             (false, false, false, "right") => {
@@ -631,6 +643,22 @@ impl Workspace {
         }
         cx.notify();
         true
+    }
+
+    /// ↑/↓ en el árbol: la fila anterior o siguiente (sin nada elegido, la primera).
+    pub(super) fn step_files_selection(&mut self, down: bool) {
+        let rows = self.files.tree.rows();
+        let index = self
+            .files
+            .selected
+            .as_ref()
+            .and_then(|p| rows.iter().position(|r| &r.entry.path == p));
+        let i = match index {
+            Some(i) if down => (i + 1).min(rows.len().saturating_sub(1)),
+            Some(i) => i.saturating_sub(1),
+            None => 0,
+        };
+        self.select_row(&rows, i);
     }
 
     fn select_row(&mut self, rows: &[TreeRow], index: usize) {
@@ -1479,6 +1507,7 @@ impl Workspace {
             })
             .detach();
         }
+        Self::smoke_quicklook(window, cx);
     }
 
     // ── Dibujo ──────────────────────────────────────────────────────────────

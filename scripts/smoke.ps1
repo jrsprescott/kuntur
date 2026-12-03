@@ -121,6 +121,9 @@ param(
     [ValidateSet('', 'local', 'remote')][string]$Files = '',
     # Con -Files: abre el menú contextual sobre la primera carpeta del árbol (ajustes v0.2).
     [switch]$FileMenu,
+    # Con -Files local: abre el vistazo rápido (Espacio) sobre el archivo con ese nombre (o el
+    # primero del árbol si no está), después de leer la carpeta.
+    [string]$QuickLook = '',
     # Gestor de MCP (F10) con servidores SINTÉTICOS (el servidor falso kuntur-mcp-falso, uno que no
     # existe y uno http a un puerto cerrado) y secretos en memoria: 'list' abre el panel, 'probar'
     # además prueba todos (el falso deja una captura que se abre en la vista previa) y 'linea' pega
@@ -272,6 +275,10 @@ if ($FileMenu) {
     $smokeEnv.KUNTUR_SMOKE_FILE_MENU = '1'
     # Después de los comandos de la sesión (2,5 s + 0,6 s por comando) y de leer la carpeta.
     $smokeEnv.KUNTUR_SMOKE_FILE_MENU_MS = "$(2500 + 600 * $Commands.Count + 2000)"
+}
+if ($QuickLook) {
+    $smokeEnv.KUNTUR_SMOKE_QUICKLOOK = $QuickLook
+    $smokeEnv.KUNTUR_SMOKE_QUICKLOOK_MS = "$(2500 + 600 * $Commands.Count + 2000)"
 }
 if ($Mcp) {
     $smokeEnv.KUNTUR_SMOKE_MCP = $Mcp
