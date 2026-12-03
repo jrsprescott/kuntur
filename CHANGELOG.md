@@ -6,6 +6,34 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+### Added
+- **Search the output** (Ctrl+Shift+F): screen and scrollback, "3/17" counter, every match highlighted and the
+  current one in orange; Enter / Shift+Enter, ↑ ↓ or F3 move between them. Also in the palette.
+- **Command blocks** (OSC 133): Ctrl+Shift+↑ / ↓ jumps between commands; clicking a command's left bar opens a menu
+  to copy the command, copy its output or **send the output to the agent** running in the session's other terminal
+  (pasted without Enter, with the exit code, as a Markdown code block, last 400 lines). Palette: copy / send the last
+  command's output.
+- **Progress** (OSC 9;4, used by winget, PowerShell 7.4+, cargo, Claude Code…): a thin bar under the tab (accent
+  color, red on error, yellow when paused) with the percentage in its tooltip, and on the Windows taskbar button (the
+  most relevant one across sessions; animated when indeterminate). Cleared when the command ends, even if the program
+  forgot to.
+- **OSC 8 hyperlinks** (`ls --hyperlink`, compilers, agents): underlined and opened with Ctrl+click like other links.
+  Only `http(s)://` and `file://` open; with Ctrl over a link a bubble shows its real destination.
+- **Shell picker**: the arrow next to "+" (or right-click on "+") and the palette open a session with PowerShell 7,
+  Windows PowerShell, cmd, Git Bash or any WSL distribution, detected at startup. PowerShell keeps Kuntur's shell
+  integration.
+- **File icons by type** in the Files panel, like VS Code: colors per language and format (Python, JS/TS, Rust,
+  Excel, Word, PDF, images…), special files (Cargo.toml, package.json, .gitignore, Dockerfile, LICENSE, README) and
+  folders (.git, src, scripts, tests, docs…). Darker shades on the White theme so they stay readable.
+
+### Fixed
+- **Tab and Shift+Tab reach the shell** again: gpui-kit's focus navigation took them first, so the ghost-text
+  suggestion and PowerShell's completion did nothing.
+- **Shift+Enter** inserts a new line in PowerShell (through win32-input-mode) and in Claude Code and other agents
+  (ESC CR); programs that enable the kitty keyboard protocol get its encoding.
+- **Synchronized output** (mode 2026): an update the program never closes is drawn after the timeout instead of
+  freezing the screen.
+
 ## [0.2.7] — El ícono anclado a la barra de tareas ya no queda en blanco
 
 ### Fixed

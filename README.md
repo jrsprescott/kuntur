@@ -103,6 +103,7 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 | Ctrl+Shift+P | Command palette (themes, sessions, actions) |
 | Ctrl+, | Settings (themes, language, notifications, updates) |
 | Ctrl+Shift+T / Ctrl+Shift+W | New session / close session |
+| Right-click on "+" (or the arrow next to it) | New session with another shell (PowerShell 7, Windows PowerShell, cmd, Git Bash, WSL) |
 | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1…9 | Switch sessions |
 | Ctrl+Shift+B | Side panel: full ↔ icons |
 | Ctrl+Shift+E | Files panel (local or remote, per tab) |
@@ -112,7 +113,11 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 | Ctrl+Shift+O | SSH connections (↑ ↓ select, Enter connect, F2 edit, Del delete, Ctrl+N new) |
 | Ctrl+Shift+R | Reconnect a remote tab |
 | Ctrl+= / Ctrl+− / Ctrl+0 | Font size |
-| Ctrl+click / right-click on a link | Open / link menu |
+| Ctrl+click / right-click on a link | Open / link menu (also OSC 8 hyperlinks; Ctrl over a link shows where it goes) |
+| Ctrl+Shift+F | Search the output (Enter / Shift+Enter or ↑ ↓: next / previous, Esc: close) |
+| Ctrl+Shift+↑ / ↓ | Jump to the previous / next command |
+| Click on a command's left bar | Copy the command, copy its output, or send the output to the session's agent |
+| Shift+Enter | New line without running (PowerShell prompt, Claude Code and other agents) |
 | Tab | Accept the ghost-text suggestion |
 | Esc | Closes whatever is on top (palette, panel, menu); otherwise goes to the shell |
 
