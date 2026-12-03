@@ -19,6 +19,7 @@ mod settings_view;
 mod shell_menu_view;
 mod side_panel;
 mod title_bar;
+mod toast_view;
 mod transfers_view;
 mod update_view;
 mod usage_card;
@@ -125,8 +126,10 @@ pub struct Workspace {
     /// Alertas (§12): transiciones de los agentes y el contador de la insignia de cada pestaña.
     alerts: AlertTracker,
     badges: HashMap<u64, u32>,
-    /// Qué alertas además muestran la notificación del sistema (ajustes v0.2).
+    /// Qué alertas además muestran un aviso (flotante o de Windows) (ajustes v0.2).
     toasts: crate::notify::ToastGate,
+    /// Avisos flotantes de la ventana y comandos largos ya vistos (ver `toast_view.rs`).
+    toast: toast_view::ToastState,
     /// Panel "Configuración" (ajustes v0.2).
     settings_panel: SettingsPanel,
     /// Marquesina del título de la pestaña activa (ajustes v0.2).
@@ -234,6 +237,7 @@ impl Workspace {
             alerts: AlertTracker::default(),
             badges: HashMap::new(),
             toasts: crate::notify::ToastGate::default(),
+            toast: toast_view::ToastState::default(),
             settings_panel: SettingsPanel::default(),
             tab_marquee: TabMarquee::default(),
             tab_menu: None,
@@ -430,6 +434,8 @@ impl Workspace {
         this.smoke_settings(window, cx);
         // Ajustes v0.2.1: IA local con datos sintéticos.
         this.smoke_local_ai(cx);
+        // Avisos flotantes de ejemplo para las capturas.
+        this.smoke_toasts(cx);
         // Ajustes v0.2: buscar versiones nuevas (10 s después de abrir y cada 24 h).
         this.start_updates(cx);
         // Punto 5: los shells instalados, para "+" y la paleta.
@@ -509,6 +515,7 @@ impl Workspace {
             self.set_codex_limits(slow.codex_limits);
         }
         self.check_alerts(cx);
+        self.check_long_commands(cx);
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);
@@ -600,9 +607,10 @@ impl Workspace {
         self.window_active && !self.usage.open && !self.audit.open && self.sessions.active_id() == Some(id)
     }
 
-    /// Compara la lectura nueva con la anterior: insignia en la pestaña y notificación de Windows
-    /// para cada agente que quedó esperando o terminó en una pestaña que no se ve.
-    fn check_alerts(&mut self, cx: &App) {
+    /// Compara la lectura nueva con la anterior: insignia en la pestaña y aviso para cada agente que
+    /// quedó esperando o terminó en una pestaña que no se ve (flotante con Kuntur al frente, de
+    /// Windows en segundo plano).
+    fn check_alerts(&mut self, cx: &mut Context<Self>) {
         use crate::i18n::{T, t};
         let seen: Vec<Observation> = self
             .agent_rows(cx)
@@ -631,16 +639,23 @@ impl Workspace {
         let now = std::time::Instant::now();
         for alert in alerts {
             *self.badges.entry(alert.key.session).or_default() += 1;
-            // Ajustes v0.2: por tipo, solo en segundo plano y como mucho una por sesión cada N min.
-            if toasts
-                && self.toasts.allow(
+            // Ajustes v0.2: por tipo y como mucho un aviso por sesión cada N min.
+            let delivery = if self.settings.alerts {
+                self.toasts.decide(
                     alert.key.session,
                     alert.kind,
                     self.window_active,
                     &self.settings.notifications,
                     now,
                 )
-            {
+            } else {
+                crate::notify::Delivery::None
+            };
+            if delivery.in_app() {
+                let toast = self.agent_toast(&alert, cx);
+                self.show_toast(toast, cx);
+            }
+            if toasts && delivery.system() {
                 let session = self
                     .sessions
                     .get(alert.key.session)
@@ -1702,6 +1717,7 @@ impl Render for Workspace {
         let local_menu = self.render_local_menu(cx);
         let tab_menu = self.render_tab_menu(cx);
         let shell_menu = self.render_shell_menu(cx);
+        let toasts = self.render_toasts(cx);
         self.sync_web_visibility(cx);
         // Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
         let keyboard_taken =
@@ -1778,6 +1794,7 @@ impl Render for Workspace {
             .children(local_menu)
             .children(tab_menu)
             .children(shell_menu)
+            .children(toasts)
     }
 }
 

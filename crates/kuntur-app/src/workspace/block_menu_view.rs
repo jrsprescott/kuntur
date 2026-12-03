@@ -106,7 +106,7 @@ impl Workspace {
 
     /// Agente al que se le puede pasar la salida de un comando de la terminal `docked` de la
     /// sesión: el que corre en la otra terminal de la sesión (su ranura y su nombre).
-    fn agent_for_output(&self, session: u64, docked: bool) -> Option<(bool, String)> {
+    pub(super) fn agent_for_output(&self, session: u64, docked: bool) -> Option<(bool, String)> {
         self.running
             .iter()
             .find(|(s, d, _)| *s == session && *d != docked)
@@ -114,7 +114,7 @@ impl Workspace {
     }
 
     /// Pega la salida en el agente de la sesión (sin Enter) y le da el teclado.
-    fn send_output_to_agent(
+    pub(super) fn send_output_to_agent(
         &mut self,
         session: u64,
         docked: bool,
@@ -145,8 +145,14 @@ impl Workspace {
             return;
         };
         match action {
-            BlockAction::CopyCommand => cx.write_to_clipboard(ClipboardItem::new_string(menu.text.command.clone())),
-            BlockAction::CopyOutput => cx.write_to_clipboard(ClipboardItem::new_string(menu.text.output.clone())),
+            BlockAction::CopyCommand => {
+                cx.write_to_clipboard(ClipboardItem::new_string(menu.text.command.clone()));
+                self.show_toast(super::toast_view::Toast::confirm(t(T::ToastCommandCopied)), cx);
+            }
+            BlockAction::CopyOutput => {
+                cx.write_to_clipboard(ClipboardItem::new_string(menu.text.output.clone()));
+                self.show_toast(super::toast_view::Toast::confirm(t(T::ToastOutputCopied)), cx);
+            }
             BlockAction::SendToAgent => {
                 self.send_output_to_agent(menu.session, menu.docked, &menu.text, window, cx);
                 return;
@@ -169,7 +175,10 @@ impl Workspace {
             .focused_terminal()
             .and_then(|(_, _, v)| v.read(cx).last_block_text());
         match text {
-            Some(text) => cx.write_to_clipboard(ClipboardItem::new_string(text.output)),
+            Some(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.output));
+                self.show_toast(super::toast_view::Toast::confirm(t(T::ToastOutputCopied)), cx);
+            }
             None => self.show_notice(t(T::BlockNone), cx),
         }
     }

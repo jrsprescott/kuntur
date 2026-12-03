@@ -860,7 +860,7 @@ impl Workspace {
                 if let Some(label) = fs.as_ref().and_then(|f| f.remote_label()) {
                     let text = kuntur_files::share::remote_address(&label, &entry.path);
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    self.files_notice(t(T::NoticePathCopied), cx);
+                    self.show_toast(super::toast_view::Toast::confirm(t(T::NoticePathCopied)), cx);
                 }
             }
             // Próximamente (en gris en el menú).
@@ -893,7 +893,7 @@ impl Workspace {
             MenuAction::Paste => self.paste_into(&entry, cx),
             MenuAction::CopyPath => {
                 cx.write_to_clipboard(ClipboardItem::new_string(entry.path.clone()));
-                self.files_notice(t(T::NoticePathCopied), cx);
+                self.show_toast(super::toast_view::Toast::confirm(t(T::NoticePathCopied)), cx);
             }
             MenuAction::CopyRelativePath => {
                 let rel = self
@@ -903,7 +903,7 @@ impl Workspace {
                     .and_then(|root| self.files.tree.style().relative(root, &entry.path))
                     .unwrap_or_else(|| entry.path.clone());
                 cx.write_to_clipboard(ClipboardItem::new_string(rel));
-                self.files_notice(t(T::NoticePathCopied), cx);
+                self.show_toast(super::toast_view::Toast::confirm(t(T::NoticePathCopied)), cx);
             }
             MenuAction::Rename => self.start_file_rename(entry, window, cx),
             MenuAction::Delete | MenuAction::WarningDelete => {
