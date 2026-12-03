@@ -772,6 +772,7 @@ impl Workspace {
             && !self.exact.installer_open()
             && self.palette.is_none()
             && self.preview.link_menu.is_none()
+            && self.block_menu.is_none()
             && !cx.has_active_drag()
             && self.preview.active_tab().is_some_and(PreviewTab::uses_web)
             && h.bounds.size.width > px(1.)
@@ -1380,6 +1381,18 @@ impl Workspace {
                 let _ = this.update_in(cx, |w, _window, cx| {
                     if let Some(first) = w.sessions.iter().next().map(|e| e.value.view.clone()) {
                         first.update(cx, |v, cx| v.smoke_search(&query, cx));
+                    }
+                });
+            })
+            .detach();
+        }
+        // `KUNTUR_SMOKE_BLOCK_MENU=1`: menú del último comando de la primera sesión.
+        if std::env::var("KUNTUR_SMOKE_BLOCK_MENU").is_ok() {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                let _ = this.update_in(cx, |w, window, cx| {
+                    if let Some(first) = w.sessions.iter().next().map(|e| e.value.view.clone()) {
+                        first.update(cx, |v, cx| v.smoke_block_menu(window, cx));
                     }
                 });
             })

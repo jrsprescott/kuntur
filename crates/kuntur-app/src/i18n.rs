@@ -258,6 +258,15 @@ texts! {
     SearchOlder => "Anterior, más arriba (Enter)", "Previous, further up (Enter)";
     SearchNewer => "Siguiente, más abajo (Shift+Enter)", "Next, further down (Shift+Enter)";
     SearchClose => "Cerrar (Esc)", "Close (Esc)";
+    // ── Bloques (comandos terminados) ──
+    BlockCopyCommand => "Copiar comando", "Copy command";
+    BlockCopyOutput => "Copiar salida", "Copy output";
+    BlockSendToAgent => "Enviar la salida a", "Send the output to";
+    BlockOutputOf => "Salida de", "Output of";
+    BlockExitCode => "código", "exit code";
+    BlockLinesOmitted => "líneas anteriores omitidas", "earlier lines omitted";
+    BlockNoAgent => "No hay un agente en la otra terminal de esta sesión", "No agent is running in the other terminal of this session";
+    BlockNone => "Todavía no terminó ningún comando en esta terminal", "No command has finished in this terminal yet";
     // ── Actualizaciones ──
     Updates => "Actualizaciones", "Updates";
     UpdatesAuto => "Buscar actualizaciones automáticamente", "Check for updates automatically";

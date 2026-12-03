@@ -1,0 +1,313 @@
+//! Menú de un bloque (un comando terminado, OSC 133): clic en la raya del margen de la terminal →
+//! copiar el comando, copiar la salida o **enviar la salida al agente** de la sesión (como "blocks
+//! as context" de Warp). El agente es el que corre en la otra terminal de la misma sesión
+//! (principal ↔ acoplada): la salida se le pega sin Enter, para que el usuario agregue su pedido.
+
+use std::fmt::Write as _;
+
+use kuntur_term::BlockText;
+
+use super::*;
+use crate::dock::Slot;
+use crate::i18n::{T, t};
+use crate::terminal_view::BlockEvent;
+
+const MENU_WIDTH: f32 = 250.0;
+/// Líneas de salida que se le pasan al agente como máximo (las últimas: ahí suele estar el error).
+const MAX_OUTPUT_LINES: usize = 400;
+
+/// Menú abierto.
+pub(super) struct BlockMenu {
+    text: BlockText,
+    pos: Point<Pixels>,
+    session: u64,
+    /// La terminal del bloque es la acoplada.
+    docked: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BlockAction {
+    CopyCommand,
+    CopyOutput,
+    SendToAgent,
+}
+
+/// Mensaje para el agente: el comando, su código y la salida (las últimas líneas) en un bloque de
+/// código de Markdown.
+pub(super) fn agent_message(text: &BlockText) -> String {
+    let lines: Vec<&str> = text.output.lines().collect();
+    let skipped = lines.len().saturating_sub(MAX_OUTPUT_LINES);
+    let output = lines[skipped..].join("\n");
+    // Una cerca más larga que cualquier ``` de la salida.
+    let mut fence = String::from("```");
+    while output.contains(fence.as_str()) {
+        fence.push('`');
+    }
+    let exit = match text.exit {
+        Some(code) => format!(" ({}: {code})", t(T::BlockExitCode)),
+        None => String::new(),
+    };
+    let mut msg = format!("{} `{}`{exit}:\n", t(T::BlockOutputOf), text.command.trim());
+    if skipped > 0 {
+        let _ = writeln!(msg, "({skipped} {})", t(T::BlockLinesOmitted));
+    }
+    let _ = writeln!(msg, "{fence}\n{output}\n{fence}");
+    msg
+}
+
+impl Workspace {
+    /// Escucha los bloques de una terminal (principal o acoplada).
+    pub(super) fn watch_blocks(view: &Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) {
+        cx.subscribe_in(view, window, |this, view, ev: &BlockEvent, _window, cx| {
+            let BlockEvent::Menu(text, pos) = ev;
+            if let Some((session, docked)) = this.locate_terminal(view) {
+                this.block_menu = Some(BlockMenu {
+                    text: text.clone(),
+                    pos: *pos,
+                    session,
+                    docked,
+                });
+                cx.notify();
+            }
+        })
+        .detach();
+    }
+
+    /// Sesión y ranura (¿acoplada?) de una terminal.
+    fn locate_terminal(&self, view: &Entity<TerminalView>) -> Option<(u64, bool)> {
+        self.sessions.iter().find_map(|e| {
+            if &e.value.view == view {
+                Some((e.id, false))
+            } else if e.value.dock.as_ref() == Some(view) {
+                Some((e.id, true))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Agente al que se le puede pasar la salida de un comando de la terminal `docked` de la
+    /// sesión: el que corre en la otra terminal de la sesión (su ranura y su nombre).
+    fn agent_for_output(&self, session: u64, docked: bool) -> Option<(bool, String)> {
+        self.running
+            .iter()
+            .find(|(s, d, _)| *s == session && *d != docked)
+            .map(|(_, d, a)| (*d, self.agent_name(&a.agent)))
+    }
+
+    /// Pega la salida en el agente de la sesión (sin Enter) y le da el teclado.
+    fn send_output_to_agent(
+        &mut self,
+        session: u64,
+        docked: bool,
+        text: &BlockText,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((agent_docked, _)) = self.agent_for_output(session, docked) else {
+            self.show_notice(t(T::BlockNoAgent), cx);
+            return;
+        };
+        let Some(target) = self.terminal(session, agent_docked).cloned() else {
+            return;
+        };
+        target.read(cx).paste_text(agent_message(text), Duration::ZERO);
+        self.sessions.activate(session);
+        if let Some(e) = self.sessions.get_mut(session) {
+            e.value
+                .dock_state
+                .set_focus(if agent_docked { Slot::Dock } else { Slot::Main });
+        }
+        self.focus_active(window, cx);
+        cx.notify();
+    }
+
+    fn run_block_action(&mut self, action: BlockAction, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.block_menu.take() else {
+            return;
+        };
+        match action {
+            BlockAction::CopyCommand => cx.write_to_clipboard(ClipboardItem::new_string(menu.text.command.clone())),
+            BlockAction::CopyOutput => cx.write_to_clipboard(ClipboardItem::new_string(menu.text.output.clone())),
+            BlockAction::SendToAgent => {
+                self.send_output_to_agent(menu.session, menu.docked, &menu.text, window, cx);
+                return;
+            }
+        }
+        self.focus_active(window, cx);
+        cx.notify();
+    }
+
+    /// Terminal con el teclado en la sesión activa (principal o acoplada) y su ranura.
+    fn focused_terminal(&self) -> Option<(u64, bool, Entity<TerminalView>)> {
+        let id = self.sessions.active_id()?;
+        let docked = self.dock_has_focus(id);
+        Some((id, docked, self.terminal(id, docked)?.clone()))
+    }
+
+    /// Paleta: copia la salida del último comando de la terminal con el teclado.
+    pub(super) fn copy_last_output(&mut self, cx: &mut Context<Self>) {
+        let text = self
+            .focused_terminal()
+            .and_then(|(_, _, v)| v.read(cx).last_block_text());
+        match text {
+            Some(text) => cx.write_to_clipboard(ClipboardItem::new_string(text.output)),
+            None => self.show_notice(t(T::BlockNone), cx),
+        }
+    }
+
+    /// Paleta: la salida del último comando de la terminal con el teclado, al agente de la sesión.
+    pub(super) fn send_last_output_to_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, docked, view)) = self.focused_terminal() else {
+            return;
+        };
+        match view.read(cx).last_block_text() {
+            Some(text) => self.send_output_to_agent(id, docked, &text, window, cx),
+            None => self.show_notice(t(T::BlockNone), cx),
+        }
+    }
+
+    /// Esc con el menú abierto lo cierra. `true` si había menú.
+    pub(super) fn close_block_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.block_menu.take().is_none() {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn render_block_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.block_menu.as_ref()?;
+        let c = self.colors.clone();
+        let agent = self.agent_for_output(menu.session, menu.docked);
+        let mut items: Vec<(BlockAction, IconName, String)> = vec![
+            (
+                BlockAction::CopyCommand,
+                IconName::Copy,
+                t(T::BlockCopyCommand).to_string(),
+            ),
+            (
+                BlockAction::CopyOutput,
+                IconName::Copy,
+                t(T::BlockCopyOutput).to_string(),
+            ),
+        ];
+        if let Some((_, name)) = &agent {
+            items.push((
+                BlockAction::SendToAgent,
+                IconName::Bot,
+                format!("{} {name}", t(T::BlockSendToAgent)),
+            ));
+        }
+        let hover = c.hover;
+        let rows: Vec<AnyElement> = items
+            .into_iter()
+            .enumerate()
+            .map(|(n, (action, icon, label))| {
+                h_flex()
+                    .id(("block-menu-item", n))
+                    .h(px(28.))
+                    .px(px(10.))
+                    .gap(px(8.))
+                    .items_center()
+                    .rounded(px(5.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .on_click(cx.listener(move |this, _, window, cx| this.run_block_action(action, window, cx)))
+                    .child(Icon::new(icon).size(px(14.)).text_color(c.muted))
+                    .child(label)
+                    .into_any_element()
+            })
+            .collect();
+        let status = match menu.text.exit {
+            Some(0) | None => String::new(),
+            Some(code) => format!("  ·  {}: {code}", t(T::BlockExitCode)),
+        };
+        let title = format!("{}{status}", menu.text.command.lines().next().unwrap_or_default());
+        let panel = v_flex()
+            .id("block-menu")
+            .absolute()
+            .left(menu.pos.x)
+            .top(menu.pos.y)
+            .w(px(MENU_WIDTH))
+            .p(px(4.))
+            .bg(c.popover)
+            .border_1()
+            .border_color(c.border)
+            .rounded(px(8.))
+            .shadow_lg()
+            .occlude()
+            .text_size(px(12.5))
+            .text_color(c.text)
+            .child(
+                div()
+                    .px(px(10.))
+                    .py(px(4.))
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(title),
+            )
+            .children(rows);
+        Some(
+            deferred(
+                div()
+                    .id("block-menu-backdrop")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .occlude()
+                    .on_any_mouse_down(cx.listener(|this, _, _, cx| {
+                        this.block_menu = None;
+                        cx.notify();
+                    }))
+                    .child(panel),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agent_message;
+    use crate::i18n::{self, Lang};
+    use kuntur_term::BlockText;
+
+    #[test]
+    fn el_mensaje_lleva_comando_codigo_y_salida() {
+        i18n::set(Lang::Es);
+        let text = BlockText {
+            command: "cargo test".into(),
+            output: "error[E0308]: tipos\n```raro```".into(),
+            exit: Some(101),
+        };
+        let msg = agent_message(&text);
+        assert!(
+            msg.starts_with("Salida de `cargo test` (código: 101):\n````\n"),
+            "{msg}"
+        );
+        assert!(
+            msg.ends_with("```raro```\n````\n"),
+            "la cerca es más larga que la de adentro"
+        );
+    }
+
+    #[test]
+    fn la_salida_larga_se_recorta_al_final() {
+        i18n::set(Lang::Es);
+        let output = (1..=1000).map(|n| n.to_string()).collect::<Vec<_>>().join("\n");
+        let msg = agent_message(&BlockText {
+            command: "x".into(),
+            output,
+            exit: None,
+        });
+        assert!(msg.contains("(600 líneas anteriores omitidas)"));
+        assert!(msg.contains("\n1000\n"));
+        assert!(!msg.contains("\n600\n"));
+    }
+}

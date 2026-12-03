@@ -6,6 +6,7 @@
 
 mod agents_exact;
 mod audit_view;
+mod block_menu_view;
 mod connections_view;
 mod dock_view;
 mod files_panel;
@@ -100,6 +101,8 @@ pub struct Workspace {
     ui_font: SharedString,
     /// Paleta de comandos abierta (Ctrl+Shift+P).
     palette: Option<PaletteState>,
+    /// Menú de un bloque (comando terminado) de una terminal, ver `block_menu_view.rs`.
+    block_menu: Option<block_menu_view::BlockMenu>,
     /// Foco del panel de la paleta: mientras está abierta, el teclado no llega a la terminal.
     focus: FocusHandle,
     /// Qué muestra el panel izquierdo.
@@ -211,6 +214,7 @@ impl Workspace {
             theme,
             settings,
             palette: None,
+            block_menu: None,
             focus: cx.focus_handle(),
             panel: PanelView::Agents,
             agent_filter: AgentFilter::All,
@@ -1118,6 +1122,13 @@ impl Workspace {
                 }
             }
             PaletteAction::SendSelectionToDock => self.send_selection_to_dock(window, cx),
+            PaletteAction::FindInOutput => {
+                if let Some(view) = self.sessions.active_id().and_then(|id| self.focus_target(id)) {
+                    view.update(cx, TerminalView::toggle_search);
+                }
+            }
+            PaletteAction::CopyLastOutput => self.copy_last_output(cx),
+            PaletteAction::SendLastOutputToAgent => self.send_last_output_to_agent(window, cx),
             PaletteAction::SendSuggestion => self.send_suggestion(window, cx),
             PaletteAction::InstallClaudeHooks => self.open_installer(cx),
             PaletteAction::Connections => self.open_connections(window, cx),
@@ -1245,7 +1256,7 @@ impl Workspace {
         }
         let m = ev.keystroke.modifiers;
         // F8: Esc cierra el menú de enlaces; sin menú sigue a la terminal (y al autocompletado, F9).
-        if ev.keystroke.key == "escape" && !m.modified() && self.close_link_menu(cx) {
+        if ev.keystroke.key == "escape" && !m.modified() && (self.close_link_menu(cx) || self.close_block_menu(cx)) {
             cx.stop_propagation();
             return;
         }
@@ -1622,6 +1633,7 @@ impl Render for Workspace {
         let settings = self.settings_panel.open.then(|| self.render_settings(cx));
         let file_menu = self.render_file_menu(cx);
         let link_menu = self.render_link_menu(cx);
+        let block_menu = self.render_block_menu(cx);
         let local_menu = self.render_local_menu(cx);
         let tab_menu = self.render_tab_menu(cx);
         self.sync_web_visibility(cx);
@@ -1696,6 +1708,7 @@ impl Render for Workspace {
             .children(settings)
             .children(file_menu)
             .children(link_menu)
+            .children(block_menu)
             .children(local_menu)
             .children(tab_menu)
     }

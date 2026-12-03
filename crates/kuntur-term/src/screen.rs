@@ -7,9 +7,21 @@ use crate::palette::{Palette, Rgb8};
 
 /// Fondo de las coincidencias de la búsqueda y de la elegida (como VS Code: amarillo y naranja),
 /// iguales en los tres temas; el texto va oscuro para leerse sobre ambos.
-const SEARCH_MATCH_BG: Rgb8 = Rgb8 { r: 0xf2, g: 0xcc, b: 0x60 };
-const SEARCH_CURRENT_BG: Rgb8 = Rgb8 { r: 0xff, g: 0x96, b: 0x32 };
-const SEARCH_FG: Rgb8 = Rgb8 { r: 0x1a, g: 0x1a, b: 0x1a };
+const SEARCH_MATCH_BG: Rgb8 = Rgb8 {
+    r: 0xf2,
+    g: 0xcc,
+    b: 0x60,
+};
+const SEARCH_CURRENT_BG: Rgb8 = Rgb8 {
+    r: 0xff,
+    g: 0x96,
+    b: 0x32,
+};
+const SEARCH_FG: Rgb8 = Rgb8 {
+    r: 0x1a,
+    g: 0x1a,
+    b: 0x1a,
+};
 
 /// Una celda lista para dibujar (colores ya resueltos a RGB).
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -24,7 +24,7 @@ pub use links::{Link, LinkKind, LinkSpan, link_at, links_in_row};
 pub use mouse::{MouseAction, MouseButtonKind, MouseMode, MouseReport, MouseReporting, encode_mouse};
 pub use osc::OscScanner;
 pub use palette::{Palette, Rgb8};
-pub use pane::{Pane, PaneOptions};
+pub use pane::{BlockText, Pane, PaneOptions};
 pub use paste::paste_bytes;
 pub use screen::{CellView, Screen};
 pub use shell::{AbsPoint, Block, ShellMark, ShellPhase, ShellState};

@@ -57,6 +57,8 @@ impl Workspace {
         self.register_terminal(&view, token);
         // F8: rutas y URLs de la salida (Ctrl+clic, clic derecho).
         Self::watch_links(&view, window, cx);
+        // Bloques: menú del comando (copiar, enviar la salida al agente).
+        Self::watch_blocks(&view, window, cx);
         // Ajustes v0.2: imágenes como Warp (Ctrl+V, arrastrar, "Imagen…").
         Self::watch_paste(&view, window, cx);
         view

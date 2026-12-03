@@ -174,6 +174,59 @@ impl Emulator {
         s.trim_end().to_string()
     }
 
+    /// Texto de las líneas absolutas `first..=last` (ver [`Self::cursor_abs`]), incluido el historial.
+    /// Una línea cortada por el ancho se une con la siguiente; sin espacios al final de cada línea.
+    pub fn text_of_lines(&self, first: i64, last: i64) -> String {
+        self.text_from(crate::shell::AbsPoint { line: first, col: 0 }, last)
+    }
+
+    /// Como [`Self::text_of_lines`], desde la columna `from.col` de la primera línea (por ejemplo,
+    /// lo escrito después del prompt).
+    pub fn text_from(&self, from: crate::shell::AbsPoint, last: i64) -> String {
+        let first = from.line;
+        let grid = self.term.grid();
+        let cols = grid.columns();
+        let history = to_i64(grid.history_size());
+        let top = -history;
+        let bottom = to_i64(self.term.screen_lines()) - 1;
+        let mut out = String::new();
+        let mut line = String::new();
+        for abs in first.max(0)..=last {
+            let rel = abs - history;
+            if rel < top || rel > bottom {
+                continue;
+            }
+            let row = &grid[Line(i32::try_from(rel).unwrap_or(i32::MAX))];
+            let skip = if abs == first { from.col.min(cols) } else { 0 };
+            for c in skip..cols {
+                let cell = &row[Column(c)];
+                if !cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                    line.push(if cell.c == '\0' { ' ' } else { cell.c });
+                }
+            }
+            if !row[Column(cols - 1)].flags.contains(Flags::WRAPLINE) || abs == last {
+                out.push_str(line.trim_end());
+                out.push('\n');
+                line.clear();
+            }
+        }
+        // Sin líneas vacías al final.
+        out.truncate(out.trim_end().len());
+        out
+    }
+
+    /// Línea absoluta que está arriba de la pantalla.
+    pub fn top_abs_line(&self) -> i64 {
+        to_i64(self.term.grid().history_size()) - to_i64(self.display_offset())
+    }
+
+    /// Desplaza el historial para que la línea absoluta `line` quede arriba de la pantalla (lo más
+    /// cerca posible).
+    pub fn scroll_to_abs_line(&mut self, line: i64) {
+        let row = self.abs_to_row(line);
+        self.scroll(i32::try_from(-row).unwrap_or(0));
+    }
+
     /// ¿Alguna fila visible contiene este texto? (útil en pruebas)
     pub fn contains_text(&self, needle: &str) -> bool {
         (0..self.term.screen_lines()).any(|r| self.line_text(r).contains(needle))
@@ -483,5 +536,17 @@ mod tests {
         emu.feed(b"[?2026h listo[?2026l");
         assert!(emu.contains_text("listo"));
         assert!(emu.sync_deadline().is_none());
+    }
+
+    #[test]
+    fn texto_de_lineas_une_las_cortadas_por_el_ancho() {
+        let mut emu = Emulator::new(GridSize::new(10, 4));
+        emu.feed(b"uno\r\n0123456789abc\r\ntres   ");
+        // "0123456789abc" ocupa las filas 1 y 2 (10 columnas).
+        assert_eq!(emu.text_of_lines(0, 3), "uno\n0123456789abc\ntres");
+        assert_eq!(emu.text_of_lines(1, 2), "0123456789abc");
+        // Cortando en medio de una línea larga, queda solo esa parte.
+        assert_eq!(emu.text_of_lines(1, 1), "0123456789");
+        assert_eq!(emu.text_of_lines(3, 2), "");
     }
 }

@@ -30,7 +30,7 @@ impl TerminalView {
     }
 
     /// Abre la barra (con la selección como búsqueda, si hay una corta) o la cierra.
-    pub(super) fn toggle_search(&mut self, cx: &mut Context<Self>) {
+    pub fn toggle_search(&mut self, cx: &mut Context<Self>) {
         if self.search.is_some() {
             self.close_search(cx);
             return;

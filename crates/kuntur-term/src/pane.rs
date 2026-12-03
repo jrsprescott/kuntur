@@ -14,7 +14,7 @@ use crate::agent_signal::AgentSignal;
 use crate::cwd::{CwdScanner, OscEvent};
 use crate::emulator::{Emulator, InputLine};
 use crate::paste::paste_bytes;
-use crate::shell::{ShellPhase, ShellState};
+use crate::shell::{Block, ShellPhase, ShellState};
 use crate::size::GridSize;
 use crate::transport::{LocalPty, Transport};
 
@@ -104,6 +104,14 @@ const PROMPT_HOOK: &str = concat!(
 #[cfg_attr(not(windows), allow(dead_code))]
 fn find_in_path(exe: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file()))
+}
+
+/// Comando y salida de un bloque (ver [`Pane::block_text`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockText {
+    pub command: String,
+    pub output: String,
+    pub exit: Option<i32>,
 }
 
 /// Un programa conectado a su emulador: local (`ConPTY`) o remoto (cualquier [`Transport`]).
@@ -468,11 +476,87 @@ impl Pane {
 
     /// El usuario envió la línea con Enter: desde aquí corre un comando (marca `C` de Kuntur).
     pub fn mark_command_start(&self) {
+        let command = self.prompt_input().map(|l| l.text);
         let at = self.with_emulator(|e| e.cursor_abs());
         let mut shell = self.shell.lock().expect("mutex envenenado: otro hilo entró en pánico");
         if shell.phase == ShellPhase::Input {
-            shell.command_started(at);
+            shell.command_sent(at, command);
         }
+    }
+
+    /// Bloque (comando terminado) que ocupa la fila visible `row`.
+    pub fn block_at_row(&self, row: usize) -> Option<Block> {
+        let blocks = self
+            .shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .blocks
+            .clone();
+        self.with_emulator(|e| {
+            let row = i64::try_from(row).unwrap_or(i64::MAX);
+            blocks
+                .into_iter()
+                .rev()
+                .find(|b| (e.abs_to_row(b.start)..=e.abs_to_row(b.end)).contains(&row))
+        })
+    }
+
+    /// El último bloque (el comando terminado más reciente).
+    pub fn last_block(&self) -> Option<Block> {
+        self.shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .blocks
+            .last()
+            .cloned()
+    }
+
+    /// Comando y salida de un bloque, como texto.
+    pub fn block_text(&self, block: &Block) -> BlockText {
+        self.with_emulator(|e| {
+            let command = block.command.clone().unwrap_or_else(|| match block.input {
+                Some(from) => e.text_from(from, block.output - 1),
+                None => e.text_of_lines(block.start, block.output - 1),
+            });
+            BlockText {
+                command,
+                output: e.text_of_lines(block.output, block.end),
+                exit: block.exit,
+            }
+        })
+    }
+
+    /// Lleva arriba de la pantalla el comando anterior (`older`) o el siguiente al que está arriba
+    /// ahora. Sin siguiente, vuelve al final. `false` si no hay bloques.
+    pub fn jump_to_block(&self, older: bool) -> bool {
+        let starts: Vec<i64> = self
+            .shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .blocks
+            .iter()
+            .map(|b| b.start)
+            .collect();
+        if starts.is_empty() {
+            return false;
+        }
+        self.with_emulator(|e| {
+            let top = e.top_abs_line();
+            let target = if older {
+                starts.iter().rev().find(|&&s| s < top).copied()
+            } else {
+                starts.iter().find(|&&s| s > top).copied()
+            };
+            match target {
+                Some(line) => e.scroll_to_abs_line(line),
+                None if older => e.scroll_to_abs_line(starts[0]),
+                None => {
+                    let offset = i32::try_from(e.display_offset()).unwrap_or(i32::MAX);
+                    e.scroll(-offset);
+                }
+            }
+        });
+        true
     }
 
     /// Tiempo desde la última salida del programa.
@@ -870,5 +954,67 @@ mod tests {
             "PSReadLine no agregó la línea"
         );
         assert_eq!(pane.shell_state().finished, 0, "no se ejecutó nada");
+    }
+
+    /// Bloques con PowerShell real: cada comando enviado con Enter guarda lo escrito y su salida,
+    /// y Ctrl+Shift+↑ lleva arriba el comando anterior.
+    #[test]
+    fn el_bloque_guarda_comando_y_salida() {
+        let mut opts = PaneOptions::default_shell(GridSize::new(100, 8));
+        opts.program = "powershell.exe".into();
+        opts.args.insert(1, "-NoProfile".into());
+        opts.cwd = Some(std::env::current_dir().unwrap());
+        let pane = Pane::spawn(&opts, || {}).unwrap();
+        for (i, cmd) in ["echo primera; echo dos", "echo tercera; cmd /c exit 4"]
+            .iter()
+            .enumerate()
+        {
+            assert!(wait_until(|| pane.prompt_input().is_some_and(|l| l.text.is_empty())));
+            pane.write(cmd.as_bytes()).unwrap();
+            assert!(wait_until(|| pane.prompt_input().is_some_and(|l| l.text == *cmd)));
+            pane.mark_command_start();
+            pane.write(b"\r").unwrap();
+            assert!(wait_until(|| pane.shell_state().blocks.len() == i + 1));
+        }
+        let first = pane.shell_state().blocks[0].clone();
+        let text = pane.block_text(&first);
+        assert_eq!(text.command, "echo primera; echo dos");
+        assert_eq!(text.output, "primera\ndos");
+        assert_eq!(text.exit, Some(0));
+        let last = pane.last_block().unwrap();
+        assert_eq!(pane.block_text(&last).output, "tercera");
+        assert_eq!(last.exit, Some(4));
+
+        // Pantalla de 8 filas: llenarla para que el primer bloque quede en el historial.
+        pane.write(b"1..20\r").unwrap();
+        assert!(wait_until(|| pane.with_emulator(|e| e.contains_text("20"))));
+        assert!(wait_until(|| pane.prompt_input().is_some()));
+        assert!(pane.jump_to_block(true));
+        assert!(pane.jump_to_block(true));
+        let top = pane.with_emulator(|e| e.top_abs_line());
+        let blocks = pane.shell_state().blocks;
+        assert!(blocks.iter().any(|b| b.start == top), "un prompt quedó arriba");
+        assert!(pane.jump_to_block(false));
+        assert!(pane.jump_to_block(false));
+        assert!(pane.jump_to_block(false));
+        assert_eq!(pane.with_emulator(|e| e.display_offset()), 0, "volvió al final");
+    }
+
+    /// Enter antes de que el shell muestre lo escrito (o un comando que Kuntur no vio): el comando
+    /// del bloque se lee de la pantalla desde la marca `B`, sin el prompt.
+    #[test]
+    fn el_comando_leido_de_la_pantalla_no_incluye_el_prompt() {
+        let mut opts = PaneOptions::default_shell(GridSize::new(100, 10));
+        opts.program = "powershell.exe".into();
+        opts.args.insert(1, "-NoProfile".into());
+        opts.cwd = Some(std::env::current_dir().unwrap());
+        let pane = Pane::spawn(&opts, || {}).unwrap();
+        assert!(wait_until(|| pane.prompt_input().is_some_and(|l| l.text.is_empty())));
+        pane.mark_command_start();
+        pane.write(b"echo hola\r").unwrap();
+        assert!(wait_until(|| pane.shell_state().blocks.len() == 1));
+        let block = pane.last_block().unwrap();
+        assert_eq!(pane.block_text(&block).command, "echo hola");
+        assert_eq!(pane.block_text(&block).output, "hola");
     }
 }

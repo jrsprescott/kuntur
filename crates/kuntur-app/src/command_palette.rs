@@ -39,6 +39,12 @@ pub enum PaletteAction {
     SendSelectionToDock,
     /// Pega el último comando que sugirió el agente de la sesión en la acoplada, sin Enter (F5b).
     SendSuggestion,
+    /// Abre "Buscar en la salida" en la terminal con el teclado (Ctrl+Shift+F).
+    FindInOutput,
+    /// Copia la salida del último comando de la terminal con el teclado.
+    CopyLastOutput,
+    /// Pega la salida del último comando en el agente de la sesión, sin Enter.
+    SendLastOutputToAgent,
     /// Muestra qué se agregará a `~/.claude/settings.json` y lo instala si el usuario confirma (F5b).
     InstallClaudeHooks,
     Connections,
@@ -68,7 +74,7 @@ const fn item(action: PaletteAction, label: &'static str, shortcut: Option<&'sta
 }
 
 /// Las acciones fijas, en el orden en que se muestran (después van las de abrir cada agente instalado).
-pub static ITEMS: [PaletteItem; 31] = [
+pub static ITEMS: [PaletteItem; 34] = [
     item(PaletteAction::NewSession, "Nueva sesión", Some("Ctrl+Shift+T")),
     item(PaletteAction::Settings, "Configuración", Some("Ctrl+,")),
     item(PaletteAction::RenameSession, "Renombrar sesión", None),
@@ -104,6 +110,21 @@ pub static ITEMS: [PaletteItem; 31] = [
     item(
         PaletteAction::SendSelectionToDock,
         "Terminal: enviar selección a la acoplada",
+        None,
+    ),
+    item(
+        PaletteAction::FindInOutput,
+        "Terminal: buscar en la salida",
+        Some("Ctrl+Shift+F"),
+    ),
+    item(
+        PaletteAction::CopyLastOutput,
+        "Terminal: copiar la salida del último comando",
+        None,
+    ),
+    item(
+        PaletteAction::SendLastOutputToAgent,
+        "Terminal: enviar la salida del último comando al agente",
         None,
     ),
     item(

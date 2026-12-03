@@ -110,6 +110,8 @@ param(
     # Abre "Buscar en la salida" (Ctrl+Shift+F) en la primera sesión con este texto, después de los
     # comandos, y elige la coincidencia anterior a la más reciente.
     [string]$Search = '',
+    # Abre el menú del último comando de la primera sesión (copiar, enviar la salida al agente).
+    [switch]$BlockMenu,
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
@@ -245,6 +247,7 @@ if ($PreviewDiff) { $smokeEnv.KUNTUR_SMOKE_PREVIEW_DIFF = '1' }
 if ($Links) { $smokeEnv.KUNTUR_SMOKE_LINKS = '1' }
 if ($Type) { $smokeEnv.KUNTUR_SMOKE_TYPE = $Type }
 if ($Search) { $smokeEnv.KUNTUR_SMOKE_SEARCH = $Search }
+if ($BlockMenu) { $smokeEnv.KUNTUR_SMOKE_BLOCK_MENU = '1' }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
 if ($FileMenu) {
@@ -294,6 +297,7 @@ if ($editFile) {
 }
 if ($Type) { $dockWait += 2 }
 if ($Search) { $dockWait += 2 }
+if ($BlockMenu) { $dockWait += 2 }
 # "Probar" + la captura que se abre sola (sondeo cada 2 s).
 if ($Mcp -eq 'probar') { $dockWait += 4 }
 if ($Mcp -eq 'linea') { $dockWait += 3 }

@@ -1,4 +1,5 @@
 mod blocks;
+pub use blocks::BlockEvent;
 pub(crate) mod ghost;
 mod image_bar;
 mod search_bar;
@@ -156,6 +157,8 @@ pub struct TerminalView {
     hover_link: Option<links::HoverLink>,
     last_mouse: Option<Point<Pixels>>,
     show_all_links: bool,
+    /// Bloque (su primera línea absoluta) con el mouse sobre su raya del margen izquierdo.
+    hover_block: Option<i64>,
     /// Autocompletado en gris (ver `ghost.rs`).
     ghost: ghost::Ghost,
     /// Barra del agente con las imágenes pegadas (ajustes v0.2, ver `image_bar.rs`).
@@ -240,6 +243,7 @@ impl TerminalView {
             hover_link: None,
             last_mouse: None,
             show_all_links: false,
+            hover_block: None,
             ghost: ghost::Ghost::default(),
             image_bar: image_bar::ImageBar::default(),
             marked: None,
@@ -431,6 +435,11 @@ impl TerminalView {
                 self.copy_selection(cx);
                 return;
             }
+            // Saltar entre comandos (bloques OSC 133).
+            (true, true, "up" | "down") if !m.alt && self.jump_block(key == "up", cx) => {
+                cx.stop_propagation();
+                return;
+            }
             (true, true | false, "v") | (false, true, "insert") => {
                 self.paste_clipboard(cx);
                 return;
@@ -593,7 +602,7 @@ impl TerminalView {
 
     fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-        if self.link_click(ev, window, cx) {
+        if self.link_click(ev, window, cx) || self.block_click(ev, window, cx) {
             return;
         }
         let m = self.metrics(window);
@@ -634,6 +643,7 @@ impl TerminalView {
 
     fn on_mouse_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.update_hover(ev.position, ev.modifiers, window, cx);
+        self.update_block_hover(ev.position, window, cx);
         let m = self.metrics(window);
         let (col, row, side) = self.cell_at(ev.position, m);
 
@@ -779,7 +789,7 @@ impl Render for TerminalView {
             .on_drop(cx.listener(|_, paths: &ExternalPaths, _, cx| {
                 cx.emit(PasteEvent::Dropped(paths.paths().to_vec()));
             }))
-            .cursor(if self.hover_link.is_some() {
+            .cursor(if self.hover_link.is_some() || self.hover_block.is_some() {
                 CursorStyle::PointingHand
             } else {
                 CursorStyle::Arrow

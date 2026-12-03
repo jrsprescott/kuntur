@@ -110,6 +110,7 @@ impl Workspace {
         });
         // Ajustes v0.2: imágenes como Warp (en remoto se suben por SFTP).
         Self::watch_paste(&view, window, cx);
+        Self::watch_blocks(&view, window, cx);
         (view, term)
     }
 
