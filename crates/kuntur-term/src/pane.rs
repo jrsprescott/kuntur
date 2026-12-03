@@ -142,6 +142,8 @@ pub struct BlockText {
     pub command: String,
     pub output: String,
     pub exit: Option<i32>,
+    /// Cuánto tardó el comando.
+    pub duration: Option<std::time::Duration>,
 }
 
 /// Un programa conectado a su emulador: local (`ConPTY`) o remoto (cualquier [`Transport`]).
@@ -493,6 +495,25 @@ impl Pane {
             .clone()
     }
 
+    /// Barra de desplazamiento: historial, pantalla y una marca por comando.
+    pub fn scroll_map(&self) -> crate::ScrollMap {
+        let starts: Vec<(i64, Option<i32>)> = self
+            .shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .blocks
+            .iter()
+            .map(|b| (b.start, b.exit))
+            .collect();
+        self.with_emulator(|e| e.scroll_map(&starts))
+    }
+
+    /// Desplaza el historial para que `line` (desde la más vieja, como en [`crate::ScrollMap`])
+    /// quede arriba de la pantalla.
+    pub fn scroll_to_line(&self, line: usize) {
+        self.with_emulator(|e| e.scroll_to_abs_line(i64::try_from(line).unwrap_or(i64::MAX)));
+    }
+
     /// Bloques visibles en pantalla: (fila inicial, fila final, código de salida), recortados a
     /// las filas visibles.
     pub fn visible_blocks(&self) -> Vec<(usize, usize, Option<i32>)> {
@@ -574,6 +595,7 @@ impl Pane {
                 command,
                 output: e.text_of_lines(block.output, block.end),
                 exit: block.exit,
+                duration: block.duration,
             }
         })
     }

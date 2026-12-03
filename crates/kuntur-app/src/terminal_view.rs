@@ -3,6 +3,7 @@ mod cursor;
 pub use blocks::BlockEvent;
 pub(crate) mod ghost;
 mod image_bar;
+mod scrollbar;
 mod search_bar;
 
 use std::cell::Cell;
@@ -777,6 +778,7 @@ impl Render for TerminalView {
         let image_bar = self.render_image_bar(cx);
         let search_bar = self.render_search_bar(cx);
         let link_status = self.render_link_status();
+        let scrollbar = self.render_scrollbar(cx);
         self.ime_cursor = screen.cursor;
         self.ime_metrics = Some(metrics);
         // El cursor viaja a su celda nueva; mientras viaja se pide otro cuadro.
@@ -801,7 +803,8 @@ impl Render for TerminalView {
             .bg(bg)
             // Aire alrededor del texto; la grilla se calcula con el tamaño real del lienzo.
             .pl(px(12.))
-            .pr(px(6.))
+            // A la derecha, lugar para la barra de desplazamiento.
+            .pr(px(4. + scrollbar::WIDTH))
             .pt(px(8.))
             .pb(px(4.))
             .key_context(KEY_CONTEXT)
@@ -870,6 +873,7 @@ impl Render for TerminalView {
                 .flex_1()
                 .min_h_0(),
             )
+            .children(scrollbar)
             .children(search_bar)
             .children(link_status)
     }

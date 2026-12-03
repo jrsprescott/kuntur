@@ -55,6 +55,24 @@ pub(super) fn agent_message(text: &BlockText) -> String {
     msg
 }
 
+/// Cuánto tardó un comando, corto y legible: `850 ms`, `2,5 s`, `42 s`, `1 min 05 s`, `1 h 02 min`.
+pub(super) fn duration_label(d: Duration) -> String {
+    let ms = d.as_millis();
+    let secs = d.as_secs();
+    let decimal = if crate::i18n::current() == crate::i18n::Lang::Es {
+        ","
+    } else {
+        "."
+    };
+    match secs {
+        0 => format!("{ms} ms"),
+        1..=9 => format!("{secs}{decimal}{} s", (ms % 1000) / 100),
+        10..=59 => format!("{secs} s"),
+        60..=3599 => format!("{} min {:02} s", secs / 60, secs % 60),
+        _ => format!("{} h {:02} min", secs / 3600, (secs % 3600) / 60),
+    }
+}
+
 impl Workspace {
     /// Escucha los bloques de una terminal (principal o acoplada).
     pub(super) fn watch_blocks(view: &Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) {
@@ -219,11 +237,14 @@ impl Workspace {
                     .into_any_element()
             })
             .collect();
-        let status = match menu.text.exit {
-            Some(0) | None => String::new(),
-            Some(code) => format!("  ·  {}: {code}", t(T::BlockExitCode)),
-        };
-        let title = format!("{}{status}", menu.text.command.lines().next().unwrap_or_default());
+        let mut status = String::new();
+        if let Some(d) = menu.text.duration {
+            let _ = write!(status, "  ·  {}", duration_label(d));
+        }
+        if let Some(code) = menu.text.exit.filter(|&c| c != 0) {
+            let _ = write!(status, "  ·  {}: {code}", t(T::BlockExitCode));
+        }
+        let title = menu.text.command.lines().next().unwrap_or_default().to_string();
         let panel = v_flex()
             .id("block-menu")
             .absolute()
@@ -239,16 +260,16 @@ impl Workspace {
             .occlude()
             .text_size(px(12.5))
             .text_color(c.text)
+            // El comando se corta con elipsis; la duración y el código siempre se ven.
             .child(
-                div()
+                h_flex()
                     .px(px(10.))
                     .py(px(4.))
                     .text_size(px(11.))
                     .text_color(c.muted)
                     .whitespace_nowrap()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .child(title),
+                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().child(title))
+                    .child(div().flex_shrink_0().child(status)),
             )
             .children(rows);
         Some(
@@ -274,7 +295,9 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::agent_message;
+    use std::time::Duration;
+
+    use super::{agent_message, duration_label};
     use crate::i18n::{self, Lang};
     use kuntur_term::BlockText;
 
@@ -285,6 +308,7 @@ mod tests {
             command: "cargo test".into(),
             output: "error[E0308]: tipos\n```raro```".into(),
             exit: Some(101),
+            duration: None,
         };
         let msg = agent_message(&text);
         assert!(
@@ -298,6 +322,16 @@ mod tests {
     }
 
     #[test]
+    fn duracion_legible() {
+        i18n::set(Lang::Es);
+        assert_eq!(duration_label(Duration::from_millis(850)), "850 ms");
+        assert_eq!(duration_label(Duration::from_millis(2_540)), "2,5 s");
+        assert_eq!(duration_label(Duration::from_secs(42)), "42 s");
+        assert_eq!(duration_label(Duration::from_secs(65)), "1 min 05 s");
+        assert_eq!(duration_label(Duration::from_secs(3_720)), "1 h 02 min");
+    }
+
+    #[test]
     fn la_salida_larga_se_recorta_al_final() {
         i18n::set(Lang::Es);
         let output = (1..=1000).map(|n| n.to_string()).collect::<Vec<_>>().join("\n");
@@ -305,6 +339,7 @@ mod tests {
             command: "x".into(),
             output,
             exit: None,
+            duration: None,
         });
         assert!(msg.contains("(600 líneas anteriores omitidas)"));
         assert!(msg.contains("\n1000\n"));

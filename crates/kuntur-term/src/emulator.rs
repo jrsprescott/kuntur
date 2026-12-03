@@ -232,6 +232,25 @@ impl Emulator {
         (0..self.term.screen_lines()).any(|r| self.line_text(r).contains(needle))
     }
 
+    /// Lo que necesita la barra de desplazamiento: líneas en total (historial + pantalla), la de
+    /// arriba de la pantalla, las filas visibles y, de cada comando (`starts`: línea absoluta de su
+    /// inicio y código de salida), los que siguen en el historial.
+    pub fn scroll_map(&self, starts: &[(i64, Option<i32>)]) -> ScrollMap {
+        let rows = self.term.screen_lines();
+        let history = self.term.grid().history_size();
+        let total = history + rows;
+        let marks = starts
+            .iter()
+            .filter_map(|&(line, exit)| usize::try_from(line).ok().filter(|&l| l < total).map(|l| (l, exit)))
+            .collect();
+        ScrollMap {
+            total,
+            top: history.saturating_sub(self.display_offset()),
+            rows,
+            marks,
+        }
+    }
+
     /// Desplaza el historial (positivo = hacia arriba).
     pub fn scroll(&mut self, lines: i32) {
         self.term.scroll_display(Scroll::Delta(lines));
@@ -354,9 +373,40 @@ fn to_i64(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
+/// Para dibujar la barra de desplazamiento con una marca por comando (ver [`Emulator::scroll_map`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScrollMap {
+    /// Líneas en total: historial + pantalla.
+    pub total: usize,
+    /// Línea (desde la más vieja del historial) que está arriba de la pantalla.
+    pub top: usize,
+    pub rows: usize,
+    /// Inicio de cada comando y su código de salida.
+    pub marks: Vec<(usize, Option<i32>)>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Barra de desplazamiento: 30 líneas escritas en una pantalla de 5 → 26 en el historial.
+    #[test]
+    fn mapa_de_la_barra_de_desplazamiento() {
+        let mut emu = Emulator::new(GridSize::new(20, 5));
+        for n in 0..30 {
+            emu.feed(format!("linea {n}\r\n").as_bytes());
+        }
+        let starts = [(3, Some(0)), (20, Some(1)), (-4, None), (99, None)];
+        let map = emu.scroll_map(&starts);
+        assert_eq!((map.total, map.rows, map.top), (31, 5, 26), "{map:?}");
+        // Las marcas fuera del historial (borradas o futuras) no se dibujan.
+        assert_eq!(map.marks, vec![(3, Some(0)), (20, Some(1))]);
+        emu.scroll(10);
+        assert_eq!(emu.scroll_map(&[]).top, 16);
+        // Sin historial no hay barra.
+        let empty = Emulator::new(GridSize::new(20, 5));
+        assert_eq!(empty.scroll_map(&[]).total, 5);
+    }
 
     #[test]
     fn el_estado_limpio_apaga_el_mouse_y_la_pantalla_alterna() {

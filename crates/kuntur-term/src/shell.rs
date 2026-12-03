@@ -5,6 +5,8 @@
 //! PowerShell no tiene un gancho "antes de ejecutar" que no toque `PSReadLine`, así que `C` lo pone
 //! Kuntur al enviar Enter estando en el prompt ([`ShellState::command_started`]).
 
+use std::time::{Duration, Instant};
+
 /// Una marca OSC 133.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellMark {
@@ -67,6 +69,8 @@ pub struct Block {
     pub command: Option<String>,
     /// Dónde empezaba lo escrito (marca `B`): sin `command`, se lee de la pantalla desde ahí.
     pub input: Option<AbsPoint>,
+    /// Cuánto tardó (de Enter o la marca `C` a la marca `D`).
+    pub duration: Option<Duration>,
 }
 
 /// Bloques recordados como máximo (los más viejos se olvidan).
@@ -94,11 +98,18 @@ pub struct ShellState {
     running_command: Option<String>,
     /// Marca `B` del comando que corre.
     running_input: Option<AbsPoint>,
+    /// Cuándo empezó el comando que corre.
+    running_since: Option<Instant>,
 }
 
 impl ShellState {
     /// Aplica una marca; `at` es la posición del cursor justo después de ella.
     pub fn apply(&mut self, mark: ShellMark, at: AbsPoint) {
+        self.apply_at(mark, at, Instant::now());
+    }
+
+    /// Como [`Self::apply`], llegada en el instante `now` (para medir la duración).
+    pub fn apply_at(&mut self, mark: ShellMark, at: AbsPoint, now: Instant) {
         match mark {
             ShellMark::PromptStart => {
                 // Un prompt más arriba que el anterior: se limpió la pantalla (`cls`) y las
@@ -115,12 +126,13 @@ impl ShellState {
                 self.phase = ShellPhase::Input;
                 self.input_start = Some(at);
             }
-            ShellMark::CommandStart => self.command_started(at),
+            ShellMark::CommandStart => self.command_sent_at(at, None, now),
             ShellMark::CommandEnd(code) => {
                 self.last_exit = code;
                 self.finished += 1;
                 self.phase = ShellPhase::Prompt;
                 self.input_start = None;
+                let duration = self.running_since.take().map(|t| now.saturating_duration_since(t));
                 if let Some(start) = self.running_from.take() {
                     // `D` llega al empezar el prompt siguiente: el bloque termina en la línea anterior.
                     let end = if at.col == 0 { at.line - 1 } else { at.line };
@@ -133,6 +145,7 @@ impl ShellState {
                             exit: code,
                             command: self.running_command.take(),
                             input: self.running_input.take(),
+                            duration,
                         });
                         if self.blocks.len() > MAX_BLOCKS {
                             self.blocks.remove(0);
@@ -151,6 +164,11 @@ impl ShellState {
     /// Como [`Self::command_started`], con lo que se escribió en el prompt. `at` es el cursor al
     /// apretar Enter (al final de lo escrito): la salida empieza en la línea siguiente.
     pub fn command_sent(&mut self, at: AbsPoint, command: Option<String>) {
+        self.command_sent_at(at, command, Instant::now());
+    }
+
+    /// Como [`Self::command_sent`], en el instante `now`.
+    pub fn command_sent_at(&mut self, at: AbsPoint, command: Option<String>, now: Instant) {
         if self.phase == ShellPhase::Unknown {
             return;
         }
@@ -159,6 +177,7 @@ impl ShellState {
             self.running_output = Some(at.line + 1);
             self.running_command = command.filter(|c| !c.trim().is_empty());
             self.running_input = self.input_start;
+            self.running_since = Some(now);
         }
         self.phase = ShellPhase::Running;
         self.input_start = None;
@@ -222,10 +241,33 @@ mod tests {
                 exit: Some(3),
                 command: None,
                 input: Some(p(0, 7)),
+                duration: s.blocks[0].duration,
             }]
         );
         // Enter en una línea vacía (sin `D` del shell) no deja bloque; `cls` los borra.
         s.apply(ShellMark::PromptStart, p(0, 0));
         assert!(s.blocks.is_empty());
+    }
+
+    /// Cada bloque sabe cuánto tardó: de Enter (o la marca `C`) a la marca `D`.
+    #[test]
+    fn duracion_de_cada_comando() {
+        let t0 = Instant::now();
+        let mut s = ShellState::default();
+        s.apply_at(ShellMark::PromptStart, p(0, 0), t0);
+        s.apply_at(ShellMark::InputStart, p(0, 7), t0);
+        s.command_sent_at(p(0, 12), Some("cargo build".into()), t0 + Duration::from_secs(1));
+        s.apply_at(
+            ShellMark::CommandEnd(Some(0)),
+            p(3, 0),
+            t0 + Duration::from_millis(3_500),
+        );
+        assert_eq!(s.blocks[0].duration, Some(Duration::from_millis(2_500)));
+        // Un `D` sin comando que corra (Enter en una línea vacía) no deja una duración vieja.
+        s.apply_at(ShellMark::PromptStart, p(3, 0), t0);
+        s.apply_at(ShellMark::InputStart, p(3, 7), t0);
+        s.command_sent_at(p(3, 7), None, t0 + Duration::from_secs(10));
+        s.apply_at(ShellMark::CommandEnd(Some(1)), p(5, 0), t0 + Duration::from_secs(12));
+        assert_eq!(s.blocks[1].duration, Some(Duration::from_secs(2)));
     }
 }
