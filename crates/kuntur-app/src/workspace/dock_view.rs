@@ -231,6 +231,12 @@ impl Workspace {
             .clone()
             .filter(|_| entry.value.dock_state.open)
             .map(|dock| self.render_dock(id, dock, entry.value.dock_state.ratio(), cx));
+        // Con las dos a la vista, la que no tiene el teclado se atenúa (solo avisa si cambió).
+        let split = dock.is_some();
+        let views = std::iter::once(entry.value.view.clone()).chain(entry.value.dock.clone());
+        for view in views {
+            view.update(cx, |v, cx| v.set_split(split, cx));
+        }
 
         v_flex()
             .id("terminals")

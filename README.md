@@ -116,6 +116,7 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 | Ctrl+click / right-click on a link | Open / link menu (also OSC 8 hyperlinks; Ctrl over a link shows where it goes) |
 | Ctrl+Shift+F | Search the output (Enter / Shift+Enter or ↑ ↓: next / previous, Esc: close) |
 | Ctrl+Shift+↑ / ↓ | Jump to the previous / next command |
+| Click on a mark in the scrollbar | Bring that command to the top (red marks: the command failed) |
 | Click on a command's left bar | Copy the command, copy its output, or send the output to the session's agent |
 | Shift+Enter | New line without running (PowerShell prompt, Claude Code and other agents) |
 | Tab | Accept the ghost-text suggestion |

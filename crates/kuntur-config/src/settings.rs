@@ -16,6 +16,20 @@ pub enum SidebarMode {
     Icons,
 }
 
+/// Fondo de la ventana (Windows 11): Mica toma el color del escritorio; Mica Alt, más teñida, es la
+/// de las apps con pestañas. Donde no existe (Windows 10, otros sistemas) la ventana es opaca.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WindowEffect {
+    #[serde(rename = "mica_alt")]
+    MicaAlt,
+    #[serde(rename = "ninguno")]
+    None,
+    /// Va al final: serde exige que `#[serde(other)]` sea la última variante.
+    #[default]
+    #[serde(rename = "mica", other)]
+    Mica,
+}
+
 /// Idioma de la interfaz. `Auto` = el del sistema (español si empieza con "es"; si no, inglés).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -156,6 +170,9 @@ pub struct Settings {
     /// pestaña no visible queda esperando o termina. `false` apaga la notificación (la insignia queda).
     #[serde(rename = "alertas")]
     pub alerts: bool,
+    /// Fondo de la ventana (Mica, Mica Alt o ninguno).
+    #[serde(rename = "efecto_ventana")]
+    pub window_effect: WindowEffect,
     /// Sugerencias en gris mientras se escribe en el prompt (Tab acepta).
     pub autocompletado: bool,
     /// El título de la pestaña activa se desplaza si no entra (ajustes v0.2).
@@ -205,6 +222,7 @@ impl Default for Settings {
             panel_width: None,
             preview_ratio: None,
             alerts: true,
+            window_effect: WindowEffect::Mica,
             autocompletado: true,
             marquesina: true,
             mcp_exclusivo: false,
@@ -563,6 +581,27 @@ name = \"web\"
         assert_eq!(Settings::load(&path), s);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("nombre_manual = true") && text.contains("marquesina = false"));
+    }
+
+    /// `efecto_ventana`: Mica por defecto (también en archivos viejos); un valor desconocido no
+    /// rompe la configuración.
+    #[test]
+    fn efecto_de_ventana() {
+        assert_eq!(Settings::default().window_effect, WindowEffect::Mica);
+        let s: Settings = toml::from_str("theme = \"dark\"").unwrap();
+        assert_eq!(s.window_effect, WindowEffect::Mica);
+        let s: Settings = toml::from_str("efecto_ventana = \"mica_alt\"").unwrap();
+        assert_eq!(s.window_effect, WindowEffect::MicaAlt);
+        let s: Settings = toml::from_str("efecto_ventana = \"ninguno\"").unwrap();
+        assert_eq!(s.window_effect, WindowEffect::None);
+        let s: Settings = toml::from_str("efecto_ventana = \"vidrio\"").unwrap();
+        assert_eq!(s.window_effect, WindowEffect::Mica);
+        let text = toml::to_string_pretty(&Settings {
+            window_effect: WindowEffect::MicaAlt,
+            ..Settings::default()
+        })
+        .unwrap();
+        assert!(text.contains("efecto_ventana = \"mica_alt\""), "{text}");
     }
 
     #[test]

@@ -20,7 +20,9 @@ pub mod transport;
 
 pub use agent_signal::{AgentSignal, SignalState, parse_7501};
 pub use cwd::{CwdScanner, OscEvent};
-pub use emulator::{Emulator, EventSink, Highlight, InputLine, MODES_RESET, MOUSE_OFF, SearchStatus, SelectionKind};
+pub use emulator::{
+    Emulator, EventSink, Highlight, InputLine, MODES_RESET, MOUSE_OFF, ScrollMap, SearchStatus, SelectionKind,
+};
 pub use keys::{InputSide, Key, KeyTarget, Mods, encode_key, encode_key_for, win32_input_mode_change};
 pub use links::{Link, LinkKind, LinkSpan, link_at, links_in_row};
 pub use mouse::{MouseAction, MouseButtonKind, MouseMode, MouseReport, MouseReporting, encode_mouse};
@@ -28,7 +30,7 @@ pub use osc::OscScanner;
 pub use palette::{Palette, Rgb8};
 pub use pane::{BlockText, Pane, PaneOptions};
 pub use paste::paste_bytes;
-pub use screen::{CellView, Screen};
+pub use screen::{CellView, CursorKind, Screen};
 pub use shell::{AbsPoint, Block, ShellMark, ShellPhase, ShellState};
 pub use size::GridSize;
 pub use transport::{LocalPty, Transport};

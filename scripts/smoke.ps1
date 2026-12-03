@@ -128,6 +128,12 @@ param(
     [ValidateSet('', 'list', 'probar', 'linea')][string]$Mcp = '',
     # Panel "Configuración" (ajustes v0.2) abierto; 'es' / 'en' además fijan el idioma (sin guardar).
     [ValidateSet('', 'open', 'es', 'en')][string]$Settings = '',
+    # Captura lo que se ve en la pantalla (con Mica y el borde de DWM) en vez de PrintWindow, que
+    # no incluye el fondo del sistema. La ventana de prueba pasa a "siempre visible" para que nada la
+    # tape (se cierra enseguida).
+    [switch]$Screen,
+    # Fondo de la ventana para la prueba (sin tocar la configuración del usuario).
+    [ValidateSet('', 'mica', 'mica_alt', 'ninguno')][string]$Effect = '',
     # IA local (ajustes v0.2.1) con proveedores y modelos SINTÉTICOS: 'list' la sección del panel,
     # 'menu' además el menú del primer modelo. Nunca lee los modelos reales del usuario.
     [ValidateSet('', 'list', 'menu')][string]$LocalAi = '',
@@ -162,6 +168,7 @@ public static class KunturSmoke {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 }
 "@
 [KunturSmoke]::SetProcessDPIAware() | Out-Null
@@ -216,6 +223,7 @@ if ($HooksInstall) {
 if ($Dock -and $DockCommands.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_DOCK_INPUT = ($DockCommands -join '\n') }
 if ($Connections) { $smokeEnv.KUNTUR_SMOKE_CONNECTIONS = $Connections }
 if ($Settings) { $smokeEnv.KUNTUR_SMOKE_SETTINGS = $Settings }
+if ($Effect) { $smokeEnv.KUNTUR_SMOKE_EFFECT = $Effect }
 if ($LocalAi) { $smokeEnv.KUNTUR_SMOKE_LOCAL_AI = $LocalAi }
 if ($PasteImage) {
     # Degradado con un rectángulo y un texto: claramente sintético.
@@ -306,11 +314,22 @@ if ($Mcp -eq 'probar') { $dockWait += 4 }
 if ($Mcp -eq 'linea') { $dockWait += 3 }
 Start-Sleep -Seconds ($WaitSec + $Commands.Count + $dockWait)
 
-$r = New-Object KunturSmoke+RECT; [KunturSmoke]::GetClientRect($p.MainWindowHandle, [ref]$r) | Out-Null
-$bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.R)), ([Math]::Max(1, $r.B))
-$g = [System.Drawing.Graphics]::FromImage($bmp); $hdc = $g.GetHdc()
-[KunturSmoke]::PrintWindow($p.MainWindowHandle, $hdc, 3) | Out-Null
-$g.ReleaseHdc($hdc); $g.Dispose()
+$r = New-Object KunturSmoke+RECT
+if ($Screen) {
+    # HWND_TOPMOST, sin mover ni cambiar el tamaño ni activar (SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).
+    [KunturSmoke]::SetWindowPos($p.MainWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 0x13) | Out-Null
+    Start-Sleep -Milliseconds 800
+    [KunturSmoke]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+    $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.R - $r.L)), ([Math]::Max(1, $r.B - $r.T))
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size); $g.Dispose()
+} else {
+    [KunturSmoke]::GetClientRect($p.MainWindowHandle, [ref]$r) | Out-Null
+    $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.R)), ([Math]::Max(1, $r.B))
+    $g = [System.Drawing.Graphics]::FromImage($bmp); $hdc = $g.GetHdc()
+    [KunturSmoke]::PrintWindow($p.MainWindowHandle, $hdc, 3) | Out-Null
+    $g.ReleaseHdc($hdc); $g.Dispose()
+}
 New-Item -ItemType Directory -Force -Path (Split-Path $Out) | Out-Null
 $bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
 

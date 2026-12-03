@@ -17,6 +17,7 @@ mod image_paste;
 mod keynav;
 mod marquee;
 mod monitor;
+mod motion;
 mod notify;
 mod num;
 mod sessions;
@@ -24,6 +25,7 @@ mod taskbar;
 mod terminal_view;
 mod theme_bridge;
 mod usage_format;
+mod window_effect;
 mod workspace;
 
 use std::borrow::Cow;
@@ -148,6 +150,8 @@ fn main() {
 
     gpui_kit::application().with_assets(KunturAssets).run(move |cx| {
         gpui_kit::init(cx);
+        // Sin animaciones si Windows las tiene apagadas (Accesibilidad → Efectos de animación).
+        motion::install(cx);
         // Texto por carácter en la terminal (ñ por atajos, teclas muertas, AltGr, IME).
         terminal_view::install_keyboard_tracking(cx);
         // Tab y Shift+Tab van al shell, no al cambio de foco de gpui-kit.

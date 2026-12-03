@@ -5,7 +5,7 @@
 //!
 //! Teclado: ↑/↓ (o Tab) eligen la fila, ←/→ cambian el valor, Enter o Espacio alternan, Esc cierra.
 
-use kuntur_config::{Language, NotificationSettings};
+use kuntur_config::{Language, NotificationSettings, WindowEffect};
 
 use super::*;
 use crate::i18n::{self, T, t};
@@ -26,6 +26,7 @@ pub(super) enum Row {
     UiFont,
     InstallFonts,
     Sidebar,
+    WindowEffect,
     Marquee,
     Language,
     Notify,
@@ -39,13 +40,14 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 16] = [
+    const ALL: [Row; 17] = [
         Row::Theme,
         Row::TerminalFont,
         Row::FontSize,
         Row::UiFont,
         Row::InstallFonts,
         Row::Sidebar,
+        Row::WindowEffect,
         Row::Marquee,
         Row::Language,
         Row::Notify,
@@ -125,6 +127,14 @@ fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) ->
 }
 
 /// Siguiente / anterior intervalo de la lista (un valor escrito a mano salta al vecino de la lista).
+/// Opciones de "Fondo de la ventana", en orden.
+const EFFECTS: [WindowEffect; 3] = [WindowEffect::Mica, WindowEffect::MicaAlt, WindowEffect::None];
+
+/// ¿Este Windows tiene Mica?
+fn window_effect_available() -> bool {
+    crate::window_effect::supported(WindowEffect::Mica) != WindowEffect::None
+}
+
 fn step_interval(current: u32, forward: bool) -> u32 {
     if forward {
         INTERVALS
@@ -238,6 +248,12 @@ impl Workspace {
             }
             Row::InstallFonts => self.install_fonts(cx),
             Row::Sidebar => self.toggle_sidebar(cx),
+            Row::WindowEffect => {
+                if window_effect_available() {
+                    let next = crate::keynav::cycle(&EFFECTS, self.settings.window_effect, forward);
+                    self.set_window_effect(next, window, cx);
+                }
+            }
             Row::Marquee => {
                 self.settings.marquesina = !self.settings.marquesina;
                 self.persist();
@@ -402,6 +418,7 @@ impl Workspace {
                 ),
                 cx,
             ))
+            .child(self.window_effect_row(cx))
             .child(self.switch_row(
                 Row::Marquee,
                 t(T::Marquee),
@@ -503,7 +520,7 @@ impl Workspace {
             .border_1()
             .border_color(c.border)
             .rounded(px(10.))
-            .shadow_lg()
+            .shadow(crate::motion::popover_shadow(c.light))
             .overflow_hidden()
             .occlude()
             .font_family(self.ui_font.clone())
@@ -531,7 +548,7 @@ impl Workspace {
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| this.close_settings(window, cx)),
                 )
-                .child(panel),
+                .child(crate::motion::appear(panel, "settings-appear")),
         )
         .with_priority(1)
         .into_any_element()
@@ -759,6 +776,39 @@ impl Workspace {
 
     /// Fila "Fuentes en Windows": copia las incluidas que falten a las fuentes del usuario actual
     /// (para usarlas en otros programas). Kuntur no lo necesita: ya las carga solo.
+    /// Fondo de la ventana: Mica, Mica Alt o ninguno (apagado donde Windows no tiene Mica).
+    fn window_effect_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let available = window_effect_available();
+        let current = self.settings.window_effect;
+        let options = EFFECTS
+            .iter()
+            .zip([T::EffectMica, T::EffectMicaAlt, T::EffectNone])
+            .map(|(&e, label)| (t(label).into(), available && e == current))
+            .collect();
+        let hint = if available {
+            t(T::WindowEffectHint)
+        } else {
+            t(T::WindowEffectUnsupported)
+        };
+        self.setting_row(
+            Row::WindowEffect,
+            t(T::WindowEffect),
+            Some(hint),
+            self.segmented(
+                Row::WindowEffect,
+                options,
+                |this, i, window, cx| {
+                    if let Some(&effect) = EFFECTS.get(i) {
+                        this.set_window_effect(effect, window, cx);
+                    }
+                },
+                available,
+                cx,
+            ),
+            cx,
+        )
+    }
+
     fn install_fonts_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let hover = c.hover;

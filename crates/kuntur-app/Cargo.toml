@@ -55,7 +55,7 @@ tauri-winrt-notification = "0.8.1"
 # Ajustes v0.2.5: "Instalar en Windows" registra las fuentes incluidas para el usuario actual.
 # Progreso (OSC 9;4) en la barra de tareas: ITaskbarList3. Misma versión y features que ya
 # compila GPUI en Windows (no agrega dependencias nuevas).
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_Graphics_Dwm", "Win32_System_SystemInformation", "Wdk_System_SystemServices"] }
 raw-window-handle = "0.6"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 

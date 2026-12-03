@@ -35,6 +35,20 @@ fn over(top: Rgba8, bottom: Rgb8) -> Rgb8 {
     }
 }
 
+/// Opacidad de la barra de título y los paneles opacos con Mica: dejan ver el fondo como en
+/// Windows Terminal (la terminal y los menús no cambian).
+const CHROME_ALPHA: f32 = 0.35;
+
+/// Capa de la ventana (barra de título, panel) con Mica detrás (`backdrop`): si era opaca se vuelve
+/// translúcida; si ya tenía alfa queda igual.
+fn chrome_layer(c: Rgba8, backdrop: bool) -> Rgba8 {
+    if backdrop && c.a == u8::MAX {
+        with_alpha(c, CHROME_ALPHA)
+    } else {
+        c
+    }
+}
+
 fn with_alpha(c: Rgba8, a: f32) -> Rgba8 {
     Rgba8 {
         a: crate::num::round_u8(a.clamp(0.0, 1.0) * 255.0),
@@ -75,24 +89,33 @@ pub struct UiColors {
     pub hover: Hsla,
     /// Fondo del área de terminal (con alfa: deja ver el degradado de la ventana).
     pub terminal: Hsla,
+    /// Tema claro (sombras más suaves; ver `motion::popover_shadow`).
+    pub light: bool,
 }
 
 impl UiColors {
     pub fn from_theme(t: &Theme) -> Self {
+        Self::from_theme_with(t, 1.0)
+    }
+
+    /// Con el degradado de la ventana a `alpha` (Mica detrás; ver `window_effect`).
+    pub fn from_theme_with(t: &Theme, alpha: f32) -> Self {
         let ui = &t.ui;
+        let backdrop = alpha < 1.0;
+        let stop = |c: Rgba8| to_hsla(with_alpha(c, alpha));
         let window = match ui.window_gradient.as_slice() {
             [first, .., last] => linear_gradient(
                 140.0,
-                linear_color_stop(to_hsla(*first), 0.0),
-                linear_color_stop(to_hsla(*last), 1.0),
+                linear_color_stop(stop(*first), 0.0),
+                linear_color_stop(stop(*last), 1.0),
             ),
-            [only] => solid_background(to_hsla(*only)),
-            [] => solid_background(to_hsla(ui.surface)),
+            [only] => solid_background(stop(*only)),
+            [] => solid_background(stop(ui.surface)),
         };
         Self {
             window,
-            titlebar: to_hsla(ui.titlebar),
-            surface: to_hsla(ui.surface),
+            titlebar: to_hsla(chrome_layer(ui.titlebar, backdrop)),
+            surface: to_hsla(chrome_layer(ui.surface, backdrop)),
             surface_2: to_hsla(ui.surface_2),
             border: to_hsla(ui.border),
             popover: to_hsla(ui.popover),
@@ -104,6 +127,7 @@ impl UiColors {
             error: to_hsla(ui.error),
             hover: to_hsla(with_alpha(ui.text, 0.07)),
             terminal: to_hsla(ui.terminal_bg),
+            light: t.is_light(),
         }
     }
 }
@@ -140,8 +164,8 @@ pub fn apply_to_kit(t: &Theme, cx: &mut App) {
 /// de la interfaz (las capas con alfa se mezclan sobre cada color del degradado de la ventana).
 #[cfg(test)]
 mod contraste {
-    use super::{opaque, over};
-    use kuntur_config::{Rgba8, Theme, ThemeId, builtin};
+    use super::{chrome_layer, opaque, over, with_alpha};
+    use kuntur_config::{Rgba8, Theme, ThemeId, WindowEffect, builtin};
     use kuntur_term::Rgb8;
 
     /// Mínimo WCAG 2 AA para texto normal.
@@ -150,16 +174,21 @@ mod contraste {
     const TENUE: f32 = 3.0;
 
     /// Fondos sobre los que se dibuja texto: el degradado y cada capa de la interfaz mezclada sobre
-    /// cada color del degradado (`surface_2` también sobre `surface`).
-    fn fondos(t: &Theme) -> Vec<(String, Rgb8)> {
+    /// cada color del degradado (`surface_2` también sobre `surface`). Con `detras` (Mica o
+    /// acrílico), el degradado es translúcido sobre ese color.
+    fn fondos(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, Rgb8)> {
         let ui = &t.ui;
         let mut out = Vec::new();
         for (i, &stop) in ui.window_gradient.iter().enumerate() {
-            let base = opaque(stop);
+            let base = match detras {
+                Some((color, alfa)) => over(with_alpha(stop, alfa), color),
+                None => opaque(stop),
+            };
             out.push((format!("degradado[{i}]"), base));
+            let mica = detras.is_some();
             let capas: [(&str, Rgba8); 5] = [
-                ("titlebar", ui.titlebar),
-                ("surface", ui.surface),
+                ("titlebar", chrome_layer(ui.titlebar, mica)),
+                ("surface", chrome_layer(ui.surface, mica)),
                 ("surface_2", ui.surface_2),
                 ("popover", ui.popover),
                 ("terminal_bg", ui.terminal_bg),
@@ -169,14 +198,14 @@ mod contraste {
             }
             out.push((
                 format!("surface_2 sobre surface sobre degradado[{i}]"),
-                over(ui.surface_2, over(ui.surface, base)),
+                over(ui.surface_2, over(chrome_layer(ui.surface, mica), base)),
             ));
         }
         out
     }
 
     /// Pares (color, fondo) por debajo del mínimo, con su contraste.
-    fn fallas(id: ThemeId) -> Vec<String> {
+    fn fallas(id: ThemeId, detras: Option<(Rgb8, f32)>) -> Vec<String> {
         let t = builtin(id);
         let ui = &t.ui;
         let colores: [(&str, Rgba8, f32); 6] = [
@@ -188,7 +217,7 @@ mod contraste {
             ("error", ui.error, TENUE),
         ];
         let mut out = Vec::new();
-        for (fondo, bg) in fondos(&t) {
+        for (fondo, bg) in fondos(&t, detras) {
             for (nombre, color, min) in colores {
                 let ratio = opaque(color).contrast(bg);
                 if ratio < min {
@@ -201,7 +230,35 @@ mod contraste {
 
     #[test]
     fn los_tres_temas_cumplen_el_contraste_wcag() {
-        let todas: Vec<String> = ThemeId::ALL.into_iter().flat_map(fallas).collect();
+        let todas: Vec<String> = ThemeId::ALL.into_iter().flat_map(|id| fallas(id, None)).collect();
+        assert!(todas.is_empty(), "contraste insuficiente:\n{}", todas.join("\n"));
+    }
+
+    /// Con Mica el degradado deja ver lo que hay detrás. Mica (y Mica Alt) se tiñe con el modo del
+    /// marco (oscuro en Blue/Dark, claro en White): de gris muy oscuro a gris medio según el
+    /// escritorio, o de blanco a gris claro. Se prueban los extremos de cada rango.
+    #[test]
+    fn los_tres_temas_cumplen_el_contraste_con_mica() {
+        let mut todas = Vec::new();
+        for id in ThemeId::ALL {
+            let light = builtin(id).is_light();
+            let detras: [u32; 3] = if light {
+                [0xff_ff_ff, 0xf3_f3_f3, 0xc8_c8_c8]
+            } else {
+                [0x10_10_10, 0x20_20_20, 0x4a_4a_4a]
+            };
+            for effect in [WindowEffect::Mica, WindowEffect::MicaAlt] {
+                let alfa = crate::window_effect::window_alpha(effect);
+                for color in detras {
+                    let fallas = fallas(id, Some((Rgb8::hex(color), alfa)));
+                    todas.extend(
+                        fallas
+                            .into_iter()
+                            .map(|f| format!("{effect:?} sobre #{color:06x}: {f}")),
+                    );
+                }
+            }
+        }
         assert!(todas.is_empty(), "contraste insuficiente:\n{}", todas.join("\n"));
     }
 

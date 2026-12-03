@@ -75,7 +75,7 @@ impl Render for UsageCard {
                 .into_any_element(),
         };
 
-        v_flex()
+        let card = v_flex()
             .w(px(CARD_WIDTH))
             .p(px(12.))
             .gap(px(10.))
@@ -83,12 +83,13 @@ impl Render for UsageCard {
             .bg(c.popover)
             .border_1()
             .border_color(c.border)
-            .shadow_lg()
+            .shadow(crate::motion::popover_shadow(c.light))
             .text_size(px(12.))
             .text_color(c.text)
             .child(header)
             .child(body)
-            .child(div().text_size(px(11.)).text_color(c.muted).child(self.action))
+            .child(div().text_size(px(11.)).text_color(c.muted).child(self.action));
+        crate::motion::appear(card, "usage-card-appear")
     }
 }
 
