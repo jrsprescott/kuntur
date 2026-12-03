@@ -5,6 +5,7 @@
 
 use gpui_kit::component::TitleBar;
 use kuntur_agents::AgentState;
+use kuntur_term::progress::Progress;
 
 use super::*;
 
@@ -93,6 +94,24 @@ impl Workspace {
     }
 
     /// Estado más urgente de los agentes de una sesión: esperando gana a trabajando.
+    /// Progreso (OSC 9;4) de la sesión: el más relevante de su terminal principal y su acoplada.
+    pub(super) fn session_progress(&self, id: u64, cx: &App) -> Option<Progress> {
+        let e = self.sessions.get(id)?;
+        let main = e.value.view.read(cx).progress();
+        let dock = e.value.dock.as_ref().and_then(|d| d.read(cx).progress());
+        Progress::most_relevant(main, dock)
+    }
+
+    /// La barra de tareas muestra el progreso más relevante de todas las sesiones.
+    pub(super) fn sync_taskbar(&mut self, window: &Window, cx: &App) {
+        let all = self.sessions.iter().fold(None, |acc, e| {
+            Progress::most_relevant(acc, self.session_progress(e.id, cx))
+        });
+        self.taskbar
+            .get_or_insert_with(|| crate::taskbar::Taskbar::new(window))
+            .set(all);
+    }
+
     fn session_state(&self, id: u64, cx: &App) -> Option<AgentState> {
         // F5b: con estado exacto si hay eventos (hooks / OSC 7501); si no, por actividad.
         self.exact_session_state(id, cx)
@@ -215,17 +234,7 @@ impl Workspace {
                             .overflow_x_scroll()
                             .children(tabs),
                     )
-                    .child(
-                        div().flex_shrink_0().ml(px(4.)).child(
-                            icon_button(
-                                "new-session",
-                                IconName::Plus,
-                                c,
-                                crate::i18n::t(crate::i18n::T::TipNewSession),
-                            )
-                            .on_click(cx.listener(|this, _, window, cx| this.new_session(window, cx))),
-                        ),
-                    )
+                    .child(self.render_new_session_buttons(cx))
                     // Espacio libre: arrastra la ventana.
                     .child(div().flex_1().min_w(px(24.)).h_full())
                     .child(
@@ -312,6 +321,7 @@ impl Workspace {
         let hover = c.hover;
         let state = self.session_state(id, cx);
         let alerts = self.badges.get(&id).copied().unwrap_or(0);
+        let progress = self.session_progress(id, cx);
         let title = self
             .sessions
             .iter()
@@ -327,6 +337,13 @@ impl Workspace {
                 0 => {}
                 1 => parts.push(crate::i18n::t(crate::i18n::T::TipOneAlert).into()),
                 n => parts.push(format!("{n} {}", crate::i18n::t(crate::i18n::T::TipAlerts))),
+            }
+            match progress {
+                Some(Progress::Normal(n) | Progress::Error(n) | Progress::Paused(n)) => {
+                    parts.push(format!("{} {n} %", crate::i18n::t(crate::i18n::T::TipProgress)));
+                }
+                Some(Progress::Indeterminate) => parts.push(crate::i18n::t(crate::i18n::T::TipProgress).into()),
+                None => {}
             }
             if index < 9 {
                 parts.push(format!("Ctrl+{}", index + 1));
@@ -346,6 +363,7 @@ impl Workspace {
         h_flex()
             .id(("tab", id))
             .group(group.clone())
+            .relative()
             .flex_shrink_0()
             .max_w(px(TAB_MAX))
             .h(px(TAB_HEIGHT))
@@ -449,8 +467,27 @@ impl Workspace {
                     }))
                     .child(Icon::new(IconName::Close).size(px(12.))),
             )
+            .when_some(progress, |this, p| this.child(progress_bar(c, p)))
             .into_any_element()
     }
+}
+
+/// Raya de progreso (OSC 9;4) al pie de una pestaña: color por estado y largo por porcentaje
+/// (indeterminado: toda la pestaña, tenue).
+fn progress_bar(c: &UiColors, p: Progress) -> impl IntoElement {
+    let (color, fraction) = match p {
+        Progress::Normal(n) => (c.accent, f32::from(n) / 100.),
+        Progress::Error(n) => (c.error, f32::from(n.max(10)) / 100.),
+        Progress::Paused(n) => (c.warn, f32::from(n.max(10)) / 100.),
+        Progress::Indeterminate => (c.accent.opacity(0.45), 1.),
+    };
+    div()
+        .absolute()
+        .bottom_0()
+        .left(px(6.))
+        .right(px(6.))
+        .h(px(2.))
+        .child(div().h_full().w(relative(fraction)).rounded(px(1.)).bg(color))
 }
 
 impl Workspace {
@@ -559,6 +596,43 @@ pub(super) fn state_dot(c: &UiColors, state: AgentState, size: f32) -> Div {
         AgentState::Working => c.accent,
         AgentState::Waiting => c.warn,
     })
+}
+
+impl Workspace {
+    /// "+" (sesión con el shell predeterminado; clic derecho: elegir) y la flecha del menú de shells.
+    fn render_new_session_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = &self.colors;
+        h_flex()
+            .flex_shrink_0()
+            .ml(px(4.))
+            .child(
+                icon_button(
+                    "new-session",
+                    IconName::Plus,
+                    c,
+                    crate::i18n::t(crate::i18n::T::TipNewSession),
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.new_session(window, cx)))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.open_shell_menu(ev.position, cx);
+                    }),
+                ),
+            )
+            .child(
+                icon_button(
+                    "new-session-shell",
+                    IconName::ChevronDown,
+                    c,
+                    crate::i18n::t(crate::i18n::T::TipNewSessionShell),
+                )
+                .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                    this.open_shell_menu(ev.position(), cx);
+                })),
+            )
+    }
 }
 
 /// Menú del clic derecho en una pestaña.

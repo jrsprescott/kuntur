@@ -252,6 +252,25 @@ texts! {
     ImageUploaded => "Imagen subida al servidor; se pegó su ruta", "Image uploaded to the server; its path was pasted";
     ImageFailed => "No se pudo usar la imagen", "Could not use the image";
     FilesPathsPasted => "Se pegaron las rutas", "The paths were pasted";
+    // ── Buscar en la salida (Ctrl+Shift+F) ──
+    SearchPlaceholder => "Buscar en la salida", "Find in output";
+    SearchNoResults => "Sin resultados", "No results";
+    SearchOlder => "Anterior, más arriba (Enter)", "Previous, further up (Enter)";
+    SearchNewer => "Siguiente, más abajo (Shift+Enter)", "Next, further down (Shift+Enter)";
+    SearchClose => "Cerrar (Esc)", "Close (Esc)";
+    TipProgress => "Progreso", "Progress";
+    TipNewSessionShell => "Nueva sesión con otro shell…", "New session with another shell…";
+    ShellMenuTitle => "Nueva sesión con", "New session with";
+    ShellMenuSearching => "Buscando shells…", "Looking for shells…";
+    // ── Bloques (comandos terminados) ──
+    BlockCopyCommand => "Copiar comando", "Copy command";
+    BlockCopyOutput => "Copiar salida", "Copy output";
+    BlockSendToAgent => "Enviar la salida a", "Send the output to";
+    BlockOutputOf => "Salida de", "Output of";
+    BlockExitCode => "código", "exit code";
+    BlockLinesOmitted => "líneas anteriores omitidas", "earlier lines omitted";
+    BlockNoAgent => "No hay un agente en la otra terminal de esta sesión", "No agent is running in the other terminal of this session";
+    BlockNone => "Todavía no terminó ningún comando en esta terminal", "No command has finished in this terminal yet";
     // ── Actualizaciones ──
     Updates => "Actualizaciones", "Updates";
     UpdatesAuto => "Buscar actualizaciones automáticamente", "Check for updates automatically";

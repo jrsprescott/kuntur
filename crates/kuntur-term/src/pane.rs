@@ -14,12 +14,13 @@ use crate::agent_signal::AgentSignal;
 use crate::cwd::{CwdScanner, OscEvent};
 use crate::emulator::{Emulator, InputLine};
 use crate::paste::paste_bytes;
-use crate::shell::{ShellPhase, ShellState};
+use crate::progress::Progress;
+use crate::shell::{Block, ShellPhase, ShellState};
 use crate::size::GridSize;
 use crate::transport::{LocalPty, Transport};
 
 /// Qué programa abrir en el panel.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PaneOptions {
     pub program: String,
     pub args: Vec<String>,
@@ -51,6 +52,35 @@ impl PaneOptions {
         }
         #[cfg(windows)]
         Self::powershell(size)
+    }
+
+    /// Opciones para la línea de comando del shell de una sesión (`None` = el predeterminado). Ver
+    /// [`crate::shells`].
+    pub fn for_shell(line: Option<&str>, size: GridSize) -> Self {
+        let Some(line) = line.map(str::trim).filter(|l| !l.is_empty()) else {
+            return Self::default_shell(size);
+        };
+        let (program, args) = crate::shells::program_and_args(line, std::path::Path::is_file);
+        // Un PowerShell sin argumentos propios: con la integración (OSC 133, carpeta).
+        #[cfg(windows)]
+        {
+            let stem = std::path::Path::new(&program)
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_ascii_lowercase());
+            if args.is_empty() && matches!(stem.as_deref(), Some("pwsh" | "powershell")) {
+                return Self {
+                    program,
+                    ..Self::powershell(size)
+                };
+            }
+        }
+        Self {
+            program,
+            args,
+            cwd: None,
+            size,
+            env: Vec::new(),
+        }
     }
 
     #[cfg(windows)]
@@ -106,6 +136,14 @@ fn find_in_path(exe: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file()))
 }
 
+/// Comando y salida de un bloque (ver [`Pane::block_text`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockText {
+    pub command: String,
+    pub output: String,
+    pub exit: Option<i32>,
+}
+
 /// Un programa conectado a su emulador: local (`ConPTY`) o remoto (cualquier [`Transport`]).
 pub struct Pane {
     emulator: Arc<Mutex<Emulator>>,
@@ -117,6 +155,10 @@ pub struct Pane {
     last_output: Arc<Mutex<Instant>>,
     agent_signal: Arc<Mutex<Option<AgentSignal>>>,
     shell: Arc<Mutex<ShellState>>,
+    /// Progreso del programa (OSC 9;4).
+    progress: Arc<Mutex<Option<Progress>>>,
+    /// `ConPTY` pidió `win32-input-mode` (ver [`crate::keys::encode_key_for`]).
+    win32_input: Arc<AtomicBool>,
 }
 
 /// El transporte es un `dyn Transport`: se muestra si el programa sigue vivo y su carpeta.
@@ -126,6 +168,74 @@ impl std::fmt::Debug for Pane {
             .field("exited", &self.exited.load(Ordering::SeqCst))
             .field("cwd", &self.cwd.lock().ok().and_then(|c| c.clone()))
             .finish_non_exhaustive()
+    }
+}
+
+/// Aviso de salida nueva, compartido por el hilo lector y el del modo 2026.
+type OnChange = Arc<Mutex<Box<dyn Fn() + Send>>>;
+
+fn notify(on_change: &OnChange) {
+    (on_change.lock().expect("mutex envenenado: otro hilo entró en pánico"))();
+}
+
+/// Adónde van las respuestas y avisos del emulador.
+struct Outputs {
+    transport: Arc<dyn Transport>,
+    clipboard: Arc<Mutex<Option<String>>>,
+    title: Arc<Mutex<Option<String>>>,
+}
+
+/// Atiende los eventos del emulador: respuestas al programa, portapapeles (OSC 52) y título.
+fn dispatch_events(
+    events: Vec<Event>,
+    transport: &Arc<dyn Transport>,
+    clipboard: &Mutex<Option<String>>,
+    title: &Mutex<Option<String>>,
+) {
+    for event in events {
+        match event {
+            // Respuestas que el programa pidió (posición del cursor, atributos…).
+            Event::PtyWrite(s) => {
+                let _ = transport.write(s.as_bytes());
+            }
+            Event::ClipboardStore(_, text) => {
+                *clipboard.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(text);
+            }
+            Event::Title(t) => {
+                *title.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(t);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Espera a que venza la actualización sincronizada abierta y, si el programa no la cerró, dibuja
+/// lo que quedó guardado. El hilo lector no puede hacerlo: está bloqueado leyendo.
+fn watch_sync(emulator: Arc<Mutex<Emulator>>, armed: &Arc<AtomicBool>, out: Outputs, on_change: OnChange) {
+    let flag = Arc::clone(armed);
+    let spawned = thread::Builder::new().name("kuntur-sync-2026".into()).spawn(move || {
+        loop {
+            let deadline = emulator
+                .lock()
+                .expect("mutex envenenado: otro hilo entró en pánico")
+                .sync_deadline();
+            let Some(deadline) = deadline else { break };
+            thread::sleep(deadline.saturating_duration_since(Instant::now()));
+            let events = {
+                let mut emu = emulator.lock().expect("mutex envenenado: otro hilo entró en pánico");
+                if !emu.flush_expired_sync() {
+                    // Se cerró (o empezó otra): volver a mirar el plazo.
+                    continue;
+                }
+                emu.take_events()
+            };
+            dispatch_events(events, &out.transport, &out.clipboard, &out.title);
+            notify(&on_change);
+        }
+        flag.store(false, Ordering::SeqCst);
+    });
+    if spawned.is_err() {
+        armed.store(false, Ordering::SeqCst);
     }
 }
 
@@ -179,8 +289,16 @@ impl Pane {
         let last_output = Arc::new(Mutex::new(Instant::now()));
         let agent_signal = Arc::new(Mutex::new(None));
         let shell = Arc::new(Mutex::new(ShellState::default()));
+        let win32_input = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(Mutex::new(None));
+        // También lo llama el hilo del modo 2026: `on_change` no tiene por qué ser `Sync`.
+        let on_change: OnChange = Arc::new(Mutex::new(Box::new(on_change)));
+        // Hay un hilo esperando que venza una actualización sincronizada (modo 2026).
+        let sync_watch = Arc::new(AtomicBool::new(false));
 
         {
+            let win32_input = Arc::clone(&win32_input);
+            let progress = Arc::clone(&progress);
             let agent_signal = Arc::clone(&agent_signal);
             let shell = Arc::clone(&shell);
             let (emulator, transport, exited, title, clipboard, cwd, last_output) = (
@@ -201,6 +319,9 @@ impl Pane {
                         Ok(n) => n,
                     };
                     *last_output.lock().expect("mutex envenenado: otro hilo entró en pánico") = Instant::now();
+                    if let Some(on) = crate::keys::win32_input_mode_change(&buf[..n]) {
+                        win32_input.store(on, Ordering::SeqCst);
+                    }
                     // Antes del emulador y sin tocar los bytes, un único escáner: carpeta nueva
                     // (OSC 7 / 9;9), marcas de shell (OSC 133) y estado de un agente (OSC 7501). El
                     // emulador se alimenta por tramos para saber dónde quedó el cursor en cada marca.
@@ -223,10 +344,19 @@ impl Pane {
                                     if mark == crate::shell::ShellMark::PromptStart {
                                         emu.mouse_off_if_on();
                                     }
+                                    // Terminó el comando: su progreso también (aunque lo hayan
+                                    // interrumpido sin quitarlo).
+                                    if matches!(mark, crate::shell::ShellMark::CommandEnd(_)) {
+                                        *progress.lock().expect("mutex envenenado: otro hilo entró en pánico") = None;
+                                    }
                                     shell
                                         .lock()
                                         .expect("mutex envenenado: otro hilo entró en pánico")
                                         .apply(mark, emu.cursor_abs());
+                                }
+                                OscEvent::Progress(req) => {
+                                    let mut p = progress.lock().expect("mutex envenenado: otro hilo entró en pánico");
+                                    *p = req.apply(*p);
                                 }
                                 OscEvent::Agent(signal) => {
                                     *agent_signal
@@ -236,27 +366,25 @@ impl Pane {
                             }
                         }
                         emu.feed(&chunk[fed..]);
+                        if emu.sync_deadline().is_some() && !sync_watch.swap(true, Ordering::SeqCst) {
+                            watch_sync(
+                                Arc::clone(&emulator),
+                                &sync_watch,
+                                Outputs {
+                                    transport: Arc::clone(&transport),
+                                    clipboard: Arc::clone(&clipboard),
+                                    title: Arc::clone(&title),
+                                },
+                                Arc::clone(&on_change),
+                            );
+                        }
                         emu.take_events()
                     };
-                    for event in events {
-                        match event {
-                            // Respuestas que el programa pidió (posición del cursor, atributos…).
-                            Event::PtyWrite(s) => {
-                                let _ = transport.write(s.as_bytes());
-                            }
-                            Event::ClipboardStore(_, text) => {
-                                *clipboard.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(text);
-                            }
-                            Event::Title(t) => {
-                                *title.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(t);
-                            }
-                            _ => {}
-                        }
-                    }
-                    on_change();
+                    dispatch_events(events, &transport, &clipboard, &title);
+                    notify(&on_change);
                 }
                 exited.store(true, Ordering::SeqCst);
-                on_change();
+                notify(&on_change);
             })?;
         }
 
@@ -270,7 +398,22 @@ impl Pane {
             last_output,
             agent_signal,
             shell,
+            progress,
+            win32_input,
         })
+    }
+
+    /// `ConPTY` pidió `win32-input-mode`: las teclas que VT no distingue se pueden mandar completas.
+    /// Progreso que informó el programa (OSC 9;4), si hay.
+    pub fn progress(&self) -> Option<Progress> {
+        *self
+            .progress
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+    }
+
+    pub fn win32_input(&self) -> bool {
+        self.win32_input.load(Ordering::SeqCst)
     }
 
     /// Envía bytes al programa (teclas).
@@ -385,11 +528,87 @@ impl Pane {
 
     /// El usuario envió la línea con Enter: desde aquí corre un comando (marca `C` de Kuntur).
     pub fn mark_command_start(&self) {
+        let command = self.prompt_input().map(|l| l.text);
         let at = self.with_emulator(|e| e.cursor_abs());
         let mut shell = self.shell.lock().expect("mutex envenenado: otro hilo entró en pánico");
         if shell.phase == ShellPhase::Input {
-            shell.command_started(at);
+            shell.command_sent(at, command);
         }
+    }
+
+    /// Bloque (comando terminado) que ocupa la fila visible `row`.
+    pub fn block_at_row(&self, row: usize) -> Option<Block> {
+        let blocks = self
+            .shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .blocks
+            .clone();
+        self.with_emulator(|e| {
+            let row = i64::try_from(row).unwrap_or(i64::MAX);
+            blocks
+                .into_iter()
+                .rev()
+                .find(|b| (e.abs_to_row(b.start)..=e.abs_to_row(b.end)).contains(&row))
+        })
+    }
+
+    /// El último bloque (el comando terminado más reciente).
+    pub fn last_block(&self) -> Option<Block> {
+        self.shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .blocks
+            .last()
+            .cloned()
+    }
+
+    /// Comando y salida de un bloque, como texto.
+    pub fn block_text(&self, block: &Block) -> BlockText {
+        self.with_emulator(|e| {
+            let command = block.command.clone().unwrap_or_else(|| match block.input {
+                Some(from) => e.text_from(from, block.output - 1),
+                None => e.text_of_lines(block.start, block.output - 1),
+            });
+            BlockText {
+                command,
+                output: e.text_of_lines(block.output, block.end),
+                exit: block.exit,
+            }
+        })
+    }
+
+    /// Lleva arriba de la pantalla el comando anterior (`older`) o el siguiente al que está arriba
+    /// ahora. Sin siguiente, vuelve al final. `false` si no hay bloques.
+    pub fn jump_to_block(&self, older: bool) -> bool {
+        let starts: Vec<i64> = self
+            .shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .blocks
+            .iter()
+            .map(|b| b.start)
+            .collect();
+        if starts.is_empty() {
+            return false;
+        }
+        self.with_emulator(|e| {
+            let top = e.top_abs_line();
+            let target = if older {
+                starts.iter().rev().find(|&&s| s < top).copied()
+            } else {
+                starts.iter().find(|&&s| s > top).copied()
+            };
+            match target {
+                Some(line) => e.scroll_to_abs_line(line),
+                None if older => e.scroll_to_abs_line(starts[0]),
+                None => {
+                    let offset = i32::try_from(e.display_offset()).unwrap_or(i32::MAX);
+                    e.scroll(-offset);
+                }
+            }
+        });
+        true
     }
 
     /// Tiempo desde la última salida del programa.
@@ -612,6 +831,39 @@ mod tests {
         assert!(pane.last_output_age() < Duration::from_secs(10));
     }
 
+    /// El shell elegido en el menú: cualquier PowerShell sin argumentos lleva la integración (OSC
+    /// 133 y carpeta); los demás, su línea tal cual.
+    #[cfg(windows)]
+    #[test]
+    fn opciones_para_el_shell_elegido() {
+        let size = GridSize::new(80, 24);
+        let o = PaneOptions::for_shell(Some("pwsh.exe"), size);
+        assert_eq!(o.program, "pwsh.exe");
+        assert!(o.args.iter().any(|a| a == "-NoExit"));
+        let o = PaneOptions::for_shell(Some(r#""C:\Program Files\PowerShell\7\pwsh.exe""#), size);
+        assert_eq!(o.program, r"C:\Program Files\PowerShell\7\pwsh.exe");
+        assert!(o.args.iter().any(|a| a == "-NoExit"));
+        let o = PaneOptions::for_shell(Some("wsl.exe -d Ubuntu"), size);
+        assert_eq!(o.program, "wsl.exe");
+        assert_eq!(o.args, ["-d", "Ubuntu"]);
+        let o = PaneOptions::for_shell(Some("powershell.exe -NoProfile"), size);
+        assert_eq!(o.args, ["-NoProfile"], "con argumentos propios, se respetan");
+        assert_eq!(PaneOptions::for_shell(None, size), PaneOptions::default_shell(size));
+        assert_eq!(
+            PaneOptions::for_shell(Some("  "), size),
+            PaneOptions::default_shell(size)
+        );
+    }
+
+    /// Una línea del menú de shells con argumentos abre el programa con ellos.
+    #[cfg(windows)]
+    #[test]
+    fn abre_un_shell_desde_su_linea_de_comando() {
+        let opts = PaneOptions::for_shell(Some("cmd.exe /k echo hola-desde-cmd"), GridSize::new(80, 10));
+        let pane = Pane::spawn(&opts, || {}).unwrap();
+        assert!(wait_until(|| pane.with_emulator(|e| e.contains_text("hola-desde-cmd"))));
+    }
+
     #[test]
     fn el_shell_por_defecto_informa_su_carpeta() {
         let dir = std::env::current_dir().unwrap();
@@ -752,5 +1004,122 @@ mod tests {
         assert!(pane.take_agent_signal().is_none(), "se entrega una sola vez");
         let screen: Vec<String> = pane.with_emulator(|e| (0..24).map(|r| e.line_text(r)).collect());
         assert!(!screen.iter().any(|l| l.contains("state=")), "{screen:?}");
+    }
+
+    /// `ConPTY` pide `win32-input-mode` al arrancar y, en el prompt de PowerShell, Shift+Enter llega
+    /// como la tecla de verdad: `PSReadLine` agrega una línea (`>>`) en vez de ejecutar.
+    #[test]
+    fn shift_enter_agrega_una_linea_en_powershell() {
+        use crate::keys::{InputSide, Key, KeyTarget, Mods, encode_key_for};
+        let mut opts = PaneOptions::default_shell(GridSize::new(120, 30));
+        opts.program = "powershell.exe".into();
+        opts.args.insert(1, "-NoProfile".into());
+        opts.cwd = Some(std::env::current_dir().unwrap());
+        let pane = Pane::spawn(&opts, || {}).unwrap();
+        assert!(wait_until(|| pane.prompt_input().is_some()));
+        assert!(pane.win32_input(), "ConPTY pidió win32-input-mode");
+
+        pane.write(b"echo uno").unwrap();
+        assert!(wait_until(|| pane.prompt_input().is_some_and(|l| l.text == "echo uno")));
+        let shift = Mods {
+            ctrl: false,
+            alt: false,
+            shift: true,
+        };
+        let target = KeyTarget {
+            app_cursor: false,
+            kitty: false,
+            input: InputSide::ShellWin32,
+        };
+        pane.write(&encode_key_for(&Key::Enter, shift, target).unwrap())
+            .unwrap();
+        pane.write(b"echo dos").unwrap();
+        assert!(
+            wait_until(|| pane.with_emulator(|e| e.contains_text(">> echo dos"))),
+            "PSReadLine no agregó la línea"
+        );
+        assert_eq!(pane.shell_state().finished, 0, "no se ejecutó nada");
+    }
+
+    /// Bloques con PowerShell real: cada comando enviado con Enter guarda lo escrito y su salida,
+    /// y Ctrl+Shift+↑ lleva arriba el comando anterior.
+    #[test]
+    fn el_bloque_guarda_comando_y_salida() {
+        let mut opts = PaneOptions::default_shell(GridSize::new(100, 8));
+        opts.program = "powershell.exe".into();
+        opts.args.insert(1, "-NoProfile".into());
+        opts.cwd = Some(std::env::current_dir().unwrap());
+        let pane = Pane::spawn(&opts, || {}).unwrap();
+        for (i, cmd) in ["echo primera; echo dos", "echo tercera; cmd /c exit 4"]
+            .iter()
+            .enumerate()
+        {
+            assert!(wait_until(|| pane.prompt_input().is_some_and(|l| l.text.is_empty())));
+            pane.write(cmd.as_bytes()).unwrap();
+            assert!(wait_until(|| pane.prompt_input().is_some_and(|l| l.text == *cmd)));
+            pane.mark_command_start();
+            pane.write(b"\r").unwrap();
+            assert!(wait_until(|| pane.shell_state().blocks.len() == i + 1));
+        }
+        let first = pane.shell_state().blocks[0].clone();
+        let text = pane.block_text(&first);
+        assert_eq!(text.command, "echo primera; echo dos");
+        assert_eq!(text.output, "primera\ndos");
+        assert_eq!(text.exit, Some(0));
+        let last = pane.last_block().unwrap();
+        assert_eq!(pane.block_text(&last).output, "tercera");
+        assert_eq!(last.exit, Some(4));
+
+        // Pantalla de 8 filas: llenarla para que el primer bloque quede en el historial.
+        pane.write(b"1..20\r").unwrap();
+        assert!(wait_until(|| pane.with_emulator(|e| e.contains_text("20"))));
+        assert!(wait_until(|| pane.prompt_input().is_some()));
+        assert!(pane.jump_to_block(true));
+        assert!(pane.jump_to_block(true));
+        let top = pane.with_emulator(|e| e.top_abs_line());
+        let blocks = pane.shell_state().blocks;
+        assert!(blocks.iter().any(|b| b.start == top), "un prompt quedó arriba");
+        assert!(pane.jump_to_block(false));
+        assert!(pane.jump_to_block(false));
+        assert!(pane.jump_to_block(false));
+        assert_eq!(pane.with_emulator(|e| e.display_offset()), 0, "volvió al final");
+    }
+
+    /// Enter antes de que el shell muestre lo escrito (o un comando que Kuntur no vio): el comando
+    /// del bloque se lee de la pantalla desde la marca `B`, sin el prompt.
+    #[test]
+    fn el_comando_leido_de_la_pantalla_no_incluye_el_prompt() {
+        let mut opts = PaneOptions::default_shell(GridSize::new(100, 10));
+        opts.program = "powershell.exe".into();
+        opts.args.insert(1, "-NoProfile".into());
+        opts.cwd = Some(std::env::current_dir().unwrap());
+        let pane = Pane::spawn(&opts, || {}).unwrap();
+        assert!(wait_until(|| pane.prompt_input().is_some_and(|l| l.text.is_empty())));
+        pane.mark_command_start();
+        pane.write(b"echo hola\r").unwrap();
+        assert!(wait_until(|| pane.shell_state().blocks.len() == 1));
+        let block = pane.last_block().unwrap();
+        assert_eq!(pane.block_text(&block).command, "echo hola");
+        assert_eq!(pane.block_text(&block).output, "hola");
+    }
+
+    /// OSC 9;4 (progreso): se guarda, y al volver el prompt se quita aunque el programa no lo haya
+    /// hecho (un programa interrumpido no deja la barra colgada).
+    #[test]
+    fn el_progreso_se_ve_y_se_quita_al_volver_el_prompt() {
+        use crate::progress::Progress;
+        let mut opts = PaneOptions::default_shell(GridSize::new(100, 10));
+        opts.program = "powershell.exe".into();
+        opts.args.insert(1, "-NoProfile".into());
+        opts.cwd = Some(std::env::current_dir().unwrap());
+        let pane = Pane::spawn(&opts, || {}).unwrap();
+        assert!(wait_until(|| pane.prompt_input().is_some_and(|l| l.text.is_empty())));
+        assert_eq!(pane.progress(), None);
+        let cmd = "Write-Host -NoNewline ([char]27 + ']9;4;1;40' + [char]7); Start-Sleep -Milliseconds 1500";
+        pane.write(format!("{cmd}\r").as_bytes()).unwrap();
+        assert!(wait_until(|| pane.progress() == Some(Progress::Normal(40))));
+        let before = pane.shell_state().finished;
+        assert!(wait_until(|| pane.shell_state().finished > before));
+        assert_eq!(pane.progress(), None);
     }
 }

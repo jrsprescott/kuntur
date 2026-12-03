@@ -110,6 +110,7 @@ impl Workspace {
         });
         // Ajustes v0.2: imágenes como Warp (en remoto se suben por SFTP).
         Self::watch_paste(&view, window, cx);
+        Self::watch_blocks(&view, window, cx);
         (view, term)
     }
 
@@ -130,7 +131,7 @@ impl Workspace {
         let session = RemoteSession::new(target_for(&conn, self.home.as_deref()), ctx);
         let (view, main) = self.new_remote_terminal(&session, cwd, window, cx);
         let events = cx.subscribe_in(&view, window, |this, view, ev: &TerminalEvent, window, cx| match ev {
-            TerminalEvent::TitleChanged => cx.notify(),
+            TerminalEvent::TitleChanged | TerminalEvent::ProgressChanged => cx.notify(),
             TerminalEvent::Exited => {
                 let id = this.sessions.iter().find(|e| &e.value.view == view).map(|e| e.id);
                 if let Some(id) = id {

@@ -1,6 +1,8 @@
 mod blocks;
+pub use blocks::BlockEvent;
 pub(crate) mod ghost;
 mod image_bar;
+mod search_bar;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -8,8 +10,9 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use kuntur_term::{
-    Emulator, GridSize, Key, Mods, MouseAction, MouseButtonKind, MouseMode, MouseReport, MouseReporting, Palette, Pane,
-    PaneOptions, Rgb8, Screen, SelectionKind, Side, TermMode, encode_key, encode_mouse,
+    Emulator, GridSize, InputSide, Key, KeyTarget, Mods, MouseAction, MouseButtonKind, MouseMode, MouseReport,
+    MouseReporting, Palette, Pane, PaneOptions, Rgb8, Screen, SelectionKind, Side, TermMode, encode_key_for,
+    encode_mouse,
 };
 
 mod links;
@@ -78,6 +81,25 @@ pub fn install_keyboard_tracking(cx: &mut App) {
     .detach();
 }
 
+/// Contexto de teclado de la terminal (ver [`key_bindings`]).
+const KEY_CONTEXT: &str = "Terminal";
+
+/// Atajos que se apagan dentro de la terminal: el `Root` de gpui-kit usa Tab y Shift+Tab para pasar
+/// el foco al control siguiente, y GPUI despacha los atajos antes que `on_key_down`. Sin esto, Tab
+/// nunca llega al shell (ni al autocompletado de Kuntur ni al de `PSReadLine`) y la terminal pierde
+/// el foco. `NoAction` en un contexto más profundo anula el atajo de `Root` solo aquí.
+fn key_bindings() -> [KeyBinding; 2] {
+    [
+        KeyBinding::new("tab", NoAction, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-tab", NoAction, Some(KEY_CONTEXT)),
+    ]
+}
+
+/// Registra [`key_bindings`] (una vez, al arrancar, después de `gpui_kit::init`).
+pub fn install_key_bindings(cx: &mut App) {
+    cx.bind_keys(key_bindings());
+}
+
 /// ¿Se escribe este texto que llegó por carácter? (ver [`TerminalKeyboard`])
 fn take_char_input(text: &str, cx: &mut App) -> bool {
     let Some(kb) = cx.try_global::<TerminalKeyboard>() else {
@@ -112,6 +134,8 @@ pub enum TerminalEvent {
     TitleChanged,
     /// El programa terminó (por ejemplo, `exit`).
     Exited,
+    /// Cambió el progreso que informa el programa (OSC 9;4).
+    ProgressChanged,
 }
 
 pub struct TerminalView {
@@ -130,11 +154,15 @@ pub struct TerminalView {
     /// Última celda informada al programa: el movimiento solo se envía al cambiar de celda.
     mouse_cell: Option<(usize, usize)>,
     title: Option<String>,
+    /// Último progreso visto (OSC 9;4).
+    progress: Option<kuntur_term::progress::Progress>,
     exited: bool,
     /// F8: enlace subrayado con Ctrl, última posición del mouse y modo de humo "todos".
     hover_link: Option<links::HoverLink>,
     last_mouse: Option<Point<Pixels>>,
     show_all_links: bool,
+    /// Bloque (su primera línea absoluta) con el mouse sobre su raya del margen izquierdo.
+    hover_block: Option<i64>,
     /// Autocompletado en gris (ver `ghost.rs`).
     ghost: ghost::Ghost,
     /// Barra del agente con las imágenes pegadas (ajustes v0.2, ver `image_bar.rs`).
@@ -144,6 +172,8 @@ pub struct TerminalView {
     /// Celda del cursor y medidas del último dibujo: ahí se abre la ventana del IME.
     ime_cursor: Option<(usize, usize)>,
     ime_metrics: Option<Metrics>,
+    /// Buscar en la salida (Ctrl+Shift+F), ver `search_bar.rs`.
+    search: Option<search_bar::SearchBar>,
     _pump: Task<()>,
 }
 
@@ -213,15 +243,18 @@ impl TerminalView {
             mouse_button: None,
             mouse_cell: None,
             title: None,
+            progress: None,
             exited: false,
             hover_link: None,
             last_mouse: None,
             show_all_links: false,
+            hover_block: None,
             ghost: ghost::Ghost::default(),
             image_bar: image_bar::ImageBar::default(),
             marked: None,
             ime_cursor: None,
             ime_metrics: None,
+            search: None,
             _pump: pump,
         }
     }
@@ -240,10 +273,20 @@ impl TerminalView {
             self.title = title;
             cx.emit(TerminalEvent::TitleChanged);
         }
+        let progress = self.pane.progress();
+        if progress != self.progress {
+            self.progress = progress;
+            cx.emit(TerminalEvent::ProgressChanged);
+        }
         if !self.exited && self.pane.has_exited() {
             self.exited = true;
             cx.emit(TerminalEvent::Exited);
         }
+    }
+
+    /// Progreso que informa el programa (OSC 9;4), si hay.
+    pub fn progress(&self) -> Option<kuntur_term::progress::Progress> {
+        self.progress
     }
 
     /// Prueba de humo: escribe comandos en el shell desde dentro de la app (sin simular teclado
@@ -390,10 +433,26 @@ impl TerminalView {
         let m = ks.modifiers;
         let key = ks.key.as_str();
 
+        // Buscar en la salida: Ctrl+Shift+F abre o cierra; abierta, las teclas son de la búsqueda.
+        if m.control && m.shift && !m.alt && key == "f" {
+            self.toggle_search(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.search_open() && self.search_key(ev, cx) {
+            cx.stop_propagation();
+            return;
+        }
+
         // Atajos de copiar/pegar (como Windows Terminal).
         match (m.control, m.shift, key) {
             (true, true, "c") => {
                 self.copy_selection(cx);
+                return;
+            }
+            // Saltar entre comandos (bloques OSC 133).
+            (true, true, "up" | "down") if !m.alt && self.jump_block(key == "up", cx) => {
+                cx.stop_propagation();
                 return;
             }
             (true, true | false, "v") | (false, true, "insert") => {
@@ -487,8 +546,19 @@ impl TerminalView {
                 }
             }
         };
-        let app_cursor = self.pane.with_emulator(|e| e.mode().contains(TermMode::APP_CURSOR));
-        if let Some(bytes) = encode_key(&k, mods, app_cursor) {
+        let term_mode = self.pane.with_emulator(|e| e.mode());
+        // Shift+Enter y compañía: según quién lee la línea (ver `encode_key_for`).
+        let input = match (self.pane.prompt_input().is_some(), self.pane.win32_input()) {
+            (true, true) => InputSide::ShellWin32,
+            (true, false) => InputSide::Shell,
+            (false, _) => InputSide::Program,
+        };
+        let target = KeyTarget {
+            app_cursor: term_mode.contains(TermMode::APP_CURSOR),
+            kitty: term_mode.intersects(TermMode::KITTY_KEYBOARD_PROTOCOL),
+            input,
+        };
+        if let Some(bytes) = encode_key_for(&k, mods, target) {
             self.pane.with_emulator(|e: &mut Emulator| {
                 e.clear_selection();
                 if e.display_offset() > 0 {
@@ -504,6 +574,10 @@ impl TerminalView {
     fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
         let text: String = text.chars().filter(|c| !c.is_control()).collect();
         if text.is_empty() || !take_char_input(&text, cx) {
+            return;
+        }
+        if self.search_open() {
+            self.search_type(&text, cx);
             return;
         }
         self.pane.with_emulator(|e: &mut Emulator| {
@@ -543,7 +617,7 @@ impl TerminalView {
 
     fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-        if self.link_click(ev, window, cx) {
+        if self.link_click(ev, window, cx) || self.block_click(ev, window, cx) {
             return;
         }
         let m = self.metrics(window);
@@ -584,6 +658,7 @@ impl TerminalView {
 
     fn on_mouse_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.update_hover(ev.position, ev.modifiers, window, cx);
+        self.update_block_hover(ev.position, window, cx);
         let m = self.metrics(window);
         let (col, row, side) = self.cell_at(ev.position, m);
 
@@ -669,7 +744,10 @@ impl Render for TerminalView {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
         let metrics = self.metrics(window);
-        let screen = self.pane.with_emulator(|e| Screen::capture(e, &self.palette));
+        let screen = self.pane.with_emulator(|e| {
+            e.search_refresh();
+            Screen::capture(e, &self.palette)
+        });
         let bg = self.background;
         let cursor_color = to_color(self.palette.cursor);
         // Con dos paneles (principal y acoplada) el cursor dice cuál tiene el teclado.
@@ -693,11 +771,14 @@ impl Render for TerminalView {
             error: to_color(self.palette.ansi[1]).opacity(0.85),
         };
         let image_bar = self.render_image_bar(cx);
+        let search_bar = self.render_search_bar(cx);
+        let link_status = self.render_link_status();
         self.ime_cursor = screen.cursor;
         self.ime_metrics = Some(metrics);
         let (input_view, input_focus) = (cx.entity(), self.focus.clone());
 
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -707,6 +788,7 @@ impl Render for TerminalView {
             .pr(px(6.))
             .pt(px(8.))
             .pb(px(4.))
+            .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .on_any_mouse_down(cx.listener(Self::on_mouse_down))
@@ -723,7 +805,7 @@ impl Render for TerminalView {
             .on_drop(cx.listener(|_, paths: &ExternalPaths, _, cx| {
                 cx.emit(PasteEvent::Dropped(paths.paths().to_vec()));
             }))
-            .cursor(if self.hover_link.is_some() {
+            .cursor(if self.hover_link.is_some() || self.hover_block.is_some() {
                 CursorStyle::PointingHand
             } else {
                 CursorStyle::Arrow
@@ -770,6 +852,8 @@ impl Render for TerminalView {
                 .flex_1()
                 .min_h_0(),
             )
+            .children(search_bar)
+            .children(link_status)
     }
 }
 
@@ -978,6 +1062,37 @@ fn paint_screen(
             window.paint_quad(fill(cell, cursor.opacity(0.55)));
         } else {
             window.paint_quad(outline(cell, cursor.opacity(0.7), BorderStyle::default()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Sin `use super::*`: gpui-kit exporta su propio `test`.
+    use super::{KEY_CONTEXT, key_bindings};
+    use gpui_kit::{KeyBinding, KeyContext, Keymap, Keystroke, actions};
+
+    actions!(prueba, [PasarFoco]);
+
+    /// Regresión: el `Root` de gpui-kit liga Tab/Shift+Tab a pasar el foco (contexto "Root"). Dentro
+    /// de la terminal no debe ganar ningún atajo, así la tecla llega a `on_key_down` y al shell;
+    /// fuera de ella (paneles, formularios) el de `Root` sigue igual.
+    #[test]
+    fn tab_llega_a_la_terminal_y_no_al_cambio_de_foco() {
+        let mut keymap = Keymap::default();
+        keymap.add_bindings([
+            KeyBinding::new("tab", PasarFoco, Some("Root")),
+            KeyBinding::new("shift-tab", PasarFoco, Some("Root")),
+        ]);
+        keymap.add_bindings(key_bindings());
+        let root = KeyContext::parse("Root").unwrap();
+        let terminal = KeyContext::parse(KEY_CONTEXT).unwrap();
+        for key in ["tab", "shift-tab"] {
+            let input = [Keystroke::parse(key).unwrap()];
+            let (en_terminal, _) = keymap.bindings_for_input(&input, &[root.clone(), terminal.clone()]);
+            assert!(en_terminal.is_empty(), "{key} no debe tener atajo en la terminal");
+            let (fuera, _) = keymap.bindings_for_input(&input, std::slice::from_ref(&root));
+            assert_eq!(fuera.len(), 1, "{key} sigue pasando el foco fuera de la terminal");
         }
     }
 }

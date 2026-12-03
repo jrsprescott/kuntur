@@ -33,6 +33,8 @@
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls' -Type 'cd C:\Win' -Out target\smoke-ghost.png
 .EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls','1..30 | % { "linea $_ kuntur" }' -Search 'kuntur' -Out target\smoke-buscar.png
+.EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls' -History 'git status --short','git log --oneline -5' -Type 'git l' -Out target\smoke-ghost-hist.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Connections remote -Files remote -Out target\smoke-archivos-remotos.png
@@ -61,6 +63,8 @@ param(
     [switch]$PaletteRename,
     # -TabMenu abre el menú del clic derecho de la pestaña activa (Renombrar…, Cerrar pestaña).
     [switch]$TabMenu,
+    # -ShellMenu abre el menú de shells del botón "+" (PowerShell 7, cmd, Git Bash, WSL…).
+    [switch]$ShellMenu,
     # Panel izquierdo: completo, compacto (solo íconos) o en "Archivos". Vacío = el de la configuración.
     [ValidateSet('', 'full', 'compact', 'files')][string]$Panel = '',
     # Abre "Uso de agentes" con datos SINTÉTICOS (nunca el historial real) en ese período.
@@ -105,6 +109,11 @@ param(
     # Texto que se escribe en la primera sesión DESPUÉS de los comandos y SIN Enter, para capturar
     # el autocompletado en gris (texto fantasma).
     [string]$Type = '',
+    # Abre "Buscar en la salida" (Ctrl+Shift+F) en la primera sesión con este texto, después de los
+    # comandos, y elige la coincidencia anterior a la más reciente.
+    [string]$Search = '',
+    # Abre el menú del último comando de la primera sesión (copiar, enviar la salida al agente).
+    [switch]$BlockMenu,
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
@@ -186,6 +195,7 @@ if ($Theme) { $smokeEnv.KUNTUR_SMOKE_THEME = $Theme }
 if ($Palette -or $PaletteQuery -or $PaletteRename) { $smokeEnv.KUNTUR_SMOKE_PALETTE = $(if ($PaletteRename) { 'rename' } else { '1' }) }
 if ($PaletteQuery) { $smokeEnv.KUNTUR_SMOKE_PALETTE_QUERY = $PaletteQuery }
 if ($TabMenu) { $smokeEnv.KUNTUR_SMOKE_TAB_MENU = '1' }
+if ($ShellMenu) { $smokeEnv.KUNTUR_SMOKE_SHELL_MENU = '1' }
 if ($Panel) { $smokeEnv.KUNTUR_SMOKE_PANEL = $Panel }
 if ($Usage) { $smokeEnv.KUNTUR_SMOKE_USAGE = $Usage }
 if ($Audit -or $AuditQuery) { $smokeEnv.KUNTUR_SMOKE_AUDIT = $(if ($AuditQuery) { $AuditQuery } else { ' ' }) }
@@ -239,6 +249,8 @@ if ($Preview) {
 if ($PreviewDiff) { $smokeEnv.KUNTUR_SMOKE_PREVIEW_DIFF = '1' }
 if ($Links) { $smokeEnv.KUNTUR_SMOKE_LINKS = '1' }
 if ($Type) { $smokeEnv.KUNTUR_SMOKE_TYPE = $Type }
+if ($Search) { $smokeEnv.KUNTUR_SMOKE_SEARCH = $Search }
+if ($BlockMenu) { $smokeEnv.KUNTUR_SMOKE_BLOCK_MENU = '1' }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
 if ($FileMenu) {
@@ -287,6 +299,8 @@ if ($editFile) {
     $dockWait += 1
 }
 if ($Type) { $dockWait += 2 }
+if ($Search) { $dockWait += 2 }
+if ($BlockMenu) { $dockWait += 2 }
 # "Probar" + la captura que se abre sola (sondeo cada 2 s).
 if ($Mcp -eq 'probar') { $dockWait += 4 }
 if ($Mcp -eq 'linea') { $dockWait += 3 }

@@ -282,22 +282,66 @@ pub fn row_chars(screen: &Screen, row: usize) -> (Vec<char>, Vec<usize>) {
     (chars, cols)
 }
 
-/// Enlaces de una fila de la pantalla, en columnas de la cuadrícula.
+/// Destino de un hipervínculo OSC 8 que se puede abrir: solo `http(s)://` y `file://` (otros
+/// esquemas, como `ms-settings:` o `vscode://`, ejecutarían algo con un clic en texto ajeno).
+pub(crate) fn osc8_target(uri: &str) -> Option<(LinkKind, String)> {
+    let lower = uri.get(..8).unwrap_or(uri).to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        Some((LinkKind::Url, uri.to_string()))
+    } else if lower.starts_with("file://") {
+        crate::cwd::path_from_file_url(uri).map(|p| (LinkKind::Path, p))
+    } else {
+        None
+    }
+}
+
+/// Hipervínculos OSC 8 de una fila: tramos de celdas seguidas con la misma URI.
+fn osc8_in_row(screen: &Screen, row: usize) -> Vec<LinkSpan> {
+    let mut out = Vec::new();
+    let mut col = 0;
+    while col < screen.cols {
+        let Some(id) = screen.cell(col, row).link else {
+            col += 1;
+            continue;
+        };
+        let start = col;
+        while col < screen.cols && screen.cell(col, row).link == Some(id) {
+            col += 1;
+        }
+        let target = screen.hyperlinks.get(usize::from(id)).and_then(|u| osc8_target(u));
+        if let Some((kind, target)) = target {
+            out.push(LinkSpan {
+                start,
+                end: col,
+                kind,
+                target,
+                line: None,
+                column: None,
+            });
+        }
+    }
+    out
+}
+
+/// Enlaces de una fila de la pantalla, en columnas de la cuadrícula: primero los hipervínculos
+/// OSC 8 y después las URLs y rutas del texto que no se pisan con ellos.
 pub fn links_in_row(screen: &Screen, row: usize) -> Vec<LinkSpan> {
     if row >= screen.rows {
         return Vec::new();
     }
+    let mut out = osc8_in_row(screen, row);
     let (chars, cols) = row_chars(screen, row);
-    find_links(&chars)
-        .into_iter()
-        .map(|mut l| {
-            let last = l.end - 1;
-            let width = if screen.cell(cols[last], row).wide { 2 } else { 1 };
-            l.start = cols[l.start];
-            l.end = cols[last] + width;
-            l
-        })
-        .collect()
+    let from_text = find_links(&chars).into_iter().map(|mut l| {
+        let last = l.end - 1;
+        let width = if screen.cell(cols[last], row).wide { 2 } else { 1 };
+        l.start = cols[l.start];
+        l.end = cols[last] + width;
+        l
+    });
+    let marked: Vec<(usize, usize)> = out.iter().map(|l| (l.start, l.end)).collect();
+    out.extend(from_text.filter(|l| marked.iter().all(|&(s, e)| l.end <= s || l.start >= e)));
+    out.sort_by_key(|l| l.start);
+    out
 }
 
 /// El enlace que cubre la columna `col` de la fila, si hay alguno.
@@ -447,6 +491,34 @@ mod tests {
         let v = links(r"diff a/x.rs b/x.rs y https://example.com");
         assert_eq!(v.len(), 3);
         assert_eq!(v[2].3, LinkKind::Url);
+    }
+
+    /// OSC 8: el texto visible enlaza a la URI del programa (ls --hyperlink, gcc, cargo, Claude Code).
+    #[test]
+    fn hipervinculos_osc_8() {
+        let pal = Palette::dark();
+        let mut emu = Emulator::new(GridSize::new(60, 3));
+        emu.feed(b"ver \x1b]8;;https://ejemplo.com/doc\x1b\\el documento\x1b]8;;\x1b\\ fin");
+        emu.feed(b"\r\n\x1b]8;id=1;file:///C:/Windows/win.ini\x1b\\win.ini\x1b]8;;\x1b\\");
+        emu.feed(b"\r\n\x1b]8;;ms-settings:privacy\x1b\\ajustes\x1b]8;;\x1b\\");
+        let screen = Screen::capture(&emu, &pal);
+        let l = &links_in_row(&screen, 0)[0];
+        assert_eq!((l.start, l.end, l.kind), (4, 16, LinkKind::Url));
+        assert_eq!(l.target, "https://ejemplo.com/doc");
+        assert_eq!(
+            resolve(l, None, |_| false),
+            Some(Link::Url("https://ejemplo.com/doc".into()))
+        );
+        let f = link_at(&screen, 1, 2).expect("file://");
+        assert_eq!(
+            resolve(&f, None, |_| true),
+            Some(Link::File {
+                path: PathBuf::from(r"C:\Windows\win.ini"),
+                line: None,
+                column: None,
+            })
+        );
+        assert!(link_at(&screen, 2, 2).is_none(), "solo http, https y file");
     }
 
     #[test]

@@ -33,12 +33,20 @@ pub enum PaletteAction {
     ExportAudit,
     /// Abre el agente n de `PaletteState::agents` en la sesión activa.
     LaunchAgent(usize),
+    /// Sesión nueva con el shell n de `PaletteState::shells`.
+    NewSessionWith(usize),
     /// Abre el agente n en un `git worktree` nuevo, en una sesión nueva (F5b).
     LaunchInWorktree(usize),
     /// Pega la selección de la terminal principal en la acoplada, sin Enter (F5b).
     SendSelectionToDock,
     /// Pega el último comando que sugirió el agente de la sesión en la acoplada, sin Enter (F5b).
     SendSuggestion,
+    /// Abre "Buscar en la salida" en la terminal con el teclado (Ctrl+Shift+F).
+    FindInOutput,
+    /// Copia la salida del último comando de la terminal con el teclado.
+    CopyLastOutput,
+    /// Pega la salida del último comando en el agente de la sesión, sin Enter.
+    SendLastOutputToAgent,
     /// Muestra qué se agregará a `~/.claude/settings.json` y lo instala si el usuario confirma (F5b).
     InstallClaudeHooks,
     Connections,
@@ -68,7 +76,7 @@ const fn item(action: PaletteAction, label: &'static str, shortcut: Option<&'sta
 }
 
 /// Las acciones fijas, en el orden en que se muestran (después van las de abrir cada agente instalado).
-pub static ITEMS: [PaletteItem; 31] = [
+pub static ITEMS: [PaletteItem; 34] = [
     item(PaletteAction::NewSession, "Nueva sesión", Some("Ctrl+Shift+T")),
     item(PaletteAction::Settings, "Configuración", Some("Ctrl+,")),
     item(PaletteAction::RenameSession, "Renombrar sesión", None),
@@ -104,6 +112,21 @@ pub static ITEMS: [PaletteItem; 31] = [
     item(
         PaletteAction::SendSelectionToDock,
         "Terminal: enviar selección a la acoplada",
+        None,
+    ),
+    item(
+        PaletteAction::FindInOutput,
+        "Terminal: buscar en la salida",
+        Some("Ctrl+Shift+F"),
+    ),
+    item(
+        PaletteAction::CopyLastOutput,
+        "Terminal: copiar la salida del último comando",
+        None,
+    ),
+    item(
+        PaletteAction::SendLastOutputToAgent,
+        "Terminal: enviar la salida del último comando al agente",
         None,
     ),
     item(
@@ -171,7 +194,9 @@ pub struct PaletteState {
     pub replace_on_type: bool,
     /// Ids de los agentes instalados cuando se abrió la paleta ("Agentes: abrir …").
     pub agents: Vec<String>,
-    /// Acciones de abrir cada agente.
+    /// Líneas de comando de los shells instalados ("Nueva sesión: …").
+    pub shells: Vec<String>,
+    /// Acciones de abrir cada agente y cada shell.
     extra: Vec<PaletteItem>,
 }
 
@@ -189,8 +214,22 @@ impl PaletteState {
             selected: 0,
             replace_on_type: false,
             agents: Vec::new(),
+            shells: Vec::new(),
             extra: Vec::new(),
         }
+    }
+
+    /// Agrega "Nueva sesión: <shell>" por cada shell instalado (`(nombre, línea de comando)`).
+    #[must_use]
+    pub fn with_shells(mut self, shells: Vec<(String, String)>) -> Self {
+        self.extra
+            .extend(shells.iter().enumerate().map(|(i, (label, _))| PaletteItem {
+                action: PaletteAction::NewSessionWith(i),
+                label: Cow::Owned(format!("Nueva sesión: {label}")),
+                shortcut: None,
+            }));
+        self.shells = shells.into_iter().map(|(_, command)| command).collect();
+        self
     }
 
     /// Paleta con "Agentes: abrir <nombre>" (y "… en un worktree nuevo") para cada agente instalado
@@ -346,6 +385,18 @@ mod tests {
         p.clear();
         p.insert("terminal ocultar");
         assert_eq!(p.selected_action(), Some(PaletteAction::ToggleDock));
+    }
+
+    #[test]
+    fn nueva_sesion_con_cada_shell() {
+        let mut p = PaletteState::new().with_shells(vec![
+            ("PowerShell 7".into(), "pwsh.exe".into()),
+            ("WSL: Debian".into(), "wsl.exe -d Debian".into()),
+        ]);
+        assert_eq!(p.filtered().len(), ITEMS.len() + 2);
+        p.insert("nueva sesion debian");
+        assert_eq!(p.selected_action(), Some(PaletteAction::NewSessionWith(1)));
+        assert_eq!(p.shells[1], "wsl.exe -d Debian");
     }
 
     #[test]

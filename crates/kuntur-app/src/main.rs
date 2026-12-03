@@ -8,6 +8,7 @@ mod clipboard_image;
 mod command_palette;
 mod connections;
 mod dock;
+mod file_icons;
 mod file_menu;
 mod fonts;
 mod i18n;
@@ -19,6 +20,7 @@ mod monitor;
 mod notify;
 mod num;
 mod sessions;
+mod taskbar;
 mod terminal_view;
 mod theme_bridge;
 mod usage_format;
@@ -46,7 +48,34 @@ gpui_kit::assets::icon_assets!(
         Plug,
         FileCode,
         FileImage,
-        FileArchive
+        FileArchive,
+        // Panel de Archivos: ícono por tipo, como VS Code (ver `file_icons.rs`).
+        FileText,
+        FileBraces,
+        FileCog,
+        FileKey,
+        FileLock,
+        FileTerminal,
+        FileSpreadsheet,
+        FileMusic,
+        FileVideoCamera,
+        FileType,
+        FileClock,
+        Presentation,
+        Database,
+        Package,
+        GitBranch,
+        Container,
+        Scale,
+        BookOpen,
+        FolderGit,
+        FolderGit2,
+        FolderCode,
+        FolderCog,
+        FolderCheck,
+        FolderBookmark,
+        FolderOutput,
+        FolderHeart
     ]
 );
 
@@ -121,6 +150,8 @@ fn main() {
         gpui_kit::init(cx);
         // Texto por carácter en la terminal (ñ por atajos, teclas muertas, AltGr, IME).
         terminal_view::install_keyboard_tracking(cx);
+        // Tab y Shift+Tab van al shell, no al cambio de foco de gpui-kit.
+        terminal_view::install_key_bindings(cx);
         // Instalado con el MSI (F11): la ventana usa el AUMID del acceso del menú Inicio (se agrupa
         // con él en la barra de tareas). Sin instalar no se toca nada.
         if notify::app_id_registered() {

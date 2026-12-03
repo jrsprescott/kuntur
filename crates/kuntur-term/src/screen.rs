@@ -5,6 +5,24 @@ use alacritty_terminal::vte::ansi::CursorShape;
 use crate::emulator::Emulator;
 use crate::palette::{Palette, Rgb8};
 
+/// Fondo de las coincidencias de la búsqueda y de la elegida (como VS Code: amarillo y naranja),
+/// iguales en los tres temas; el texto va oscuro para leerse sobre ambos.
+const SEARCH_MATCH_BG: Rgb8 = Rgb8 {
+    r: 0xf2,
+    g: 0xcc,
+    b: 0x60,
+};
+const SEARCH_CURRENT_BG: Rgb8 = Rgb8 {
+    r: 0xff,
+    g: 0x96,
+    b: 0x32,
+};
+const SEARCH_FG: Rgb8 = Rgb8 {
+    r: 0x1a,
+    g: 0x1a,
+    b: 0x1a,
+};
+
 /// Una celda lista para dibujar (colores ya resueltos a RGB).
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[expect(
@@ -21,6 +39,8 @@ pub struct CellView {
     /// Ocupa dos columnas (CJK, emoji).
     pub wide: bool,
     pub selected: bool,
+    /// Hipervínculo OSC 8 de la celda: índice en [`Screen::hyperlinks`].
+    pub link: Option<u16>,
 }
 
 /// Foto de la parte visible de la terminal. La UI solo lee esto: no toca el emulador.
@@ -29,6 +49,8 @@ pub struct Screen {
     pub cols: usize,
     pub rows: usize,
     pub cells: Vec<CellView>,
+    /// URIs de los hipervínculos OSC 8 visibles (sin repetir).
+    pub hyperlinks: Vec<String>,
     /// (columna, fila) del cursor si está visible.
     pub cursor: Option<(usize, usize)>,
     pub default_bg: Rgb8,
@@ -48,8 +70,10 @@ impl Screen {
             underline: false,
             wide: false,
             selected: false,
+            link: None,
         };
         let mut cells = vec![blank; cols * rows];
+        let mut hyperlinks: Vec<String> = Vec::new();
 
         let content = term.renderable_content();
         let offset = i32::try_from(content.display_offset).unwrap_or(i32::MAX);
@@ -80,16 +104,45 @@ impl Screen {
             } else {
                 cell.c
             };
+            // OSC 8: las rutas y URLs que el programa marcó; se subrayan si se pueden abrir.
+            let hyperlink = cell.hyperlink();
+            let openable = hyperlink
+                .as_ref()
+                .is_some_and(|h| crate::links::osc8_target(h.uri()).is_some());
+            let link = hyperlink.and_then(|h| {
+                let uri = h.uri();
+                let i = hyperlinks.iter().position(|u| u == uri).unwrap_or_else(|| {
+                    hyperlinks.push(uri.to_string());
+                    hyperlinks.len() - 1
+                });
+                u16::try_from(i).ok()
+            });
             cells[row * cols + col] = CellView {
                 ch,
                 fg,
                 bg,
                 bold: flags.contains(Flags::BOLD),
                 italic: flags.contains(Flags::ITALIC),
-                underline: flags.intersects(Flags::ALL_UNDERLINES),
+                underline: openable || flags.intersects(Flags::ALL_UNDERLINES),
                 wide: flags.contains(Flags::WIDE_CHAR),
                 selected,
+                link,
             };
+        }
+
+        // Coincidencias de la búsqueda (Ctrl+Shift+F); la selección tiene prioridad.
+        for h in emu.search_highlights() {
+            if h.row >= rows {
+                continue;
+            }
+            let bg = if h.current { SEARCH_CURRENT_BG } else { SEARCH_MATCH_BG };
+            for col in h.first_col..=h.last_col.min(cols - 1) {
+                let cell = &mut cells[h.row * cols + col];
+                if !cell.selected {
+                    cell.bg = bg;
+                    cell.fg = SEARCH_FG;
+                }
+            }
         }
 
         let cursor_pos = (cursor.shape != CursorShape::Hidden)
@@ -101,6 +154,7 @@ impl Screen {
             cols,
             rows,
             cells,
+            hyperlinks,
             cursor: cursor_pos,
             default_bg: pal.bg,
         }

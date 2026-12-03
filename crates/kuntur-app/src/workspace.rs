@@ -6,6 +6,7 @@
 
 mod agents_exact;
 mod audit_view;
+mod block_menu_view;
 mod connections_view;
 mod dock_view;
 mod files_panel;
@@ -15,6 +16,7 @@ mod mcp_view;
 mod preview_view;
 mod sash;
 mod settings_view;
+mod shell_menu_view;
 mod side_panel;
 mod title_bar;
 mod transfers_view;
@@ -100,6 +102,10 @@ pub struct Workspace {
     ui_font: SharedString,
     /// Paleta de comandos abierta (Ctrl+Shift+P).
     palette: Option<PaletteState>,
+    /// Menú de un bloque (comando terminado) de una terminal, ver `block_menu_view.rs`.
+    block_menu: Option<block_menu_view::BlockMenu>,
+    /// Progreso (OSC 9;4) en el botón de la barra de tareas; se crea en el primer dibujo.
+    taskbar: Option<crate::taskbar::Taskbar>,
     /// Foco del panel de la paleta: mientras está abierta, el teclado no llega a la terminal.
     focus: FocusHandle,
     /// Qué muestra el panel izquierdo.
@@ -127,6 +133,9 @@ pub struct Workspace {
     tab_marquee: TabMarquee,
     /// Menú del clic derecho en una pestaña (Renombrar, Cerrar).
     tab_menu: Option<title_bar::TabMenu>,
+    /// Shells instalados (se detectan en segundo plano al abrir) y menú abierto de "+".
+    shells: Vec<kuntur_term::shells::ShellChoice>,
+    shell_menu: Option<Point<Pixels>>,
     /// Aviso de actualización (ajustes v0.2, §7).
     update: UpdateState,
     /// La ventana tiene el foco (si no, ninguna pestaña se está viendo).
@@ -211,6 +220,8 @@ impl Workspace {
             theme,
             settings,
             palette: None,
+            block_menu: None,
+            taskbar: None,
             focus: cx.focus_handle(),
             panel: PanelView::Agents,
             agent_filter: AgentFilter::All,
@@ -226,6 +237,8 @@ impl Workspace {
             settings_panel: SettingsPanel::default(),
             tab_marquee: TabMarquee::default(),
             tab_menu: None,
+            shells: Vec::new(),
+            shell_menu: None,
             update: UpdateState::default(),
             window_active: window.is_window_active(),
             codex_limits: None,
@@ -330,6 +343,10 @@ impl Workspace {
         if std::env::var_os("KUNTUR_SMOKE_TAB_MENU").is_some() {
             this.smoke_tab_menu();
         }
+        // Prueba de humo: menú de shells de "+" (se llena cuando termina la detección).
+        if std::env::var_os("KUNTUR_SMOKE_SHELL_MENU").is_some() {
+            this.shell_menu = Some(point(px(this.panel_width() + 160.), px(36.)));
+        }
 
         // Prueba de humo: panel completo, compacto o en "Archivos" (sin guardar).
         if let Ok(panel) = std::env::var("KUNTUR_SMOKE_PANEL") {
@@ -403,6 +420,8 @@ impl Workspace {
         this.smoke_local_ai(cx);
         // Ajustes v0.2: buscar versiones nuevas (10 s después de abrir y cada 24 h).
         this.start_updates(cx);
+        // Punto 5: los shells instalados, para "+" y la paleta.
+        Self::detect_shells(cx);
         this
     }
 
@@ -710,14 +729,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let opts = Self::pane_options(shell.clone(), self.exact.next_session_dir.clone());
+        let opts = Self::pane_options(shell.as_deref(), self.exact.next_session_dir.clone());
         let name = name.unwrap_or_else(|| {
             let existing: Vec<&str> = self.sessions.iter().map(|e| e.name.as_str()).collect();
             next_default_name(&crate::sessions::shell_label(shell.as_deref()), &existing)
         });
         let view = self.new_terminal(opts, window, cx);
         let events = cx.subscribe_in(&view, window, |this, view, ev: &TerminalEvent, window, cx| match ev {
-            TerminalEvent::TitleChanged => cx.notify(),
+            TerminalEvent::TitleChanged | TerminalEvent::ProgressChanged => cx.notify(),
             TerminalEvent::Exited => {
                 let id = this.sessions.iter().find(|e| &e.value.view == view).map(|e| e.id);
                 if let Some(id) = id {
@@ -743,7 +762,13 @@ impl Workspace {
     }
 
     fn new_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.add_session(None, None, None, window, cx);
+        self.new_session_with(None, window, cx);
+    }
+
+    /// Sesión nueva con un shell (línea de comando, ver `kuntur_term::shells`; `None` = el
+    /// predeterminado).
+    fn new_session_with(&mut self, shell: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_session(None, shell, None, window, cx);
         self.persist();
         self.hide_usage();
         self.hide_audit();
@@ -1032,7 +1057,7 @@ impl Workspace {
         self.connections.open = false;
         self.mcp.open = false;
         self.settings_panel.open = false;
-        self.palette = Some(PaletteState::with_agents(agents));
+        self.palette = Some(PaletteState::with_agents(agents).with_shells(self.shell_items()));
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -1068,9 +1093,18 @@ impl Workspace {
             PaletteAction::LaunchInWorktree(i) => self.palette.as_ref().and_then(|p| p.agents.get(i).cloned()),
             _ => None,
         };
+        let shell = match action {
+            PaletteAction::NewSessionWith(i) => self.palette.as_ref().and_then(|p| p.shells.get(i).cloned()),
+            _ => None,
+        };
         self.close_palette(window, cx);
         match action {
             PaletteAction::NewSession => self.new_session(window, cx),
+            PaletteAction::NewSessionWith(_) => {
+                if shell.is_some() {
+                    self.new_session_with(shell, window, cx);
+                }
+            }
             PaletteAction::CloseSession => {
                 if let Some(id) = self.sessions.active_id() {
                     self.close_session(id, window, cx);
@@ -1118,6 +1152,13 @@ impl Workspace {
                 }
             }
             PaletteAction::SendSelectionToDock => self.send_selection_to_dock(window, cx),
+            PaletteAction::FindInOutput => {
+                if let Some(view) = self.sessions.active_id().and_then(|id| self.focus_target(id)) {
+                    view.update(cx, TerminalView::toggle_search);
+                }
+            }
+            PaletteAction::CopyLastOutput => self.copy_last_output(cx),
+            PaletteAction::SendLastOutputToAgent => self.send_last_output_to_agent(window, cx),
             PaletteAction::SendSuggestion => self.send_suggestion(window, cx),
             PaletteAction::InstallClaudeHooks => self.open_installer(cx),
             PaletteAction::Connections => self.open_connections(window, cx),
@@ -1226,7 +1267,8 @@ impl Workspace {
             return;
         }
         // Ajustes v0.2.1: Esc cierra el menú de un modelo local.
-        if self.tab_menu_key(ev, cx) || self.local_menu_key(ev, cx) {
+        let esc = ev.keystroke.key == "escape";
+        if self.tab_menu_key(ev, cx) || (esc && self.close_shell_menu(cx)) || self.local_menu_key(ev, cx) {
             cx.stop_propagation();
             return;
         }
@@ -1245,7 +1287,7 @@ impl Workspace {
         }
         let m = ev.keystroke.modifiers;
         // F8: Esc cierra el menú de enlaces; sin menú sigue a la terminal (y al autocompletado, F9).
-        if ev.keystroke.key == "escape" && !m.modified() && self.close_link_menu(cx) {
+        if ev.keystroke.key == "escape" && !m.modified() && (self.close_link_menu(cx) || self.close_block_menu(cx)) {
             cx.stop_propagation();
             return;
         }
@@ -1614,6 +1656,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_taskbar(window, cx);
         let c = self.colors.clone();
         self.update_marquee(window, cx);
         let palette = self.palette.as_ref().map(|p| self.render_palette(p, cx));
@@ -1622,8 +1665,10 @@ impl Render for Workspace {
         let settings = self.settings_panel.open.then(|| self.render_settings(cx));
         let file_menu = self.render_file_menu(cx);
         let link_menu = self.render_link_menu(cx);
+        let block_menu = self.render_block_menu(cx);
         let local_menu = self.render_local_menu(cx);
         let tab_menu = self.render_tab_menu(cx);
+        let shell_menu = self.render_shell_menu(cx);
         self.sync_web_visibility(cx);
         // Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
         let keyboard_taken =
@@ -1696,8 +1741,10 @@ impl Render for Workspace {
             .children(settings)
             .children(file_menu)
             .children(link_menu)
+            .children(block_menu)
             .children(local_menu)
             .children(tab_menu)
+            .children(shell_menu)
     }
 }
 

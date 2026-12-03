@@ -150,3 +150,33 @@ impl TerminalView {
         self.hover_link.iter().map(|h| (h.row, h.start, h.end)).collect()
     }
 }
+
+impl TerminalView {
+    /// Con Ctrl sobre un enlace, su destino real abajo a la izquierda (como la barra de estado de
+    /// un navegador): con OSC 8 el texto visible puede no decir adónde lleva.
+    pub(super) fn render_link_status(&self) -> Option<AnyElement> {
+        let hover = self.hover_link.as_ref()?;
+        let fg = super::to_color(self.palette.fg);
+        Some(
+            div()
+                .absolute()
+                .bottom(px(6.))
+                .left(px(8.))
+                .max_w(px(560.))
+                .px(px(8.))
+                .py(px(3.))
+                .rounded(px(5.))
+                .bg(super::to_color(self.palette.bg))
+                .border_1()
+                .border_color(fg.opacity(0.22))
+                .shadow_md()
+                .text_size(px(11.5))
+                .text_color(fg.opacity(0.8))
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(hover.link.display())
+                .into_any_element(),
+        )
+    }
+}

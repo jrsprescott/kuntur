@@ -22,18 +22,8 @@ impl Render for DockDrag {
 
 impl Workspace {
     /// Opciones del PTY para un shell (`None` = el predeterminado) en una carpeta.
-    pub(super) fn pane_options(shell: Option<String>, cwd: Option<PathBuf>) -> PaneOptions {
-        let size = GridSize::new(100, 30);
-        let mut opts = match shell {
-            Some(program) => PaneOptions {
-                program,
-                args: Vec::new(),
-                cwd: None,
-                size,
-                env: Vec::new(),
-            },
-            None => PaneOptions::default_shell(size),
-        };
+    pub(super) fn pane_options(shell: Option<&str>, cwd: Option<PathBuf>) -> PaneOptions {
+        let mut opts = PaneOptions::for_shell(shell, GridSize::new(100, 30));
         opts.cwd = cwd;
         opts
     }
@@ -57,6 +47,8 @@ impl Workspace {
         self.register_terminal(&view, token);
         // F8: rutas y URLs de la salida (Ctrl+clic, clic derecho).
         Self::watch_links(&view, window, cx);
+        // Bloques: menú del comando (copiar, enviar la salida al agente).
+        Self::watch_blocks(&view, window, cx);
         // Ajustes v0.2: imágenes como Warp (Ctrl+V, arrastrar, "Imagen…").
         Self::watch_paste(&view, window, cx);
         view
@@ -117,11 +109,11 @@ impl Workspace {
             // actual.
             let here = self.session_worktree(id).or_else(|| entry.value.view.read(cx).cwd());
             let cwd = start_dir(here, self.home.as_deref());
-            let opts = Self::pane_options(entry.value.shell.clone(), cwd);
+            let opts = Self::pane_options(entry.value.shell.as_deref(), cwd);
             self.new_terminal(opts, window, cx)
         };
         let events = cx.subscribe_in(&view, window, |this, view, ev: &TerminalEvent, window, cx| match ev {
-            TerminalEvent::TitleChanged => cx.notify(),
+            TerminalEvent::TitleChanged | TerminalEvent::ProgressChanged => cx.notify(),
             TerminalEvent::Exited => this.dock_exited(view, window, cx),
         });
         if let Some(e) = self.sessions.get_mut(id) {

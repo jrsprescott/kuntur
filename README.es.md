@@ -130,6 +130,7 @@ kuntur/
 | Ctrl+Shift+P | Paleta de comandos (temas, sesiones, acciones) |
 | Ctrl+, | Configuración (temas, idioma, notificaciones, actualizaciones) |
 | Ctrl+Shift+T / Ctrl+Shift+W | Nueva sesión / cerrar sesión |
+| Clic derecho en "+" (o la flecha de al lado) | Nueva sesión con otro shell (PowerShell 7, Windows PowerShell, cmd, Git Bash, WSL) |
 | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1…9 | Cambiar de sesión |
 | Ctrl+Shift+B | Panel lateral: completo ↔ íconos |
 | Ctrl+Shift+E | Panel Archivos (local o remoto según la pestaña) |
@@ -139,7 +140,11 @@ kuntur/
 | Ctrl+Shift+O | Conexiones SSH (↑ ↓ elegir, Enter conectar, F2 editar, Supr borrar, Ctrl+N nueva) |
 | Ctrl+Shift+R | Reconectar una pestaña remota |
 | Ctrl+= / Ctrl+− / Ctrl+0 | Tamaño de letra |
-| Ctrl+clic / clic derecho sobre un enlace | Abrir / menú del enlace |
+| Ctrl+clic / clic derecho sobre un enlace | Abrir / menú del enlace (también hipervínculos OSC 8; con Ctrl encima se ve adónde lleva) |
+| Ctrl+Shift+F | Buscar en la salida (Enter / Shift+Enter o ↑ ↓: siguiente / anterior, Esc: cerrar) |
+| Ctrl+Shift+↑ / ↓ | Saltar al comando anterior / siguiente |
+| Clic en la raya izquierda de un comando | Copiar el comando, copiar su salida o enviar la salida al agente de la sesión |
+| Shift+Enter | Nueva línea sin ejecutar (prompt de PowerShell, Claude Code y otros agentes) |
 | Tab | Aceptar la sugerencia en gris |
 | Esc | Cierra lo que esté encima (paleta, panel, menú); si no hay nada, va al shell |
 

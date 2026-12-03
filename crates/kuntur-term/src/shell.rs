@@ -56,11 +56,17 @@ pub struct AbsPoint {
 }
 
 /// Un comando terminado: desde la línea de su prompt hasta la última de su salida.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     pub start: i64,
+    /// Primera línea de la salida (`end + 1` si no tuvo salida).
+    pub output: i64,
     pub end: i64,
     pub exit: Option<i32>,
+    /// Lo que se escribió en el prompt, si Kuntur lo vio (Enter desde Kuntur).
+    pub command: Option<String>,
+    /// Dónde empezaba lo escrito (marca `B`): sin `command`, se lee de la pantalla desde ahí.
+    pub input: Option<AbsPoint>,
 }
 
 /// Bloques recordados como máximo (los más viejos se olvidan).
@@ -83,6 +89,11 @@ pub struct ShellState {
     prompt_line: Option<i64>,
     /// Línea del prompt del comando que está corriendo.
     running_from: Option<i64>,
+    /// Primera línea de su salida y lo que se escribió.
+    running_output: Option<i64>,
+    running_command: Option<String>,
+    /// Marca `B` del comando que corre.
+    running_input: Option<AbsPoint>,
 }
 
 impl ShellState {
@@ -114,7 +125,15 @@ impl ShellState {
                     // `D` llega al empezar el prompt siguiente: el bloque termina en la línea anterior.
                     let end = if at.col == 0 { at.line - 1 } else { at.line };
                     if end >= start {
-                        self.blocks.push(Block { start, end, exit: code });
+                        let output = self.running_output.take().unwrap_or(start + 1).min(end + 1);
+                        self.blocks.push(Block {
+                            start,
+                            output,
+                            end,
+                            exit: code,
+                            command: self.running_command.take(),
+                            input: self.running_input.take(),
+                        });
                         if self.blocks.len() > MAX_BLOCKS {
                             self.blocks.remove(0);
                         }
@@ -126,11 +145,20 @@ impl ShellState {
 
     /// El usuario envió la línea (Enter en el prompt) o el shell marcó `C`.
     pub fn command_started(&mut self, at: AbsPoint) {
+        self.command_sent(at, None);
+    }
+
+    /// Como [`Self::command_started`], con lo que se escribió en el prompt. `at` es el cursor al
+    /// apretar Enter (al final de lo escrito): la salida empieza en la línea siguiente.
+    pub fn command_sent(&mut self, at: AbsPoint, command: Option<String>) {
         if self.phase == ShellPhase::Unknown {
             return;
         }
         if self.phase == ShellPhase::Input {
             self.running_from = self.prompt_line;
+            self.running_output = Some(at.line + 1);
+            self.running_command = command.filter(|c| !c.trim().is_empty());
+            self.running_input = self.input_start;
         }
         self.phase = ShellPhase::Running;
         self.input_start = None;
@@ -189,8 +217,11 @@ mod tests {
             s.blocks,
             vec![Block {
                 start: 0,
+                output: 2,
                 end: 4,
-                exit: Some(3)
+                exit: Some(3),
+                command: None,
+                input: Some(p(0, 7)),
             }]
         );
         // Enter en una línea vacía (sin `D` del shell) no deja bloque; `cls` los borra.
