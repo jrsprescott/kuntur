@@ -1,8 +1,8 @@
 # Estado del proyecto — nota de traspaso
 
-> Última actualización: 2026-12-02. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
+> Última actualización: 2026-12-03. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
 
-## Para retomar (2026-12-02)
+## Para retomar (2026-12-03)
 - **Publicadas:** 0.2.0, 0.2.1 y **0.2.2** (Releases de GitHub, preliminares). El actualizador de la app avisa de
   las versiones nuevas. La 0.2.2 salió del merge del PR #4 (`5f49edd`); MSI SHA-256
   `8FB8703C995B625015A6BB6775A78AA7E1FDEA0C27443779C84945F398E34BE3`.
@@ -47,6 +47,13 @@
   actualización (`Product Id='*'`), y el acceso anclado a la barra de tareas (copia que Windows no actualiza) quedaba
   en blanco. Quien lo ancló con una versión anterior lo desancla y lo vuelve a anclar una vez. Nunca reemplazar el
   MSI de una versión ya publicada: con la misma versión MajorUpgrade no la detecta y quedan dos instalaciones.
+- **0.3.0** (PR #22 y #23 integrados + PR de versión `release/v0.3.0`): rediseño estilo Mac. Efectos (cursor,
+  Mica, animaciones, campana visual) del #22; del #23 la terminal como tarjeta, temas Grafito (predeterminado),
+  Nórdico, Cálido y Claro, bloques plegables con encabezado fijo (`kuntur-term::fold`: la cuadrícula no cambia,
+  solo qué línea va en cada fila), pestañas cápsula y menús compartidos (`menu.rs`), paleta tipo Spotlight, vista
+  general de sesiones (Ctrl+Shift+Espacio), Configuración tipo Ajustes del Sistema, vistazo rápido y avisos
+  flotantes. Pendiente probar a mano el hover de los menús,
+  los clics de los avisos y el teclado de Configuración y del vistazo rápido.
 - **Firma:** SignPath Foundation **rechazó** la solicitud (2026-11-25): el programa pide visibilidad pública
   (estrellas, forks, colaboradores, menciones externas); se puede volver a postular cuando el proyecto la tenga.
   Mientras tanto las versiones salen **sin firma** (SmartScreen: "Editor desconocido"; el actualizador igual
