@@ -92,7 +92,7 @@ pub fn cwd_from_osc(payload: &[u8]) -> Option<String> {
 }
 
 /// `file://host/C:/ruta%20x` → `C:\ruta x`; `file://host/home/x` → `/home/x`.
-fn path_from_file_url(url: &str) -> Option<String> {
+pub(crate) fn path_from_file_url(url: &str) -> Option<String> {
     let rest = url.strip_prefix("file://")?;
     let path = &rest[rest.find('/')?..];
     let path = percent_decode(path);

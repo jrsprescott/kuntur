@@ -772,6 +772,7 @@ impl Render for TerminalView {
         };
         let image_bar = self.render_image_bar(cx);
         let search_bar = self.render_search_bar(cx);
+        let link_status = self.render_link_status();
         self.ime_cursor = screen.cursor;
         self.ime_metrics = Some(metrics);
         let (input_view, input_focus) = (cx.entity(), self.focus.clone());
@@ -852,6 +853,7 @@ impl Render for TerminalView {
                 .min_h_0(),
             )
             .children(search_bar)
+            .children(link_status)
     }
 }
 
