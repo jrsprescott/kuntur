@@ -43,6 +43,26 @@ pub struct CellView {
     pub link: Option<u16>,
 }
 
+/// Forma del cursor que pidió el programa (DECSCUSR); la de siempre es el bloque.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorKind {
+    #[default]
+    Block,
+    Underline,
+    /// Barra vertical (vim en inserción, fish, la mayoría de los agentes).
+    Beam,
+}
+
+impl CursorKind {
+    fn from_shape(shape: CursorShape) -> Self {
+        match shape {
+            CursorShape::Underline => Self::Underline,
+            CursorShape::Beam => Self::Beam,
+            CursorShape::Block | CursorShape::HollowBlock | CursorShape::Hidden => Self::Block,
+        }
+    }
+}
+
 /// Foto de la parte visible de la terminal. La UI solo lee esto: no toca el emulador.
 #[derive(Clone, Debug)]
 pub struct Screen {
@@ -53,6 +73,7 @@ pub struct Screen {
     pub hyperlinks: Vec<String>,
     /// (columna, fila) del cursor si está visible.
     pub cursor: Option<(usize, usize)>,
+    pub cursor_shape: CursorKind,
     pub default_bg: Rgb8,
 }
 
@@ -156,6 +177,7 @@ impl Screen {
             cells,
             hyperlinks,
             cursor: cursor_pos,
+            cursor_shape: CursorKind::from_shape(cursor.shape),
             default_bg: pal.bg,
         }
     }
@@ -184,6 +206,21 @@ mod tests {
         assert_eq!(s.row_text(0), "hola");
         assert_eq!(s.cell(0, 0).fg, pal.ansi[1]);
         assert_eq!(s.cursor, Some((4, 0)));
+    }
+
+    /// DECSCUSR (`CSI n SP q`): vim en modo inserción, fish, `PSReadLine` y los agentes piden barra o
+    /// subrayado; 0 vuelve a la forma por defecto (bloque).
+    #[test]
+    fn forma_del_cursor_que_pide_el_programa() {
+        let pal = Palette::dark();
+        let mut emu = Emulator::new(GridSize::new(10, 3));
+        assert_eq!(Screen::capture(&emu, &pal).cursor_shape, CursorKind::Block);
+        emu.feed(b"\x1b[6 q");
+        assert_eq!(Screen::capture(&emu, &pal).cursor_shape, CursorKind::Beam);
+        emu.feed(b"\x1b[4 q");
+        assert_eq!(Screen::capture(&emu, &pal).cursor_shape, CursorKind::Underline);
+        emu.feed(b"\x1b[0 q");
+        assert_eq!(Screen::capture(&emu, &pal).cursor_shape, CursorKind::Block);
     }
 
     #[test]

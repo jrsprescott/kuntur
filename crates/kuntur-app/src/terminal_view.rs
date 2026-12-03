@@ -1,4 +1,5 @@
 mod blocks;
+mod cursor;
 pub use blocks::BlockEvent;
 pub(crate) mod ghost;
 mod image_bar;
@@ -10,9 +11,9 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use kuntur_term::{
-    Emulator, GridSize, InputSide, Key, KeyTarget, Mods, MouseAction, MouseButtonKind, MouseMode, MouseReport,
-    MouseReporting, Palette, Pane, PaneOptions, Rgb8, Screen, SelectionKind, Side, TermMode, encode_key_for,
-    encode_mouse,
+    CursorKind, Emulator, GridSize, InputSide, Key, KeyTarget, Mods, MouseAction, MouseButtonKind, MouseMode,
+    MouseReport, MouseReporting, Palette, Pane, PaneOptions, Rgb8, Screen, SelectionKind, Side, TermMode,
+    encode_key_for, encode_mouse,
 };
 
 mod links;
@@ -171,6 +172,8 @@ pub struct TerminalView {
     marked: Option<String>,
     /// Celda del cursor y medidas del último dibujo: ahí se abre la ventana del IME.
     ime_cursor: Option<(usize, usize)>,
+    /// Deslizamiento del cursor entre celdas (ver `cursor.rs`).
+    cursor_slide: cursor::CursorSlide,
     ime_metrics: Option<Metrics>,
     /// Buscar en la salida (Ctrl+Shift+F), ver `search_bar.rs`.
     search: Option<search_bar::SearchBar>,
@@ -253,6 +256,7 @@ impl TerminalView {
             image_bar: image_bar::ImageBar::default(),
             marked: None,
             ime_cursor: None,
+            cursor_slide: cursor::CursorSlide::default(),
             ime_metrics: None,
             search: None,
             _pump: pump,
@@ -775,6 +779,18 @@ impl Render for TerminalView {
         let link_status = self.render_link_status();
         self.ime_cursor = screen.cursor;
         self.ime_metrics = Some(metrics);
+        // El cursor viaja a su celda nueva; mientras viaja se pide otro cuadro.
+        let cursor_at = if let Some(cell) = screen.cursor {
+            let animate = focused && !cx.reduce_motion();
+            let (at, moving) = self.cursor_slide.update(cell, std::time::Instant::now(), animate);
+            if moving {
+                window.request_animation_frame();
+            }
+            Some(at)
+        } else {
+            self.cursor_slide.reset();
+            None
+        };
         let (input_view, input_focus) = (cx.entity(), self.focus.clone());
 
         div()
@@ -833,6 +849,8 @@ impl Render for TerminalView {
                             family: family.clone(),
                             size: font_size,
                             cursor: cursor_color,
+                            cursor_at,
+                            cursor_shape: screen.cursor_shape,
                             focused,
                             links,
                         };
@@ -943,6 +961,9 @@ struct TextStyleCfg {
     family: SharedString,
     size: Pixels,
     cursor: Hsla,
+    /// Dónde dibujar el cursor (en celdas; fraccionario mientras se desliza).
+    cursor_at: Option<(f32, f32)>,
+    cursor_shape: CursorKind,
     /// Sin el teclado, el cursor se dibuja hueco.
     focused: bool,
     /// Enlaces subrayados (fila, columna inicial, columna final exclusiva).
@@ -1051,18 +1072,20 @@ fn paint_screen(
             cursor,
         ));
     }
-    // 3) Cursor: bloque semitransparente; hueco si el panel no tiene el teclado.
-    if let Some((c, r)) = screen.cursor {
-        let origin = point(
-            bounds.origin.x + m.cell_w * c as f32,
-            bounds.origin.y + m.line_h * r as f32,
-        );
+    // 3) Cursor con la forma que pidió el programa; hueco si el panel no tiene el teclado.
+    if let Some((c, r)) = style.cursor_at {
+        let origin = point(bounds.origin.x + m.cell_w * c, bounds.origin.y + m.line_h * r);
         let cell = Bounds::new(origin, size(m.cell_w, m.line_h));
-        if style.focused {
-            window.paint_quad(fill(cell, cursor.opacity(0.55)));
-        } else {
-            window.paint_quad(outline(cell, cursor.opacity(0.7), BorderStyle::default()));
-        }
+        let quad = match (style.focused, style.cursor_shape) {
+            (false, _) => outline(cell, cursor.opacity(0.7), BorderStyle::default()),
+            (true, CursorKind::Block) => fill(cell, cursor.opacity(0.55)),
+            (true, CursorKind::Beam) => fill(Bounds::new(origin, size(px(2.), m.line_h)), cursor),
+            (true, CursorKind::Underline) => fill(
+                Bounds::new(point(origin.x, origin.y + m.line_h - px(2.)), size(m.cell_w, px(2.))),
+                cursor,
+            ),
+        };
+        window.paint_quad(quad);
     }
 }
 

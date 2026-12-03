@@ -28,7 +28,7 @@ pub use osc::OscScanner;
 pub use palette::{Palette, Rgb8};
 pub use pane::{BlockText, Pane, PaneOptions};
 pub use paste::paste_bytes;
-pub use screen::{CellView, Screen};
+pub use screen::{CellView, CursorKind, Screen};
 pub use shell::{AbsPoint, Block, ShellMark, ShellPhase, ShellState};
 pub use size::GridSize;
 pub use transport::{LocalPty, Transport};
