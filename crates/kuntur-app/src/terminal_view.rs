@@ -134,6 +134,8 @@ pub enum TerminalEvent {
     TitleChanged,
     /// El programa terminó (por ejemplo, `exit`).
     Exited,
+    /// Cambió el progreso que informa el programa (OSC 9;4).
+    ProgressChanged,
 }
 
 pub struct TerminalView {
@@ -152,6 +154,8 @@ pub struct TerminalView {
     /// Última celda informada al programa: el movimiento solo se envía al cambiar de celda.
     mouse_cell: Option<(usize, usize)>,
     title: Option<String>,
+    /// Último progreso visto (OSC 9;4).
+    progress: Option<kuntur_term::progress::Progress>,
     exited: bool,
     /// F8: enlace subrayado con Ctrl, última posición del mouse y modo de humo "todos".
     hover_link: Option<links::HoverLink>,
@@ -239,6 +243,7 @@ impl TerminalView {
             mouse_button: None,
             mouse_cell: None,
             title: None,
+            progress: None,
             exited: false,
             hover_link: None,
             last_mouse: None,
@@ -268,10 +273,20 @@ impl TerminalView {
             self.title = title;
             cx.emit(TerminalEvent::TitleChanged);
         }
+        let progress = self.pane.progress();
+        if progress != self.progress {
+            self.progress = progress;
+            cx.emit(TerminalEvent::ProgressChanged);
+        }
         if !self.exited && self.pane.has_exited() {
             self.exited = true;
             cx.emit(TerminalEvent::Exited);
         }
+    }
+
+    /// Progreso que informa el programa (OSC 9;4), si hay.
+    pub fn progress(&self) -> Option<kuntur_term::progress::Progress> {
+        self.progress
     }
 
     /// Prueba de humo: escribe comandos en el shell desde dentro de la app (sin simular teclado

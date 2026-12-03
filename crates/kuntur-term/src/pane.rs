@@ -14,6 +14,7 @@ use crate::agent_signal::AgentSignal;
 use crate::cwd::{CwdScanner, OscEvent};
 use crate::emulator::{Emulator, InputLine};
 use crate::paste::paste_bytes;
+use crate::progress::Progress;
 use crate::shell::{Block, ShellPhase, ShellState};
 use crate::size::GridSize;
 use crate::transport::{LocalPty, Transport};
@@ -125,6 +126,8 @@ pub struct Pane {
     last_output: Arc<Mutex<Instant>>,
     agent_signal: Arc<Mutex<Option<AgentSignal>>>,
     shell: Arc<Mutex<ShellState>>,
+    /// Progreso del programa (OSC 9;4).
+    progress: Arc<Mutex<Option<Progress>>>,
     /// `ConPTY` pidió `win32-input-mode` (ver [`crate::keys::encode_key_for`]).
     win32_input: Arc<AtomicBool>,
 }
@@ -258,6 +261,7 @@ impl Pane {
         let agent_signal = Arc::new(Mutex::new(None));
         let shell = Arc::new(Mutex::new(ShellState::default()));
         let win32_input = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(Mutex::new(None));
         // También lo llama el hilo del modo 2026: `on_change` no tiene por qué ser `Sync`.
         let on_change: OnChange = Arc::new(Mutex::new(Box::new(on_change)));
         // Hay un hilo esperando que venza una actualización sincronizada (modo 2026).
@@ -265,6 +269,7 @@ impl Pane {
 
         {
             let win32_input = Arc::clone(&win32_input);
+            let progress = Arc::clone(&progress);
             let agent_signal = Arc::clone(&agent_signal);
             let shell = Arc::clone(&shell);
             let (emulator, transport, exited, title, clipboard, cwd, last_output) = (
@@ -310,10 +315,19 @@ impl Pane {
                                     if mark == crate::shell::ShellMark::PromptStart {
                                         emu.mouse_off_if_on();
                                     }
+                                    // Terminó el comando: su progreso también (aunque lo hayan
+                                    // interrumpido sin quitarlo).
+                                    if matches!(mark, crate::shell::ShellMark::CommandEnd(_)) {
+                                        *progress.lock().expect("mutex envenenado: otro hilo entró en pánico") = None;
+                                    }
                                     shell
                                         .lock()
                                         .expect("mutex envenenado: otro hilo entró en pánico")
                                         .apply(mark, emu.cursor_abs());
+                                }
+                                OscEvent::Progress(req) => {
+                                    let mut p = progress.lock().expect("mutex envenenado: otro hilo entró en pánico");
+                                    *p = req.apply(*p);
                                 }
                                 OscEvent::Agent(signal) => {
                                     *agent_signal
@@ -355,11 +369,20 @@ impl Pane {
             last_output,
             agent_signal,
             shell,
+            progress,
             win32_input,
         })
     }
 
     /// `ConPTY` pidió `win32-input-mode`: las teclas que VT no distingue se pueden mandar completas.
+    /// Progreso que informó el programa (OSC 9;4), si hay.
+    pub fn progress(&self) -> Option<Progress> {
+        *self
+            .progress
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+    }
+
     pub fn win32_input(&self) -> bool {
         self.win32_input.load(Ordering::SeqCst)
     }
@@ -1016,5 +1039,25 @@ mod tests {
         let block = pane.last_block().unwrap();
         assert_eq!(pane.block_text(&block).command, "echo hola");
         assert_eq!(pane.block_text(&block).output, "hola");
+    }
+
+    /// OSC 9;4 (progreso): se guarda, y al volver el prompt se quita aunque el programa no lo haya
+    /// hecho (un programa interrumpido no deja la barra colgada).
+    #[test]
+    fn el_progreso_se_ve_y_se_quita_al_volver_el_prompt() {
+        use crate::progress::Progress;
+        let mut opts = PaneOptions::default_shell(GridSize::new(100, 10));
+        opts.program = "powershell.exe".into();
+        opts.args.insert(1, "-NoProfile".into());
+        opts.cwd = Some(std::env::current_dir().unwrap());
+        let pane = Pane::spawn(&opts, || {}).unwrap();
+        assert!(wait_until(|| pane.prompt_input().is_some_and(|l| l.text.is_empty())));
+        assert_eq!(pane.progress(), None);
+        let cmd = "Write-Host -NoNewline ([char]27 + ']9;4;1;40' + [char]7); Start-Sleep -Milliseconds 1500";
+        pane.write(format!("{cmd}\r").as_bytes()).unwrap();
+        assert!(wait_until(|| pane.progress() == Some(Progress::Normal(40))));
+        let before = pane.shell_state().finished;
+        assert!(wait_until(|| pane.shell_state().finished > before));
+        assert_eq!(pane.progress(), None);
     }
 }

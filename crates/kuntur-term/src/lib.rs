@@ -11,6 +11,7 @@ pub mod osc;
 pub mod palette;
 pub mod pane;
 pub mod paste;
+pub mod progress;
 pub mod screen;
 pub mod shell;
 pub mod size;

@@ -103,6 +103,8 @@ pub struct Workspace {
     palette: Option<PaletteState>,
     /// Menú de un bloque (comando terminado) de una terminal, ver `block_menu_view.rs`.
     block_menu: Option<block_menu_view::BlockMenu>,
+    /// Progreso (OSC 9;4) en el botón de la barra de tareas; se crea en el primer dibujo.
+    taskbar: Option<crate::taskbar::Taskbar>,
     /// Foco del panel de la paleta: mientras está abierta, el teclado no llega a la terminal.
     focus: FocusHandle,
     /// Qué muestra el panel izquierdo.
@@ -215,6 +217,7 @@ impl Workspace {
             settings,
             palette: None,
             block_menu: None,
+            taskbar: None,
             focus: cx.focus_handle(),
             panel: PanelView::Agents,
             agent_filter: AgentFilter::All,
@@ -721,7 +724,7 @@ impl Workspace {
         });
         let view = self.new_terminal(opts, window, cx);
         let events = cx.subscribe_in(&view, window, |this, view, ev: &TerminalEvent, window, cx| match ev {
-            TerminalEvent::TitleChanged => cx.notify(),
+            TerminalEvent::TitleChanged | TerminalEvent::ProgressChanged => cx.notify(),
             TerminalEvent::Exited => {
                 let id = this.sessions.iter().find(|e| &e.value.view == view).map(|e| e.id);
                 if let Some(id) = id {
@@ -1625,6 +1628,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_taskbar(window, cx);
         let c = self.colors.clone();
         self.update_marquee(window, cx);
         let palette = self.palette.as_ref().map(|p| self.render_palette(p, cx));

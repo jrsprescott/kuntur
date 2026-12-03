@@ -5,12 +5,14 @@
 //! - OSC 133: marcas de integración de shell (`A` prompt, `B` entrada, `C` comando, `D;código`
 //!   fin), ver [`crate::shell`].
 //! - OSC 7501: estado de un agente, ver [`crate::agent_signal`].
+//! - OSC 9;4: progreso, ver [`crate::progress`].
 //!
 //! Terminadas en BEL (`0x07`) o ST (`ESC \`). El escáner no altera los bytes: solo mira el flujo
 //! antes de que llegue al emulador, y guarda estado porque una secuencia puede partirse entre lecturas.
 
 use crate::agent_signal::{AgentSignal, parse_7501};
 use crate::osc::OscScanner;
+use crate::progress::ProgressRequest;
 use crate::shell::ShellMark;
 
 /// Algo que el shell o un agente informó por OSC.
@@ -22,6 +24,8 @@ pub enum OscEvent {
     Mark(ShellMark),
     /// Estado de un agente (OSC 7501).
     Agent(AgentSignal),
+    /// Progreso (OSC 9;4).
+    Progress(ProgressRequest),
 }
 
 impl OscEvent {
@@ -29,6 +33,9 @@ impl OscEvent {
     pub fn parse(payload: &[u8]) -> Option<OscEvent> {
         if let Some(rest) = payload.strip_prefix(b"133;") {
             return ShellMark::parse(&String::from_utf8_lossy(rest)).map(OscEvent::Mark);
+        }
+        if let Some(req) = ProgressRequest::parse(payload) {
+            return Some(OscEvent::Progress(req));
         }
         if let Some(dir) = cwd_from_osc(payload) {
             return Some(OscEvent::Cwd(dir));

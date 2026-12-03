@@ -123,7 +123,7 @@ impl Workspace {
             self.new_terminal(opts, window, cx)
         };
         let events = cx.subscribe_in(&view, window, |this, view, ev: &TerminalEvent, window, cx| match ev {
-            TerminalEvent::TitleChanged => cx.notify(),
+            TerminalEvent::TitleChanged | TerminalEvent::ProgressChanged => cx.notify(),
             TerminalEvent::Exited => this.dock_exited(view, window, cx),
         });
         if let Some(e) = self.sessions.get_mut(id) {

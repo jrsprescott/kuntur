@@ -258,6 +258,7 @@ texts! {
     SearchOlder => "Anterior, más arriba (Enter)", "Previous, further up (Enter)";
     SearchNewer => "Siguiente, más abajo (Shift+Enter)", "Next, further down (Shift+Enter)";
     SearchClose => "Cerrar (Esc)", "Close (Esc)";
+    TipProgress => "Progreso", "Progress";
     // ── Bloques (comandos terminados) ──
     BlockCopyCommand => "Copiar comando", "Copy command";
     BlockCopyOutput => "Copiar salida", "Copy output";

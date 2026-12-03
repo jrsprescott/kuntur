@@ -19,6 +19,7 @@ mod monitor;
 mod notify;
 mod num;
 mod sessions;
+mod taskbar;
 mod terminal_view;
 mod theme_bridge;
 mod usage_format;
