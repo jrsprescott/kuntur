@@ -146,7 +146,12 @@ texts! {
     NotifyIntervalHint => "Por sesión; lo demás solo suma a la insignia", "Per session; the rest only adds to the badge";
     IntervalAlways => "Sin límite", "No limit";
     NotifyBackground => "Solo si Kuntur no está al frente", "Only when Kuntur is in the background";
-    SettingsKeys => "↑↓ elegir · ←→ cambiar · Enter alternar · Esc cerrar", "↑↓ select · ←→ change · Enter toggle · Esc close";
+    SettingsKeys => "Escribe para buscar · ↑↓ elegir · ←→ cambiar · Enter alternar · Esc cerrar", "Type to search · ↑↓ select · ←→ change · Enter toggle · Esc close";
+    // Configuración como los Ajustes de macOS (barra lateral con buscador y secciones).
+    SectionTerminal => "Terminal", "Terminal";
+    SettingsSearch => "Buscar", "Search";
+    SettingsResults => "Resultados", "Results";
+    SettingsNoResults => "Ninguna opción coincide con", "No setting matches";
     // ── Menú del árbol de archivos (como el Explorer de VS Code) ──
     MenuOpen => "Abrir", "Open";
     MenuOpenPreview => "Abrir vista previa", "Open Preview";

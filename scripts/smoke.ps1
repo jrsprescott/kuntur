@@ -128,6 +128,11 @@ param(
     [ValidateSet('', 'list', 'probar', 'linea')][string]$Mcp = '',
     # Panel "Configuración" (ajustes v0.2) abierto; 'es' / 'en' además fijan el idioma (sin guardar).
     [ValidateSet('', 'open', 'es', 'en')][string]$Settings = '',
+    # Con -Settings: sección elegida en la barra lateral (por el comienzo de su nombre en español:
+    # 'apariencia', 'terminal', 'notificaciones', 'idioma', 'actualizaciones').
+    [string]$SettingsSection = '',
+    # Con -Settings: texto escrito en el buscador de la barra lateral.
+    [string]$SettingsQuery = '',
     # Captura lo que se ve en la pantalla (con Mica y el borde de DWM) en vez de PrintWindow, que
     # no incluye el fondo del sistema. La ventana de prueba pasa a "siempre visible" para que nada la
     # tape (se cierra enseguida).
@@ -223,6 +228,8 @@ if ($HooksInstall) {
 if ($Dock -and $DockCommands.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_DOCK_INPUT = ($DockCommands -join '\n') }
 if ($Connections) { $smokeEnv.KUNTUR_SMOKE_CONNECTIONS = $Connections }
 if ($Settings) { $smokeEnv.KUNTUR_SMOKE_SETTINGS = $Settings }
+if ($SettingsSection) { $smokeEnv.KUNTUR_SMOKE_SETTINGS_SECTION = $SettingsSection }
+if ($SettingsQuery) { $smokeEnv.KUNTUR_SMOKE_SETTINGS_QUERY = $SettingsQuery }
 if ($Effect) { $smokeEnv.KUNTUR_SMOKE_EFFECT = $Effect }
 if ($LocalAi) { $smokeEnv.KUNTUR_SMOKE_LOCAL_AI = $LocalAi }
 if ($PasteImage) {
