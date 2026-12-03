@@ -161,6 +161,8 @@ pub struct Pane {
     progress: Arc<Mutex<Option<Progress>>>,
     /// `ConPTY` pidió `win32-input-mode` (ver [`crate::keys::encode_key_for`]).
     win32_input: Arc<AtomicBool>,
+    /// Sonó la campana (BEL) y la UI todavía no lo vio.
+    bell: Arc<AtomicBool>,
 }
 
 /// El transporte es un `dyn Transport`: se muestra si el programa sigue vivo y su carpeta.
@@ -185,14 +187,17 @@ struct Outputs {
     transport: Arc<dyn Transport>,
     clipboard: Arc<Mutex<Option<String>>>,
     title: Arc<Mutex<Option<String>>>,
+    bell: Arc<AtomicBool>,
 }
 
-/// Atiende los eventos del emulador: respuestas al programa, portapapeles (OSC 52) y título.
+/// Atiende los eventos del emulador: respuestas al programa, portapapeles (OSC 52), título y
+/// campana.
 fn dispatch_events(
     events: Vec<Event>,
     transport: &Arc<dyn Transport>,
     clipboard: &Mutex<Option<String>>,
     title: &Mutex<Option<String>>,
+    bell: &AtomicBool,
 ) {
     for event in events {
         match event {
@@ -206,6 +211,7 @@ fn dispatch_events(
             Event::Title(t) => {
                 *title.lock().expect("mutex envenenado: otro hilo entró en pánico") = Some(t);
             }
+            Event::Bell => bell.store(true, Ordering::SeqCst),
             _ => {}
         }
     }
@@ -231,7 +237,7 @@ fn watch_sync(emulator: Arc<Mutex<Emulator>>, armed: &Arc<AtomicBool>, out: Outp
                 }
                 emu.take_events()
             };
-            dispatch_events(events, &out.transport, &out.clipboard, &out.title);
+            dispatch_events(events, &out.transport, &out.clipboard, &out.title, &out.bell);
             notify(&on_change);
         }
         flag.store(false, Ordering::SeqCst);
@@ -293,6 +299,7 @@ impl Pane {
         let shell = Arc::new(Mutex::new(ShellState::default()));
         let win32_input = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(Mutex::new(None));
+        let bell = Arc::new(AtomicBool::new(false));
         // También lo llama el hilo del modo 2026: `on_change` no tiene por qué ser `Sync`.
         let on_change: OnChange = Arc::new(Mutex::new(Box::new(on_change)));
         // Hay un hilo esperando que venza una actualización sincronizada (modo 2026).
@@ -303,6 +310,7 @@ impl Pane {
             let progress = Arc::clone(&progress);
             let agent_signal = Arc::clone(&agent_signal);
             let shell = Arc::clone(&shell);
+            let bell = Arc::clone(&bell);
             let (emulator, transport, exited, title, clipboard, cwd, last_output) = (
                 Arc::clone(&emulator),
                 Arc::clone(&transport),
@@ -376,13 +384,14 @@ impl Pane {
                                     transport: Arc::clone(&transport),
                                     clipboard: Arc::clone(&clipboard),
                                     title: Arc::clone(&title),
+                                    bell: Arc::clone(&bell),
                                 },
                                 Arc::clone(&on_change),
                             );
                         }
                         emu.take_events()
                     };
-                    dispatch_events(events, &transport, &clipboard, &title);
+                    dispatch_events(events, &transport, &clipboard, &title, &bell);
                     notify(&on_change);
                 }
                 exited.store(true, Ordering::SeqCst);
@@ -402,7 +411,13 @@ impl Pane {
             shell,
             progress,
             win32_input,
+            bell,
         })
+    }
+
+    /// ¿Sonó la campana desde la última vez que se preguntó?
+    pub fn take_bell(&self) -> bool {
+        self.bell.swap(false, Ordering::SeqCst)
     }
 
     /// `ConPTY` pidió `win32-input-mode`: las teclas que VT no distingue se pueden mandar completas.
@@ -693,6 +708,34 @@ mod transport_tests {
             thread::sleep(Duration::from_millis(10));
         }
         false
+    }
+
+    /// BEL (`\a`) suelto es la campana: se avisa una vez (la UI parpadea). El BEL que cierra un OSC
+    /// (título, carpeta) no cuenta.
+    #[test]
+    fn la_campana_se_avisa_una_vez() {
+        let rec = Arc::new(Recorder::default());
+        let salida = b"\x1b]0;titulo\x07listo\x07".to_vec();
+        let pane = Pane::with_transport(
+            Arc::<Recorder>::clone(&rec),
+            Box::new(std::io::Cursor::new(salida)),
+            GridSize::new(80, 24),
+            || {},
+        )
+        .unwrap();
+        assert!(wait(|| pane.has_exited()));
+        assert!(pane.take_bell(), "sonó la campana");
+        assert!(!pane.take_bell(), "ya se avisó");
+
+        let sin_campana = Pane::with_transport(
+            Arc::<Recorder>::clone(&rec),
+            Box::new(std::io::Cursor::new(b"\x1b]0;solo titulo\x07".to_vec())),
+            GridSize::new(80, 24),
+            || {},
+        )
+        .unwrap();
+        assert!(wait(|| sin_campana.has_exited()));
+        assert!(!sin_campana.take_bell());
     }
 
     #[test]

@@ -1,3 +1,4 @@
+mod attention;
 mod blocks;
 mod cursor;
 pub use blocks::BlockEvent;
@@ -175,6 +176,8 @@ pub struct TerminalView {
     ime_cursor: Option<(usize, usize)>,
     /// Deslizamiento del cursor entre celdas (ver `cursor.rs`).
     cursor_slide: cursor::CursorSlide,
+    /// Campana visual y atenuado sin foco (ver `attention.rs`).
+    attention: attention::Attention,
     ime_metrics: Option<Metrics>,
     /// Buscar en la salida (Ctrl+Shift+F), ver `search_bar.rs`.
     search: Option<search_bar::SearchBar>,
@@ -258,6 +261,7 @@ impl TerminalView {
             marked: None,
             ime_cursor: None,
             cursor_slide: cursor::CursorSlide::default(),
+            attention: attention::Attention::default(),
             ime_metrics: None,
             search: None,
             _pump: pump,
@@ -779,6 +783,8 @@ impl Render for TerminalView {
         let search_bar = self.render_search_bar(cx);
         let link_status = self.render_link_status();
         let scrollbar = self.render_scrollbar(cx);
+        self.check_bell(cx);
+        let attention = self.render_attention(focused, cx);
         self.ime_cursor = screen.cursor;
         self.ime_metrics = Some(metrics);
         // El cursor viaja a su celda nueva; mientras viaja se pide otro cuadro.
@@ -873,6 +879,7 @@ impl Render for TerminalView {
                 .flex_1()
                 .min_h_0(),
             )
+            .children(attention)
             .children(scrollbar)
             .children(search_bar)
             .children(link_status)
