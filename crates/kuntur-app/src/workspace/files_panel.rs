@@ -1948,7 +1948,7 @@ impl Workspace {
                         anchored()
                             .position(menu.position)
                             .snap_to_window_with_margin(px(8.))
-                            .child(list),
+                            .child(crate::motion::appear(list, "file-menu-appear")),
                     )
                     .children(share),
             )
@@ -2145,7 +2145,7 @@ fn menu_panel(c: &UiColors) -> Div {
         .border_1()
         .border_color(c.border)
         .bg(c.popover)
-        .shadow_lg()
+        .shadow(crate::motion::popover_shadow(c.light))
         .text_size(px(12.5))
         .text_color(c.text)
         .occlude()

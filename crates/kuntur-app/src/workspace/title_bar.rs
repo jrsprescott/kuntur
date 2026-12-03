@@ -328,28 +328,7 @@ impl Workspace {
             .find(|e| e.id == id)
             .and_then(|e| Self::session_title(&e.value.view, cx));
         let remote = self.remote_label(id);
-        let tip: SharedString = {
-            let mut parts = vec![name.to_string()];
-            parts.extend(remote.clone());
-            // El título completo (si la pestaña ya lo muestra, no se repite).
-            parts.extend(title.filter(|t| t != name));
-            match alerts {
-                0 => {}
-                1 => parts.push(crate::i18n::t(crate::i18n::T::TipOneAlert).into()),
-                n => parts.push(format!("{n} {}", crate::i18n::t(crate::i18n::T::TipAlerts))),
-            }
-            match progress {
-                Some(Progress::Normal(n) | Progress::Error(n) | Progress::Paused(n)) => {
-                    parts.push(format!("{} {n} %", crate::i18n::t(crate::i18n::T::TipProgress)));
-                }
-                Some(Progress::Indeterminate) => parts.push(crate::i18n::t(crate::i18n::T::TipProgress).into()),
-                None => {}
-            }
-            if index < 9 {
-                parts.push(format!("Ctrl+{}", index + 1));
-            }
-            parts.join(" · ").into()
-        };
+        let tip = tab_tip(name, remote.clone(), title, alerts, progress, index);
 
         let drag = TabDrag {
             id,
@@ -360,7 +339,7 @@ impl Workspace {
         };
         let accent = c.accent;
 
-        h_flex()
+        let tab = h_flex()
             .id(("tab", id))
             .group(group.clone())
             .relative()
@@ -467,9 +446,45 @@ impl Workspace {
                     }))
                     .child(Icon::new(IconName::Close).size(px(12.))),
             )
-            .when_some(progress, |this, p| this.child(progress_bar(c, p)))
-            .into_any_element()
+            .when_some(progress, |this, p| this.child(progress_bar(c, p)));
+        // La pestaña recién elegida enciende su fondo con un fundido corto.
+        if is_active {
+            crate::motion::highlight(tab, ("tab-highlight", id), c.surface_2).into_any_element()
+        } else {
+            tab.into_any_element()
+        }
     }
+}
+
+/// Texto de ayuda de una pestaña: nombre, conexión, título completo, alertas, progreso y atajo.
+fn tab_tip(
+    name: &str,
+    remote: Option<String>,
+    title: Option<String>,
+    alerts: u32,
+    progress: Option<Progress>,
+    index: usize,
+) -> SharedString {
+    let mut parts = vec![name.to_string()];
+    parts.extend(remote);
+    // El título completo (si la pestaña ya lo muestra, no se repite).
+    parts.extend(title.filter(|t| t != name));
+    match alerts {
+        0 => {}
+        1 => parts.push(crate::i18n::t(crate::i18n::T::TipOneAlert).into()),
+        n => parts.push(format!("{n} {}", crate::i18n::t(crate::i18n::T::TipAlerts))),
+    }
+    match progress {
+        Some(Progress::Normal(n) | Progress::Error(n) | Progress::Paused(n)) => {
+            parts.push(format!("{} {n} %", crate::i18n::t(crate::i18n::T::TipProgress)));
+        }
+        Some(Progress::Indeterminate) => parts.push(crate::i18n::t(crate::i18n::T::TipProgress).into()),
+        None => {}
+    }
+    if index < 9 {
+        parts.push(format!("Ctrl+{}", index + 1));
+    }
+    parts.join(" · ").into()
 }
 
 /// Raya de progreso (OSC 9;4) al pie de una pestaña: color por estado y largo por porcentaje
@@ -699,7 +714,7 @@ impl Workspace {
             .border_1()
             .border_color(c.border)
             .rounded(px(8.))
-            .shadow_lg()
+            .shadow(crate::motion::popover_shadow(c.light))
             .occlude()
             .text_color(c.text)
             .font_family(self.ui_font.clone())
@@ -765,7 +780,7 @@ impl Workspace {
                         anchored()
                             .position(menu.position)
                             .snap_to_window_with_margin(px(8.))
-                            .child(list),
+                            .child(crate::motion::appear(list, "tab-menu-appear")),
                     ),
             )
             .with_priority(2)

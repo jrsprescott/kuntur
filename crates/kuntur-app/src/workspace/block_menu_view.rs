@@ -235,7 +235,7 @@ impl Workspace {
             .border_1()
             .border_color(c.border)
             .rounded(px(8.))
-            .shadow_lg()
+            .shadow(crate::motion::popover_shadow(c.light))
             .occlude()
             .text_size(px(12.5))
             .text_color(c.text)
@@ -264,7 +264,7 @@ impl Workspace {
                         this.block_menu = None;
                         cx.notify();
                     }))
-                    .child(panel),
+                    .child(crate::motion::appear(panel, "block-menu-appear")),
             )
             .with_priority(2)
             .into_any_element(),

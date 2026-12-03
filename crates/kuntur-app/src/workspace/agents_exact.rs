@@ -726,7 +726,7 @@ impl Workspace {
                         .bg(c.popover)
                         .border_1()
                         .border_color(c.border)
-                        .shadow_lg()
+                        .shadow(crate::motion::popover_shadow(c.light))
                         .text_size(px(12.))
                         .text_color(c.text)
                         .child(text.clone()),
@@ -858,7 +858,7 @@ impl Workspace {
             .border_1()
             .border_color(c.border)
             .rounded(px(10.))
-            .shadow_lg()
+            .shadow(crate::motion::popover_shadow(c.light))
             .overflow_hidden()
             .occlude()
             .child(
@@ -893,7 +893,7 @@ impl Workspace {
                 .pt(px(40.))
                 .bg(hsla(0., 0., 0., 0.25))
                 .occlude()
-                .child(panel),
+                .child(crate::motion::appear(panel, "exact-appear")),
         )
         .with_priority(2)
         .into_any_element()

@@ -1559,7 +1559,7 @@ impl Workspace {
             .border_1()
             .border_color(c.border)
             .rounded(px(10.))
-            .shadow_lg()
+            .shadow(crate::motion::popover_shadow(c.light))
             .overflow_hidden()
             .occlude()
             .font_family(self.ui_font.clone())
@@ -1583,7 +1583,7 @@ impl Workspace {
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| this.close_palette(window, cx)),
                 )
-                .child(panel),
+                .child(crate::motion::appear(panel, "palette-appear")),
         )
         .with_priority(1)
         .into_any_element()

@@ -89,6 +89,8 @@ pub struct UiColors {
     pub hover: Hsla,
     /// Fondo del área de terminal (con alfa: deja ver el degradado de la ventana).
     pub terminal: Hsla,
+    /// Tema claro (sombras más suaves; ver `motion::popover_shadow`).
+    pub light: bool,
 }
 
 impl UiColors {
@@ -125,6 +127,7 @@ impl UiColors {
             error: to_hsla(ui.error),
             hover: to_hsla(with_alpha(ui.text, 0.07)),
             terminal: to_hsla(ui.terminal_bg),
+            light: t.is_light(),
         }
     }
 }

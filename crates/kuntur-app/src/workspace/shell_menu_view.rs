@@ -73,7 +73,7 @@ impl Workspace {
             .border_1()
             .border_color(c.border)
             .rounded(px(8.))
-            .shadow_lg()
+            .shadow(crate::motion::popover_shadow(c.light))
             .occlude()
             .text_color(c.text)
             .font_family(self.ui_font.clone())
@@ -111,7 +111,7 @@ impl Workspace {
                         anchored()
                             .position(position)
                             .snap_to_window_with_margin(px(8.))
-                            .child(list),
+                            .child(crate::motion::appear(list, "shell-menu-appear")),
                     ),
             )
             .with_priority(2)
