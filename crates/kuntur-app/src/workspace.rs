@@ -1651,11 +1651,8 @@ impl Workspace {
             .px(px(12.))
             .gap(px(12.))
             .items_center()
-            // Mismo fondo que la terminal: sin él se ve el degradado de la ventana sin oscurecer
-            // (en Blue, una franja más clara que el resto).
-            .bg(c.terminal)
-            .border_t_1()
-            .border_color(c.border)
+            // El marco de la ventana (como el panel lateral): la terminal es la tarjeta de encima.
+            .bg(c.surface)
             .text_size(px(11.))
             .text_color(c.muted)
             .child(

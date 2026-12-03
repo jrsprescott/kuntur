@@ -57,6 +57,23 @@ pub fn highlight<E: Styled + IntoElement + 'static>(
     )
 }
 
+/// Esquinas de la tarjeta de la terminal (y de su vista, que pinta su propio fondo).
+pub const CARD_RADIUS: f32 = 10.0;
+/// Separación entre la tarjeta y los bordes del área central.
+pub const CARD_GAP: f32 = 8.0;
+
+/// Sombra de la tarjeta de la terminal: baja y suave (los menús flotan más alto).
+pub fn card_shadow(light: bool) -> Vec<BoxShadow> {
+    let k = if light { 0.08 } else { 0.3 };
+    vec![BoxShadow {
+        color: hsla(0.0, 0.0, 0.0, k),
+        offset: point(px(0.0), px(4.0)),
+        blur_radius: px(16.0),
+        spread_radius: px(-2.0),
+        inset: false,
+    }]
+}
+
 /// Sombra en dos capas de lo que flota sobre la ventana, como macOS: una cercana y nítida que marca
 /// el borde y otra lejana y difusa que da altura. Más suave sobre un tema claro.
 pub fn popover_shadow(light: bool) -> Vec<BoxShadow> {
@@ -113,6 +130,7 @@ fn system_reduce_motion() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_kit::Pixels;
 
     #[test]
     fn la_variable_de_entorno_manda_sobre_el_sistema() {
@@ -139,6 +157,20 @@ mod tests {
         assert!((faded(c, 0.5).a - 0.2).abs() < f32::EPSILON);
         assert!((faded(c, 1.3).a - 0.4).abs() < f32::EPSILON, "no pasa de su opacidad");
         assert!((faded(c, 0.5).h - c.h).abs() < f32::EPSILON);
+    }
+
+    /// La tarjeta de la terminal está más baja que los menús: su sombra es más corta y suave,
+    /// así un menú abierto encima se ve por delante.
+    #[test]
+    fn la_tarjeta_flota_menos_que_los_menus() {
+        for light in [false, true] {
+            let card = card_shadow(light);
+            let menu = popover_shadow(light);
+            let max_blur = |s: &[BoxShadow]| s.iter().map(|b| b.blur_radius).fold(px(0.0), Pixels::max);
+            let max_alpha = |s: &[BoxShadow]| s.iter().map(|b| b.color.a).fold(0.0, f32::max);
+            assert!(max_blur(&card) < max_blur(&menu));
+            assert!(max_alpha(&card) <= max_alpha(&menu));
+        }
     }
 
     #[test]

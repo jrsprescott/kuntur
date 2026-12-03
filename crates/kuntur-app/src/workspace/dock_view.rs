@@ -238,9 +238,16 @@ impl Workspace {
             view.update(cx, |v, cx| v.set_split(split, cx));
         }
 
-        v_flex()
+        let c = &self.colors;
+        // La terminal (y la acoplada) es una tarjeta redondeada que flota sobre el fondo de la
+        // ventana, con margen alrededor (como macOS y Warp): ahí se ve el degradado o Mica.
+        let card = v_flex()
             .id("terminals")
             .size_full()
+            .rounded(px(crate::motion::CARD_RADIUS))
+            .border_1()
+            .border_color(c.border)
+            .shadow(crate::motion::card_shadow(c.light))
             // Arrastre del separador: los límites del área dan la proporción.
             .on_drag_move(cx.listener(move |this, ev: &DragMoveEvent<DockDrag>, _, cx| {
                 let b = ev.bounds;
@@ -256,7 +263,15 @@ impl Workspace {
             }))
             .children(self.render_remote_banner(id, cx))
             .child(main)
-            .children(dock)
+            .children(dock);
+        div()
+            .size_full()
+            .bg(c.surface)
+            .pt(px(2.))
+            .pr(px(crate::motion::CARD_GAP))
+            .pb(px(crate::motion::CARD_GAP))
+            .pl(px(crate::motion::CARD_GAP))
+            .child(card)
             .into_any_element()
     }
 

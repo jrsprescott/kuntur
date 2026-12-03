@@ -807,6 +807,8 @@ impl Render for TerminalView {
             .flex()
             .flex_col()
             .bg(bg)
+            // Dentro de la tarjeta redondeada del área central (ver `dock_view`).
+            .rounded(px(crate::motion::CARD_RADIUS))
             // Aire alrededor del texto; la grilla se calcula con el tamaño real del lienzo.
             .pl(px(12.))
             // A la derecha, lugar para la barra de desplazamiento.
