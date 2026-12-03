@@ -63,6 +63,8 @@ param(
     [switch]$PaletteRename,
     # -TabMenu abre el menú del clic derecho de la pestaña activa (Renombrar…, Cerrar pestaña).
     [switch]$TabMenu,
+    # -ShellMenu abre el menú de shells del botón "+" (PowerShell 7, cmd, Git Bash, WSL…).
+    [switch]$ShellMenu,
     # Panel izquierdo: completo, compacto (solo íconos) o en "Archivos". Vacío = el de la configuración.
     [ValidateSet('', 'full', 'compact', 'files')][string]$Panel = '',
     # Abre "Uso de agentes" con datos SINTÉTICOS (nunca el historial real) en ese período.
@@ -193,6 +195,7 @@ if ($Theme) { $smokeEnv.KUNTUR_SMOKE_THEME = $Theme }
 if ($Palette -or $PaletteQuery -or $PaletteRename) { $smokeEnv.KUNTUR_SMOKE_PALETTE = $(if ($PaletteRename) { 'rename' } else { '1' }) }
 if ($PaletteQuery) { $smokeEnv.KUNTUR_SMOKE_PALETTE_QUERY = $PaletteQuery }
 if ($TabMenu) { $smokeEnv.KUNTUR_SMOKE_TAB_MENU = '1' }
+if ($ShellMenu) { $smokeEnv.KUNTUR_SMOKE_SHELL_MENU = '1' }
 if ($Panel) { $smokeEnv.KUNTUR_SMOKE_PANEL = $Panel }
 if ($Usage) { $smokeEnv.KUNTUR_SMOKE_USAGE = $Usage }
 if ($Audit -or $AuditQuery) { $smokeEnv.KUNTUR_SMOKE_AUDIT = $(if ($AuditQuery) { $AuditQuery } else { ' ' }) }

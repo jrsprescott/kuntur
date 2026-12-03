@@ -177,12 +177,7 @@ pub fn shell_label(shell: Option<&str>) -> String {
             _ => "Terminal".into(),
         };
     };
-    let file = program.trim_matches('"').rsplit(['\\', '/']).next().unwrap_or(program);
-    let first = file.split_whitespace().next().unwrap_or(file);
-    let stem = match first.len().checked_sub(4) {
-        Some(i) if first.is_char_boundary(i) && first[i..].eq_ignore_ascii_case(".exe") => &first[..i],
-        _ => first,
-    };
+    let stem = kuntur_agents::program_stem(program);
     match stem.to_ascii_lowercase().as_str() {
         "pwsh" | "powershell" => "PowerShell".into(),
         "wsl" => "WSL".into(),
@@ -258,6 +253,9 @@ mod tests {
         assert_eq!(shell_label(Some("/bin/zsh")), "zsh");
         assert_eq!(shell_label(Some("/usr/bin/fish -l")), "fish");
         assert_eq!(shell_label(Some("wsl.exe")), "WSL");
+        assert_eq!(shell_label(Some("wsl.exe -d Debian")), "WSL");
+        let git_bash = r#""C:\Program Files\Git\bin\bash.exe" --login -i"#;
+        assert_eq!(shell_label(Some(git_bash)), "bash");
         assert_eq!(shell_label(Some("nushell-raro")), "nushell-raro");
         if cfg!(windows) {
             assert_eq!(shell_label(None), "PowerShell");

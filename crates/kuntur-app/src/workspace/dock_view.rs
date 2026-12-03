@@ -22,18 +22,8 @@ impl Render for DockDrag {
 
 impl Workspace {
     /// Opciones del PTY para un shell (`None` = el predeterminado) en una carpeta.
-    pub(super) fn pane_options(shell: Option<String>, cwd: Option<PathBuf>) -> PaneOptions {
-        let size = GridSize::new(100, 30);
-        let mut opts = match shell {
-            Some(program) => PaneOptions {
-                program,
-                args: Vec::new(),
-                cwd: None,
-                size,
-                env: Vec::new(),
-            },
-            None => PaneOptions::default_shell(size),
-        };
+    pub(super) fn pane_options(shell: Option<&str>, cwd: Option<PathBuf>) -> PaneOptions {
+        let mut opts = PaneOptions::for_shell(shell, GridSize::new(100, 30));
         opts.cwd = cwd;
         opts
     }
@@ -119,7 +109,7 @@ impl Workspace {
             // actual.
             let here = self.session_worktree(id).or_else(|| entry.value.view.read(cx).cwd());
             let cwd = start_dir(here, self.home.as_deref());
-            let opts = Self::pane_options(entry.value.shell.clone(), cwd);
+            let opts = Self::pane_options(entry.value.shell.as_deref(), cwd);
             self.new_terminal(opts, window, cx)
         };
         let events = cx.subscribe_in(&view, window, |this, view, ev: &TerminalEvent, window, cx| match ev {

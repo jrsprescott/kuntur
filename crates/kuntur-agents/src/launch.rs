@@ -17,14 +17,30 @@ impl ShellFlavor {
         let Some(program) = program else {
             return ShellFlavor::PowerShell;
         };
-        let file = program.trim().rsplit(['\\', '/']).next().unwrap_or(program);
-        let base = file.to_ascii_lowercase();
-        let base = base.strip_suffix(".exe").unwrap_or(&base);
-        match base {
+        match program_stem(program).to_ascii_lowercase().as_str() {
             "pwsh" | "powershell" => ShellFlavor::PowerShell,
             "cmd" => ShellFlavor::Cmd,
             _ => ShellFlavor::Posix,
         }
+    }
+}
+
+/// Nombre del ejecutable de la línea de comando de un shell, sin carpeta ni `.exe`:
+/// `"C:\Program Files\Git\bin\bash.exe" --login -i` → `bash`, `wsl.exe -d Debian` → `wsl`. Una ruta
+/// sin comillas que termina en `.exe` (configuraciones anteriores) se toma entera.
+pub fn program_stem(line: &str) -> &str {
+    let line = line.trim();
+    let program = if let Some(rest) = line.strip_prefix('"') {
+        rest.split('"').next().unwrap_or(rest)
+    } else if line.to_ascii_lowercase().ends_with(".exe") {
+        line
+    } else {
+        line.split_whitespace().next().unwrap_or(line)
+    };
+    let file = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    match file.len().checked_sub(4) {
+        Some(i) if file.is_char_boundary(i) && file[i..].eq_ignore_ascii_case(".exe") => &file[..i],
+        _ => file,
     }
 }
 
@@ -87,6 +103,15 @@ mod tests {
         assert_eq!(ShellFlavor::from_program(Some("cmd.exe")), ShellFlavor::Cmd);
         assert_eq!(ShellFlavor::from_program(Some("wsl.exe")), ShellFlavor::Posix);
         assert_eq!(ShellFlavor::from_program(Some("/bin/bash")), ShellFlavor::Posix);
+        // Líneas de comando del menú de shells: ruta entre comillas y argumentos.
+        let pwsh7 = r#""C:\Program Files\PowerShell\7\pwsh.exe""#;
+        assert_eq!(ShellFlavor::from_program(Some(pwsh7)), ShellFlavor::PowerShell);
+        assert_eq!(
+            ShellFlavor::from_program(Some("powershell.exe -NoProfile")),
+            ShellFlavor::PowerShell
+        );
+        assert_eq!(ShellFlavor::from_program(Some("cmd.exe /k")), ShellFlavor::Cmd);
+        assert_eq!(ShellFlavor::from_program(Some("wsl.exe -d Debian")), ShellFlavor::Posix);
     }
 
     #[test]

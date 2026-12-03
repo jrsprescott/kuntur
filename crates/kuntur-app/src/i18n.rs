@@ -259,6 +259,9 @@ texts! {
     SearchNewer => "Siguiente, más abajo (Shift+Enter)", "Next, further down (Shift+Enter)";
     SearchClose => "Cerrar (Esc)", "Close (Esc)";
     TipProgress => "Progreso", "Progress";
+    TipNewSessionShell => "Nueva sesión con otro shell…", "New session with another shell…";
+    ShellMenuTitle => "Nueva sesión con", "New session with";
+    ShellMenuSearching => "Buscando shells…", "Looking for shells…";
     // ── Bloques (comandos terminados) ──
     BlockCopyCommand => "Copiar comando", "Copy command";
     BlockCopyOutput => "Copiar salida", "Copy output";

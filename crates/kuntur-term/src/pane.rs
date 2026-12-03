@@ -20,7 +20,7 @@ use crate::size::GridSize;
 use crate::transport::{LocalPty, Transport};
 
 /// Qué programa abrir en el panel.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PaneOptions {
     pub program: String,
     pub args: Vec<String>,
@@ -52,6 +52,35 @@ impl PaneOptions {
         }
         #[cfg(windows)]
         Self::powershell(size)
+    }
+
+    /// Opciones para la línea de comando del shell de una sesión (`None` = el predeterminado). Ver
+    /// [`crate::shells`].
+    pub fn for_shell(line: Option<&str>, size: GridSize) -> Self {
+        let Some(line) = line.map(str::trim).filter(|l| !l.is_empty()) else {
+            return Self::default_shell(size);
+        };
+        let (program, args) = crate::shells::program_and_args(line, std::path::Path::is_file);
+        // Un PowerShell sin argumentos propios: con la integración (OSC 133, carpeta).
+        #[cfg(windows)]
+        {
+            let stem = std::path::Path::new(&program)
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_ascii_lowercase());
+            if args.is_empty() && matches!(stem.as_deref(), Some("pwsh" | "powershell")) {
+                return Self {
+                    program,
+                    ..Self::powershell(size)
+                };
+            }
+        }
+        Self {
+            program,
+            args,
+            cwd: None,
+            size,
+            env: Vec::new(),
+        }
     }
 
     #[cfg(windows)]
@@ -800,6 +829,39 @@ mod tests {
             "la secuencia no se ve en pantalla"
         );
         assert!(pane.last_output_age() < Duration::from_secs(10));
+    }
+
+    /// El shell elegido en el menú: cualquier PowerShell sin argumentos lleva la integración (OSC
+    /// 133 y carpeta); los demás, su línea tal cual.
+    #[cfg(windows)]
+    #[test]
+    fn opciones_para_el_shell_elegido() {
+        let size = GridSize::new(80, 24);
+        let o = PaneOptions::for_shell(Some("pwsh.exe"), size);
+        assert_eq!(o.program, "pwsh.exe");
+        assert!(o.args.iter().any(|a| a == "-NoExit"));
+        let o = PaneOptions::for_shell(Some(r#""C:\Program Files\PowerShell\7\pwsh.exe""#), size);
+        assert_eq!(o.program, r"C:\Program Files\PowerShell\7\pwsh.exe");
+        assert!(o.args.iter().any(|a| a == "-NoExit"));
+        let o = PaneOptions::for_shell(Some("wsl.exe -d Ubuntu"), size);
+        assert_eq!(o.program, "wsl.exe");
+        assert_eq!(o.args, ["-d", "Ubuntu"]);
+        let o = PaneOptions::for_shell(Some("powershell.exe -NoProfile"), size);
+        assert_eq!(o.args, ["-NoProfile"], "con argumentos propios, se respetan");
+        assert_eq!(PaneOptions::for_shell(None, size), PaneOptions::default_shell(size));
+        assert_eq!(
+            PaneOptions::for_shell(Some("  "), size),
+            PaneOptions::default_shell(size)
+        );
+    }
+
+    /// Una línea del menú de shells con argumentos abre el programa con ellos.
+    #[cfg(windows)]
+    #[test]
+    fn abre_un_shell_desde_su_linea_de_comando() {
+        let opts = PaneOptions::for_shell(Some("cmd.exe /k echo hola-desde-cmd"), GridSize::new(80, 10));
+        let pane = Pane::spawn(&opts, || {}).unwrap();
+        assert!(wait_until(|| pane.with_emulator(|e| e.contains_text("hola-desde-cmd"))));
     }
 
     #[test]

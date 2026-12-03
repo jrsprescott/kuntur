@@ -234,17 +234,7 @@ impl Workspace {
                             .overflow_x_scroll()
                             .children(tabs),
                     )
-                    .child(
-                        div().flex_shrink_0().ml(px(4.)).child(
-                            icon_button(
-                                "new-session",
-                                IconName::Plus,
-                                c,
-                                crate::i18n::t(crate::i18n::T::TipNewSession),
-                            )
-                            .on_click(cx.listener(|this, _, window, cx| this.new_session(window, cx))),
-                        ),
-                    )
+                    .child(self.render_new_session_buttons(cx))
                     // Espacio libre: arrastra la ventana.
                     .child(div().flex_1().min_w(px(24.)).h_full())
                     .child(
@@ -606,6 +596,43 @@ pub(super) fn state_dot(c: &UiColors, state: AgentState, size: f32) -> Div {
         AgentState::Working => c.accent,
         AgentState::Waiting => c.warn,
     })
+}
+
+impl Workspace {
+    /// "+" (sesión con el shell predeterminado; clic derecho: elegir) y la flecha del menú de shells.
+    fn render_new_session_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = &self.colors;
+        h_flex()
+            .flex_shrink_0()
+            .ml(px(4.))
+            .child(
+                icon_button(
+                    "new-session",
+                    IconName::Plus,
+                    c,
+                    crate::i18n::t(crate::i18n::T::TipNewSession),
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.new_session(window, cx)))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.open_shell_menu(ev.position, cx);
+                    }),
+                ),
+            )
+            .child(
+                icon_button(
+                    "new-session-shell",
+                    IconName::ChevronDown,
+                    c,
+                    crate::i18n::t(crate::i18n::T::TipNewSessionShell),
+                )
+                .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                    this.open_shell_menu(ev.position(), cx);
+                })),
+            )
+    }
 }
 
 /// Menú del clic derecho en una pestaña.
