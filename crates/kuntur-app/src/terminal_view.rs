@@ -1,6 +1,7 @@
 mod attention;
 mod blocks;
 mod cursor;
+mod fold_anim;
 pub use blocks::{BlockEvent, BlockFold};
 pub(crate) mod ghost;
 mod image_bar;
@@ -179,6 +180,8 @@ pub struct TerminalView {
     cursor_slide: cursor::CursorSlide,
     /// Línea absoluta de cada fila en el último cuadro (con comandos plegados no son seguidas).
     view_lines: Vec<Option<i64>>,
+    /// Comando que se está plegando o desplegando (ver `fold_anim.rs`).
+    fold_anim: Option<fold_anim::FoldAnim>,
     /// Etiquetas de plegado del último cuadro y próximo redibujo de un comando en curso.
     fold_hits: blocks::FoldHits,
     block_tick: Option<std::time::Instant>,
@@ -268,6 +271,7 @@ impl TerminalView {
             ime_cursor: None,
             cursor_slide: cursor::CursorSlide::default(),
             view_lines: Vec::new(),
+            fold_anim: None,
             fold_hits: blocks::FoldHits::default(),
             block_tick: None,
             attention: attention::Attention::default(),
@@ -764,7 +768,8 @@ impl Render for TerminalView {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
         let metrics = self.metrics(window);
-        let screen = self.pane.capture(&self.palette);
+        let folding = self.fold_frame(window);
+        let screen = self.pane.capture_folding(&self.palette, folding);
         self.view_lines.clone_from(&screen.lines);
         let bg = self.background;
         let cursor_color = to_color(self.palette.cursor);

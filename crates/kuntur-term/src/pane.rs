@@ -599,7 +599,27 @@ impl Pane {
 
     /// La pantalla lista para dibujar, con los pliegues aplicados.
     pub fn capture(&self, palette: &crate::Palette) -> crate::Screen {
-        let lines = self.view_lines();
+        self.capture_folding(palette, None)
+    }
+
+    /// Como [`Self::capture`], con un bloque a medio plegar o desplegar (la animación; ver
+    /// [`crate::fold::partially_hidden`]).
+    pub fn capture_folding(&self, palette: &crate::Palette, folding: Option<crate::fold::Folding>) -> crate::Screen {
+        let lines = match folding {
+            None => self.view_lines(),
+            Some(f) => {
+                let hidden = self
+                    .shell
+                    .lock()
+                    .expect("mutex envenenado: otro hilo entró en pánico")
+                    .hidden();
+                self.with_emulator(|e| {
+                    let rows = e.term().screen_lines();
+                    let partial = crate::fold::partially_hidden(&hidden, f, rows, e.display_offset() == 0);
+                    view_of(e, &partial)
+                })
+            }
+        };
         self.with_emulator(|e| {
             e.search_refresh();
             crate::Screen::capture_lines(e, palette, lines)
