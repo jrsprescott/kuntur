@@ -53,7 +53,7 @@ impl Workspace {
                 .render(c)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.shell_menu = None;
-                    this.new_session_with(Some(command.clone()), window, cx);
+                    this.new_session_welcome(Some(command.clone()), window, cx);
                 }))
         };
         let list = menu::panel("shell-menu", c)

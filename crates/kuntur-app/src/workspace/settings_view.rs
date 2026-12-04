@@ -34,6 +34,7 @@ pub(super) enum Row {
     FontSize,
     UiFont,
     InstallFonts,
+    Welcome,
     Sidebar,
     WindowEffect,
     Marquee,
@@ -49,7 +50,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 17] = [
+    const ALL: [Row; 18] = [
         // Apariencia
         Row::Theme,
         Row::WindowEffect,
@@ -60,6 +61,7 @@ impl Row {
         Row::TerminalFont,
         Row::FontSize,
         Row::InstallFonts,
+        Row::Welcome,
         // Notificaciones
         Row::Notify,
         Row::Waiting,
@@ -97,6 +99,7 @@ impl Row {
             Row::TerminalFont => (T::TerminalFont, None),
             Row::FontSize => (T::FontSize, None),
             Row::InstallFonts => (T::FontsWindows, Some(T::FontsWindowsHint)),
+            Row::Welcome => (T::Welcome, Some(T::WelcomeHint)),
             Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
@@ -136,7 +139,11 @@ impl Section {
                 &[Row::Theme, Row::WindowEffect, Row::UiFont],
                 &[Row::Sidebar, Row::Marquee],
             ],
-            Section::Terminal => &[&[Row::TerminalFont, Row::FontSize], &[Row::InstallFonts]],
+            Section::Terminal => &[
+                &[Row::TerminalFont, Row::FontSize],
+                &[Row::InstallFonts],
+                &[Row::Welcome],
+            ],
             Section::Notifications => &[
                 &[Row::Notify],
                 &[Row::Waiting, Row::Permission, Row::Finished],
@@ -476,6 +483,10 @@ impl Workspace {
             }
             Row::Marquee => {
                 self.settings.marquesina = !self.settings.marquesina;
+                self.persist();
+            }
+            Row::Welcome => {
+                self.settings.bienvenida = !self.settings.bienvenida;
                 self.persist();
             }
             Row::Language => {
@@ -911,6 +922,7 @@ impl Workspace {
                 self.setting_row(row, None, control, cx)
             }
             Row::Marquee => self.switch_row(row, self.settings.marquesina, true, cx),
+            Row::Welcome => self.switch_row(row, self.settings.bienvenida, true, cx),
             Row::Language => {
                 let options = LANGUAGES
                     .iter()

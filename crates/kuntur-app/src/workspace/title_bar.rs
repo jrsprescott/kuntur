@@ -730,7 +730,7 @@ impl Workspace {
                     c,
                     crate::i18n::t(crate::i18n::T::TipNewSession),
                 )
-                .on_click(cx.listener(|this, _, window, cx| this.new_session(window, cx)))
+                .on_click(cx.listener(|this, _, window, cx| this.new_session_welcome(None, window, cx)))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(|this, ev: &MouseDownEvent, _, cx| {

@@ -26,6 +26,7 @@ mod taskbar;
 mod terminal_view;
 mod theme_bridge;
 mod usage_format;
+mod welcome;
 mod window_effect;
 mod workspace;
 

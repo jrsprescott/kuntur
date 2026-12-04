@@ -223,8 +223,11 @@ impl Workspace {
             .id(("main-pane", id))
             .flex_1()
             .min_h_0()
+            .relative()
             .on_any_mouse_down(cx.listener(move |this, _, _, _| this.remember_focus(id, Slot::Main)))
-            .child(cached_terminal(entry.value.view.clone()));
+            .child(cached_terminal(entry.value.view.clone()))
+            // Bienvenida de una sesión nueva (solo sobre la principal; ver `welcome_view.rs`).
+            .children(self.render_welcome(id, cx));
         let dock = entry
             .value
             .dock

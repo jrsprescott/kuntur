@@ -50,6 +50,8 @@
   .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls' -PasteImage -Out target\smoke-imagen.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -Theme grafito -Toast -Out target\smoke-avisos.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Welcome -Out target\smoke-bienvenida.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -128,6 +130,11 @@ param(
     # Avisos flotantes de ejemplo arriba a la derecha (agente que terminó, comando largo que falló y
     # "Salida copiada"), fijos para poder capturarlos. Datos SINTÉTICOS; nunca notificaciones de Windows.
     [switch]$Toast,
+    # Bienvenida de una sesión nueva en la primera sesión (sin -Commands: un comando la cerraría), con
+    # carpetas recientes SINTÉTICAS en memoria (nunca las reales). -WelcomeFolders las cambia (rutas
+    # absolutas o relativas a la raíz del repo; la primera es la más reciente).
+    [switch]$Welcome,
+    [string[]]$WelcomeFolders = @('C:\Windows', '.', 'crates\kuntur-app', 'docs'),
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
@@ -287,6 +294,12 @@ if ($Search) { $smokeEnv.KUNTUR_SMOKE_SEARCH = $Search }
 if ($BlockMenu) { $smokeEnv.KUNTUR_SMOKE_BLOCK_MENU = '1' }
 if ($Fold) { $smokeEnv.KUNTUR_SMOKE_FOLD = '1' }
 if ($Toast) { $smokeEnv.KUNTUR_SMOKE_TOAST = '1' }
+if ($Welcome) {
+    $smokeEnv.KUNTUR_SMOKE_WELCOME = '1'
+    $smokeEnv.KUNTUR_SMOKE_RECENT = (($WelcomeFolders | ForEach-Object {
+                if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { [System.IO.Path]::GetFullPath((Join-Path $root $_)).TrimEnd([char]92) }
+            }) -join ';')
+}
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
 if ($FileMenu) {
