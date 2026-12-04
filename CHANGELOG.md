@@ -6,6 +6,31 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.3.1] — Ronda 2: acciones en cada comando, barra lateral tipo Finder y tema automático
+
+### Added
+- **Command actions on hover:** hovering a finished command shows copy command, copy output, run again, fold and
+  send to the agent; if it failed, "Ask {agent} for help" sends the command, exit code and output to the session's
+  agent. The command menu and the bar share the same actions.
+- **Finder-style sidebar:** collapsible sections Sessions, Agents (with their exact state), Folders (favorites and
+  recent) and Connections (saved SSH). The search field filters all four; a "N waiting" chip replaces the
+  All / Waiting / Working filters.
+- **Syntax colors** in Quick Look and the preview, from each theme's `[syntax]` section (defaults when missing), with
+  a lightweight built-in highlighter (Rust, Python, JS/TS, JSON, TOML, YAML, Markdown, PowerShell, sh, C family).
+- **Keyboard menus:** ↑ ↓, → ← for submenus, Enter, Esc and type-to-jump in the command, shell, tab, files and link
+  menus.
+- **Automatic theme** (light or dark following Windows, live) with a chosen light and dark theme, and **Windows
+  accent color**, adjusted to keep WCAG 3:1 contrast.
+- **Welcome card** in a new session: recent folders, installed agents and shortcuts; it goes away when you type or
+  press Esc, and can be turned off in Settings → Terminal.
+
+### Changed
+- Folding a command animates the output away (180 ms) and toasts slide out; both respect "reduce motion".
+- The pinned command header casts a soft shadow.
+
+### Fixed
+- After Windows switched light/dark mode, the window frame could take the wrong color.
+
 ## [0.3.0] — Rediseño estilo Mac: bloques plegables, paleta Spotlight y avisos dentro de la ventana
 
 ### Added
