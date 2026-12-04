@@ -125,6 +125,13 @@ param(
     [switch]$BlockMenu,
     # Pliega el primer comando con salida (bloques plegables).
     [switch]$Fold,
+    # Con -Fold: deja la animación de plegado quieta en ese punto (0 a 1) para capturarla.
+    [string]$FoldFreeze = '',
+    # Teclas para el menú que esté abierto (-TabMenu, -ShellMenu, -BlockMenu, -FileMenu), por el
+    # mismo camino que el teclado: p. ej. 'down,down,right' o 'cop'. Nunca teclado del sistema.
+    [string]$MenuKeys = '',
+    # Cuándo (ms desde el inicio) se mandan las teclas de -MenuKeys.
+    [int]$MenuKeysMs = 0,
     # Avisos flotantes de ejemplo arriba a la derecha (agente que terminó, comando largo que falló y
     # "Salida copiada"), fijos para poder capturarlos. Datos SINTÉTICOS; nunca notificaciones de Windows.
     [switch]$Toast,
@@ -286,6 +293,9 @@ if ($Type) { $smokeEnv.KUNTUR_SMOKE_TYPE = $Type }
 if ($Search) { $smokeEnv.KUNTUR_SMOKE_SEARCH = $Search }
 if ($BlockMenu) { $smokeEnv.KUNTUR_SMOKE_BLOCK_MENU = '1' }
 if ($Fold) { $smokeEnv.KUNTUR_SMOKE_FOLD = '1' }
+if ($FoldFreeze) { $smokeEnv.KUNTUR_SMOKE_FOLD_FREEZE = $FoldFreeze }
+if ($MenuKeys) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS = $MenuKeys }
+if ($MenuKeysMs -gt 0) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS_MS = "$MenuKeysMs" }
 if ($Toast) { $smokeEnv.KUNTUR_SMOKE_TOAST = '1' }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }

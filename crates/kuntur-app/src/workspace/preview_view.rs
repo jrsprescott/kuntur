@@ -324,6 +324,7 @@ impl Workspace {
             LinkEvent::Open(link) => self.open_link(link, window, cx),
             LinkEvent::Menu(link, pos) => {
                 self.preview.link_menu = Some(LinkMenu { link, pos });
+                self.menu_nav = crate::menu_nav::MenuNav::default();
                 cx.notify();
             }
         }
@@ -1273,38 +1274,46 @@ impl Workspace {
             .into_any_element()
     }
 
+    pub(super) fn link_menu_open(&self) -> bool {
+        self.preview.link_menu.is_some()
+    }
+
+    /// Opciones del menú de enlaces abierto (para el teclado).
+    pub(super) fn link_menu_labels(&self) -> Vec<&'static str> {
+        self.preview
+            .link_menu
+            .as_ref()
+            .map(|m| link_menu_items(&m.link).into_iter().map(|(_, _, l)| l).collect())
+            .unwrap_or_default()
+    }
+
+    /// Enter en la opción `n` del menú de enlaces.
+    pub(super) fn activate_link_item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let action = self
+            .preview
+            .link_menu
+            .as_ref()
+            .and_then(|m| link_menu_items(&m.link).into_iter().nth(n))
+            .map(|(a, _, _)| a);
+        if let Some(action) = action {
+            self.run_menu_action(action, window, cx);
+        }
+    }
+
     /// Menú contextual de un enlace, en la posición del clic. Un clic fuera lo cierra.
     pub(super) fn render_link_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.preview.link_menu.as_ref()?;
         let c = self.colors.clone();
-        let items: Vec<(MenuAction, IconName, &str)> = match &menu.link {
-            Link::Url(_) => vec![
-                (MenuAction::Preview, IconName::Eye, "Ver en Kuntur"),
-                (MenuAction::OpenUrl, IconName::Globe, "Abrir en el navegador"),
-                (MenuAction::Copy, IconName::Copy, "Copiar URL"),
-            ],
-            Link::File { path, .. } if path.is_dir() => vec![
-                (MenuAction::OpenWithSystem, IconName::FolderOpen, "Abrir carpeta"),
-                (MenuAction::Copy, IconName::Copy, "Copiar ruta"),
-            ],
-            Link::File { .. } => vec![
-                (MenuAction::Preview, IconName::Eye, "Vista previa"),
-                (
-                    MenuAction::OpenWithSystem,
-                    IconName::ExternalLink,
-                    "Abrir con su programa",
-                ),
-                (MenuAction::Reveal, IconName::FolderOpen, "Mostrar en carpeta"),
-                (MenuAction::Copy, IconName::Copy, "Copiar ruta"),
-            ],
-        };
+        let items = link_menu_items(&menu.link);
         let rows: Vec<AnyElement> = items
             .into_iter()
             .enumerate()
             .map(|(n, (action, icon, label))| {
                 crate::menu::Row::new(("link-menu-item", n), label.to_string())
                     .icon(icon)
+                    .tracked(self.menu_nav.is_selected(n))
                     .render(&c)
+                    .on_hover(cx.listener(move |this, inside: &bool, _, cx| this.hover_menu_row(n, *inside, cx)))
                     .on_click(cx.listener(move |this, _, window, cx| this.run_menu_action(action, window, cx)))
                     .into_any_element()
             })
@@ -1406,6 +1415,31 @@ fn human_size(bytes: u64) -> String {
         b if b >= 1024 * 1024 => format!("{:.1} MB", b as f64 / (1024.0 * 1024.0)),
         b if b >= 1024 => format!("{:.1} KB", b as f64 / 1024.0),
         b => format!("{b} bytes"),
+    }
+}
+
+/// Opciones del menú de un enlace, en orden (las mismas para el mouse y el teclado).
+fn link_menu_items(link: &Link) -> Vec<(MenuAction, IconName, &'static str)> {
+    match link {
+        Link::Url(_) => vec![
+            (MenuAction::Preview, IconName::Eye, "Ver en Kuntur"),
+            (MenuAction::OpenUrl, IconName::Globe, "Abrir en el navegador"),
+            (MenuAction::Copy, IconName::Copy, "Copiar URL"),
+        ],
+        Link::File { path, .. } if path.is_dir() => vec![
+            (MenuAction::OpenWithSystem, IconName::FolderOpen, "Abrir carpeta"),
+            (MenuAction::Copy, IconName::Copy, "Copiar ruta"),
+        ],
+        Link::File { .. } => vec![
+            (MenuAction::Preview, IconName::Eye, "Vista previa"),
+            (
+                MenuAction::OpenWithSystem,
+                IconName::ExternalLink,
+                "Abrir con su programa",
+            ),
+            (MenuAction::Reveal, IconName::FolderOpen, "Mostrar en carpeta"),
+            (MenuAction::Copy, IconName::Copy, "Copiar ruta"),
+        ],
     }
 }
 
