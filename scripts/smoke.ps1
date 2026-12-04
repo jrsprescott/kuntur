@@ -125,6 +125,9 @@ param(
     [switch]$BlockMenu,
     # Pliega el primer comando con salida (bloques plegables).
     [switch]$Fold,
+    # El mouse "sobre" el último comando de la primera sesión: su barra de acciones (copiar,
+    # volver a ejecutar, plegar, enviar al agente). No mueve el mouse del sistema.
+    [switch]$BlockHover,
     # Avisos flotantes de ejemplo arriba a la derecha (agente que terminó, comando largo que falló y
     # "Salida copiada"), fijos para poder capturarlos. Datos SINTÉTICOS; nunca notificaciones de Windows.
     [switch]$Toast,
@@ -286,6 +289,7 @@ if ($Type) { $smokeEnv.KUNTUR_SMOKE_TYPE = $Type }
 if ($Search) { $smokeEnv.KUNTUR_SMOKE_SEARCH = $Search }
 if ($BlockMenu) { $smokeEnv.KUNTUR_SMOKE_BLOCK_MENU = '1' }
 if ($Fold) { $smokeEnv.KUNTUR_SMOKE_FOLD = '1' }
+if ($BlockHover) { $smokeEnv.KUNTUR_SMOKE_BLOCK_HOVER = '1' }
 if ($Toast) { $smokeEnv.KUNTUR_SMOKE_TOAST = '1' }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
@@ -341,6 +345,7 @@ if ($editFile) {
 if ($Type) { $dockWait += 2 }
 if ($Search) { $dockWait += 2 }
 if ($BlockMenu) { $dockWait += 2 }
+if ($BlockHover) { $dockWait += 2 }
 # "Probar" + la captura que se abre sola (sondeo cada 2 s).
 if ($Mcp -eq 'probar') { $dockWait += 4 }
 if ($Mcp -eq 'linea') { $dockWait += 3 }

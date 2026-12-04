@@ -1,12 +1,15 @@
 mod attention;
+mod block_actions;
 mod blocks;
 mod cursor;
+pub use block_actions::{BlockAction, BlockActionEvent};
 pub use blocks::{BlockEvent, BlockFold};
 pub(crate) mod ghost;
 mod image_bar;
 mod recent;
 mod scrollbar;
 mod search_bar;
+mod sticky_shadow;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -167,6 +170,8 @@ pub struct TerminalView {
     show_all_links: bool,
     /// Bloque (su primera línea absoluta) con el mouse sobre su raya del margen izquierdo.
     hover_block: Option<i64>,
+    /// Barra de acciones del bloque bajo el mouse (ver `block_actions.rs`).
+    block_hover: block_actions::BlockHover,
     /// Autocompletado en gris (ver `ghost.rs`).
     ghost: ghost::Ghost,
     /// Barra del agente con las imágenes pegadas (ajustes v0.2, ver `image_bar.rs`).
@@ -262,6 +267,7 @@ impl TerminalView {
             last_mouse: None,
             show_all_links: false,
             hover_block: None,
+            block_hover: block_actions::BlockHover::default(),
             ghost: ghost::Ghost::default(),
             image_bar: image_bar::ImageBar::default(),
             marked: None,
@@ -678,6 +684,7 @@ impl TerminalView {
     fn on_mouse_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.update_hover(ev.position, ev.modifiers, window, cx);
         self.update_block_hover(ev.position, window, cx);
+        self.track_block_mouse(ev.position, window, cx);
         let m = self.metrics(window);
         let (col, row, side) = self.cell_at(ev.position, m);
 
@@ -787,6 +794,7 @@ impl Render for TerminalView {
         let block_colors = self.block_colors();
         let fold_hits = Rc::clone(&self.fold_hits);
         let pinned = self.pinned_header(&segs);
+        let block_actions = self.render_block_actions(&segs, pinned.as_ref().map(|p| p.seg.start), metrics, window, cx);
         let image_bar = self.render_image_bar(cx);
         let search_bar = self.render_search_bar(cx);
         let link_status = self.render_link_status();
@@ -810,6 +818,7 @@ impl Render for TerminalView {
         let (input_view, input_focus) = (cx.entity(), self.focus.clone());
 
         div()
+            .id("terminal-view")
             .relative()
             .size_full()
             .flex()
@@ -835,6 +844,12 @@ impl Render for TerminalView {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_scroll(cx.listener(Self::on_wheel))
             .on_modifiers_changed(cx.listener(Self::on_modifiers))
+            // Salir del área (o que la tape un menú) quita la barra de acciones del bloque.
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !*hovered {
+                    this.leave_block_mouse(cx);
+                }
+            }))
             // Ajustes v0.2: archivos soltados (una imagen con un agente abierto se le entrega como
             // imagen, no como texto; ver `image_bar.rs`).
             .on_drop(cx.listener(|_, paths: &ExternalPaths, _, cx| {
@@ -907,6 +922,7 @@ impl Render for TerminalView {
             .children(scrollbar)
             .children(search_bar)
             .children(link_status)
+            .children(block_actions)
     }
 }
 

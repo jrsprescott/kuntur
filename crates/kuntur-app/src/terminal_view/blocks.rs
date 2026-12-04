@@ -170,6 +170,8 @@ pub struct BlockColors {
     pub running: Hsla,
     /// Fondo opaco de la etiqueta (tapa el texto de la terminal que pase por debajo).
     pub label_bg: Hsla,
+    /// Sombra del encabezado fijo (ver `sticky_shadow.rs`).
+    pub shadow: Hsla,
 }
 
 impl BlockColors {
@@ -317,6 +319,7 @@ fn paint_pinned(
         point(x0, bounds.origin.y + px(GAP / 2.0)),
         size(width, m.line_h - px(GAP / 2.0)),
     );
+    super::sticky_shadow::paint(bar, colors.shadow, window);
     // Opaca (tapa el texto que pasa por debajo), con el tono del encabezado.
     window.paint_quad(fill(bar, colors.label_bg).corner_radii(px(RADIUS)));
     window.paint_quad(
@@ -483,7 +486,7 @@ pub struct BlockFold {
 
 impl BlockFold {
     /// `None` si el comando no tuvo salida (no hay qué plegar).
-    fn of(block: &Block) -> Option<Self> {
+    pub(super) fn of(block: &Block) -> Option<Self> {
         (block.output <= block.end).then_some(Self {
             start: block.start,
             folded: block.folded,
@@ -633,6 +636,7 @@ impl TerminalView {
             error: super::to_color(p.ansi[1]),
             running: super::to_color(p.cursor),
             label_bg: super::to_color(mix(p.bg, p.fg, 0.07)),
+            shadow: super::sticky_shadow::color(p.bg),
         }
     }
 
