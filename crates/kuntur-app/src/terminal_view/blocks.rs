@@ -529,6 +529,7 @@ impl TerminalView {
             match hit {
                 Hit::Fold(start) => {
                     self.pane.toggle_fold(start);
+                    self.fold_toggled(start, cx);
                 }
                 Hit::Top(start) => self.pane.with_emulator(|e| e.scroll_to_abs_line(start)),
             }
@@ -549,6 +550,7 @@ impl TerminalView {
     /// Pliega o despliega la salida del comando que empieza en `start` (menú del bloque).
     pub fn toggle_fold(&mut self, start: i64, cx: &mut Context<Self>) {
         if self.pane.toggle_fold(start).is_some() {
+            self.fold_toggled(start, cx);
             cx.notify();
         }
     }

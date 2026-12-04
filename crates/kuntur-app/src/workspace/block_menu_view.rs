@@ -29,7 +29,7 @@ pub(super) struct BlockMenu {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BlockAction {
+pub(super) enum BlockAction {
     CopyCommand,
     CopyOutput,
     SendToAgent,
@@ -88,6 +88,7 @@ impl Workspace {
         cx.subscribe_in(view, window, |this, view, ev: &BlockEvent, _window, cx| {
             let BlockEvent::Menu(text, pos, fold) = ev;
             if let Some((session, docked)) = this.locate_terminal(view) {
+                this.menu_nav = crate::menu_nav::MenuNav::default();
                 this.block_menu = Some(BlockMenu {
                     text: text.clone(),
                     pos: *pos,
@@ -218,9 +219,11 @@ impl Workspace {
         true
     }
 
-    pub(super) fn render_block_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let menu = self.block_menu.as_ref()?;
-        let c = self.colors.clone();
+    /// Opciones del menú abierto, en orden (las mismas para el mouse y el teclado).
+    pub(super) fn block_menu_items(&self) -> Vec<(BlockAction, IconName, String)> {
+        let Some(menu) = self.block_menu.as_ref() else {
+            return Vec::new();
+        };
         let agent = self.agent_for_output(menu.session, menu.docked);
         let mut items: Vec<(BlockAction, IconName, String)> = vec![
             (
@@ -244,13 +247,29 @@ impl Workspace {
                 format!("{} {name}", t(T::BlockSendToAgent)),
             ));
         }
+        items
+    }
+
+    /// Enter en la opción `n` del menú (con el teclado).
+    pub(super) fn activate_block_item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((action, _, _)) = self.block_menu_items().into_iter().nth(n) {
+            self.run_block_action(action, window, cx);
+        }
+    }
+
+    pub(super) fn render_block_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.block_menu.as_ref()?;
+        let c = self.colors.clone();
+        let items = self.block_menu_items();
         let rows: Vec<AnyElement> = items
             .into_iter()
             .enumerate()
             .map(|(n, (action, icon, label))| {
                 Row::new(("block-menu-item", n), label)
                     .icon(icon)
+                    .tracked(self.menu_nav.is_selected(n))
                     .render(&c)
+                    .on_hover(cx.listener(move |this, inside: &bool, _, cx| this.hover_menu_row(n, *inside, cx)))
                     .on_click(cx.listener(move |this, _, window, cx| this.run_block_action(action, window, cx)))
                     .into_any_element()
             })

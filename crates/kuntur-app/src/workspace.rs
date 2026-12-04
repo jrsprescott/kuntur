@@ -13,6 +13,7 @@ mod files_panel;
 mod image_paste_view;
 mod local_ai_view;
 mod mcp_view;
+mod menu_keys;
 mod overview_view;
 mod palette_view;
 mod preview_view;
@@ -145,6 +146,9 @@ pub struct Workspace {
     /// Shells instalados (se detectan en segundo plano al abrir) y menú abierto de "+".
     shells: Vec<kuntur_term::shells::ShellChoice>,
     shell_menu: Option<Point<Pixels>>,
+    /// Fila elegida (teclado o mouse) del menú abierto: comando, shells, pestaña, archivos o
+    /// enlaces (ver `menu_keys.rs`).
+    menu_nav: crate::menu_nav::MenuNav,
     /// Aviso de actualización (ajustes v0.2, §7).
     update: UpdateState,
     /// La ventana tiene el foco (si no, ninguna pestaña se está viendo).
@@ -260,6 +264,7 @@ impl Workspace {
             tab_menu: None,
             shells: Vec::new(),
             shell_menu: None,
+            menu_nav: crate::menu_nav::MenuNav::default(),
             update: UpdateState::default(),
             window_active: window.is_window_active(),
             codex_limits: None,
@@ -398,6 +403,8 @@ impl Workspace {
         if std::env::var_os("KUNTUR_SMOKE_SHELL_MENU").is_some() {
             this.shell_menu = Some(point(px(this.panel_width() + 160.), px(36.)));
         }
+        // Prueba de humo: teclas para el menú que esté abierto.
+        Self::smoke_menu_keys(window, cx);
 
         // Prueba de humo: panel completo, compacto o en "Archivos" (sin guardar).
         if let Ok(panel) = std::env::var("KUNTUR_SMOKE_PANEL") {
@@ -1483,7 +1490,7 @@ impl Workspace {
         }
         // Ajustes v0.2.1: Esc cierra el menú de un modelo local.
         let esc = ev.keystroke.key == "escape";
-        if self.tab_menu_key(ev, cx) || (esc && self.close_shell_menu(cx)) || self.local_menu_key(ev, cx) {
+        if self.menu_key(ev, window, cx) || (esc && self.close_shell_menu(cx)) || self.local_menu_key(ev, cx) {
             cx.stop_propagation();
             return;
         }

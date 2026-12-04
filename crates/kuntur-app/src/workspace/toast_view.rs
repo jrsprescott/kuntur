@@ -4,6 +4,8 @@
 //!
 //! Como mucho [`MAX_TOASTS`] a la vez (se va el más viejo); cada uno se va solo a los
 //! [`TOAST_LIFE`] (la cuenta se detiene con el mouse encima) o al usar una de sus acciones.
+//! Al irse se desliza a la derecha mientras se desvanece, y los de abajo suben con suavidad
+//! (`crate::motion::slide_out`); con "reducir movimiento" se va de una.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -112,6 +114,8 @@ struct Entry {
     /// Lo que le queda en pantalla, contado desde `since` (congelado mientras hay pausa).
     left: Duration,
     since: Instant,
+    /// Se está yendo (la animación de salida) desde este momento.
+    leaving: Option<Instant>,
 }
 
 /// La pila de avisos: cuáles se ven y cuándo se va cada uno. Sin GPUI: se prueba aparte.
@@ -122,6 +126,8 @@ pub(super) struct ToastStack {
     next_id: u64,
     /// El mouse está sobre la pila: la cuenta se detiene.
     paused: bool,
+    /// Lo que dura la salida de un aviso (cero: se va de una).
+    leave: Duration,
 }
 
 impl ToastStack {
@@ -139,18 +145,50 @@ impl ToastStack {
             born,
             left: TOAST_LIFE,
             since: now,
+            leaving: None,
         });
-        let extra = self.items.len().saturating_sub(MAX_TOASTS);
-        self.items.drain(..extra);
+        let staying = self.items.iter().filter(|e| e.leaving.is_none()).count();
+        let extra = staying.saturating_sub(MAX_TOASTS);
+        let oldest: Vec<u64> = self
+            .items
+            .iter()
+            .filter(|e| e.leaving.is_none())
+            .take(extra)
+            .map(|e| e.id)
+            .collect();
+        for id in oldest {
+            self.start_leaving(id, now);
+        }
         self.next_id
+    }
+
+    /// Cuánto dura la salida de un aviso (cero con "reducir movimiento").
+    pub fn set_leave(&mut self, leave: Duration) {
+        self.leave = leave;
+    }
+
+    /// El aviso `id` empieza a irse (o se va de una, sin animación de salida). `false` si ya no
+    /// estaba o ya se estaba yendo.
+    fn start_leaving(&mut self, id: u64, now: Instant) -> bool {
+        let Some(i) = self.items.iter().position(|e| e.id == id && e.leaving.is_none()) else {
+            return false;
+        };
+        if self.leave.is_zero() {
+            self.items.remove(i);
+        } else {
+            self.items[i].leaving = Some(now);
+        }
+        self.forget_pause();
+        true
     }
 
     /// Cierra un aviso. `false` si ya no estaba.
     pub fn dismiss(&mut self, id: u64) -> bool {
-        let before = self.items.len();
-        self.items.retain(|e| e.id != id);
-        self.forget_pause();
-        self.items.len() != before
+        self.dismiss_at(id, Instant::now())
+    }
+
+    fn dismiss_at(&mut self, id: u64, now: Instant) -> bool {
+        self.start_leaving(id, now)
     }
 
     /// El mouse entra (`true`) o sale de la pila.
@@ -168,50 +206,74 @@ impl ToastStack {
         self.paused = paused;
     }
 
-    /// Quita los que ya cumplieron su tiempo. `true` si se fue alguno.
+    /// Los que ya cumplieron su tiempo empiezan a irse, y se quitan los que terminaron de irse.
+    /// `true` si cambió algo.
     pub fn expire(&mut self, now: Instant) -> bool {
-        if self.paused {
-            return false;
-        }
         let before = self.items.len();
+        let leave = self.leave;
         self.items
-            .retain(|e| e.toast.sticky || now.saturating_duration_since(e.since) < e.left);
-        self.forget_pause();
-        self.items.len() != before
-    }
-
-    /// Cuánto falta para que se vaya el próximo (`None` = ninguno se va solo por ahora).
-    pub fn next_expiry(&self, now: Instant) -> Option<Duration> {
-        if self.paused {
-            return None;
+            .retain(|e| e.leaving.is_none_or(|at| now.saturating_duration_since(at) < leave));
+        let mut changed = self.items.len() != before;
+        if !self.paused {
+            let due: Vec<u64> = self
+                .items
+                .iter()
+                .filter(|e| e.leaving.is_none() && !e.toast.sticky)
+                .filter(|e| now.saturating_duration_since(e.since) >= e.left)
+                .map(|e| e.id)
+                .collect();
+            for id in due {
+                changed |= self.start_leaving(id, now);
+            }
         }
-        self.items
-            .iter()
-            .filter(|e| !e.toast.sticky)
-            .map(|e| e.left.saturating_sub(now.saturating_duration_since(e.since)))
-            .min()
+        self.forget_pause();
+        changed
     }
 
-    /// Los avisos, el más nuevo primero: (id, aviso, hace cuánto llegó).
-    pub fn visible(&self, now: Instant) -> impl Iterator<Item = (u64, &Toast, Duration)> {
-        self.items
+    /// Cuánto falta para el próximo cambio: que uno empiece a irse o que termine de irse
+    /// (`None` = ninguno se va solo por ahora).
+    pub fn next_expiry(&self, now: Instant) -> Option<Duration> {
+        let leaving = self
+            .items
             .iter()
-            .rev()
-            .map(move |e| (e.id, &e.toast, now.saturating_duration_since(e.born)))
+            .filter_map(|e| e.leaving)
+            .map(|at| self.leave.saturating_sub(now.saturating_duration_since(at)));
+        let staying = self
+            .items
+            .iter()
+            .filter(|e| !self.paused && e.leaving.is_none() && !e.toast.sticky)
+            .map(|e| e.left.saturating_sub(now.saturating_duration_since(e.since)));
+        leaving.chain(staying).min()
+    }
+
+    /// Los avisos, el más nuevo primero: (id, aviso, hace cuánto llegó, si se está yendo).
+    pub fn visible(&self, now: Instant) -> impl Iterator<Item = (u64, &Toast, Duration, bool)> {
+        self.items.iter().rev().map(move |e| {
+            (
+                e.id,
+                &e.toast,
+                now.saturating_duration_since(e.born),
+                e.leaving.is_some(),
+            )
+        })
     }
 
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
 
+    /// Un aviso que sigue en pantalla (no uno que se está yendo: sus botones ya no hacen nada).
     fn get(&self, id: u64) -> Option<&Toast> {
-        self.items.iter().find(|e| e.id == id).map(|e| &e.toast)
+        self.items
+            .iter()
+            .find(|e| e.id == id && e.leaving.is_none())
+            .map(|e| &e.toast)
     }
 
     /// Sin avisos no hay mouse encima: si se cerró el último con el mouse ahí, no llega el "salió"
     /// y el siguiente quedaría congelado.
     fn forget_pause(&mut self) {
-        if self.items.is_empty() {
+        if self.items.iter().all(|e| e.leaving.is_some()) {
             self.paused = false;
         }
     }
@@ -487,7 +549,14 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn render_toasts(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_toasts(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // La salida dura lo que la animación; con "reducir movimiento", nada.
+        let leave = if cx.reduce_motion() {
+            Duration::ZERO
+        } else {
+            crate::motion::LEAVE
+        };
+        self.toast.stack.set_leave(leave);
         if self.toast.stack.is_empty() {
             return None;
         }
@@ -497,7 +566,17 @@ impl Workspace {
             .toast
             .stack
             .visible(now)
-            .map(|(id, toast, age)| self.render_toast(id, toast, &relative_label(age, lang), cx))
+            .map(|(id, toast, age, leaving)| {
+                let card = self.render_toast(id, toast, &relative_label(age, lang), cx);
+                if leaving {
+                    // Alto aproximado del aviso: lo que se achica el lugar mientras se va.
+                    let height = if toast.icon == ToastIcon::Done { 56. } else { 150. };
+                    crate::motion::slide_out(div().w_full().child(card), ("toast-leave", id), height, TOAST_GAP)
+                        .into_any_element()
+                } else {
+                    crate::motion::appear(div().w_full().child(card), ("toast-appear", id)).into_any_element()
+                }
+            })
             .collect();
         Some(
             deferred(
@@ -552,7 +631,7 @@ impl Workspace {
                 .child(self.toast_tile(&toast.icon))
                 .child(self.toast_text(id, toast, when, cx))
         };
-        crate::motion::appear(card, ("toast-appear", id)).into_any_element()
+        card.into_any_element()
     }
 
     /// Título y hora, cuerpo y botones de un aviso.
@@ -674,7 +753,7 @@ mod tests {
     }
 
     fn titulos(stack: &ToastStack, now: Instant) -> Vec<String> {
-        stack.visible(now).map(|(_, t, _)| t.title.clone()).collect()
+        stack.visible(now).map(|(_, t, _, _)| t.title.clone()).collect()
     }
 
     fn bloque(command: &str, exit: Option<i32>, secs: u64) -> BlockText {
@@ -750,6 +829,41 @@ mod tests {
         assert_eq!(stack.next_expiry(t0), Some(TOAST_LIFE));
     }
 
+    /// Con animación, el aviso que se va sigue un rato en pantalla (deslizándose) y después se
+    /// quita; el que llega no cuenta al que se va para el máximo.
+    #[test]
+    fn al_irse_se_desliza_y_despues_se_quita() {
+        let mut stack = ToastStack::default();
+        let leave = Duration::from_millis(260);
+        stack.set_leave(leave);
+        let t0 = Instant::now();
+        let id = stack.push(aviso("a"), t0);
+        assert!(stack.dismiss_at(id, t0));
+        assert!(!stack.dismiss_at(id, t0), "ya se estaba yendo");
+        assert!(stack.get(id).is_none(), "sus botones ya no hacen nada");
+        let yendo: Vec<bool> = stack.visible(t0).map(|(_, _, _, l)| l).collect();
+        assert_eq!(yendo, [true]);
+        assert_eq!(stack.next_expiry(t0), Some(leave), "despierta para quitarlo");
+        assert!(!stack.expire(t0 + Duration::from_millis(100)));
+        assert!(stack.expire(t0 + leave));
+        assert!(stack.is_empty());
+
+        // Al cumplir su tiempo también se va deslizándose.
+        stack.push(aviso("b"), t0);
+        assert!(stack.expire(t0 + TOAST_LIFE));
+        assert_eq!(titulos(&stack, t0 + TOAST_LIFE), ["b"], "todavía se ve mientras se va");
+        assert!(stack.expire(t0 + TOAST_LIFE + leave));
+        assert!(stack.is_empty());
+
+        // El máximo cuenta solo los que se quedan.
+        for n in 1..=4 {
+            stack.push(aviso(&format!("aviso {n}")), t0);
+        }
+        let quedan = stack.visible(t0).filter(|(_, _, _, l)| !l).count();
+        assert_eq!(quedan, MAX_TOASTS);
+        assert_eq!(stack.visible(t0).count(), MAX_TOASTS + 1, "el más viejo se está yendo");
+    }
+
     #[test]
     fn los_fijos_no_se_van_solos() {
         let mut stack = ToastStack::default();
@@ -765,7 +879,10 @@ mod tests {
         let mut stack = ToastStack::default();
         let t0 = Instant::now();
         stack.push(aviso("a").sticky(), t0);
-        let edades: Vec<Duration> = stack.visible(t0 + Duration::from_secs(90)).map(|(_, _, a)| a).collect();
+        let edades: Vec<Duration> = stack
+            .visible(t0 + Duration::from_secs(90))
+            .map(|(_, _, a, _)| a)
+            .collect();
         assert_eq!(edades, [Duration::from_secs(90)]);
     }
 

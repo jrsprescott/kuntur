@@ -17,6 +17,7 @@ mod image_paste;
 mod keynav;
 mod marquee;
 mod menu;
+mod menu_nav;
 mod monitor;
 mod motion;
 mod notify;

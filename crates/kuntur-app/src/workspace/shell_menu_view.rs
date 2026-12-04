@@ -31,6 +31,7 @@ impl Workspace {
 
     pub(super) fn open_shell_menu(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         self.shell_menu = Some(position);
+        self.menu_nav = crate::menu_nav::MenuNav::default();
         cx.notify();
     }
 
@@ -43,6 +44,14 @@ impl Workspace {
         true
     }
 
+    /// Enter en el shell `n` del menú (con el teclado): sesión nueva con él.
+    pub(super) fn activate_shell_item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(command) = self.shells.get(n).map(|s| s.command.clone()) {
+            self.shell_menu = None;
+            self.new_session_with(Some(command), window, cx);
+        }
+    }
+
     pub(super) fn render_shell_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let position = self.shell_menu?;
         let c = &self.colors;
@@ -50,7 +59,9 @@ impl Workspace {
             let command = shell.command.clone();
             Row::new(("shell-menu-item", n), shell.label.clone())
                 .icon(IconName::Terminal)
+                .tracked(self.menu_nav.is_selected(n))
                 .render(c)
+                .on_hover(cx.listener(move |this, inside: &bool, _, cx| this.hover_menu_row(n, *inside, cx)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.shell_menu = None;
                     this.new_session_with(Some(command.clone()), window, cx);
