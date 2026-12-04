@@ -23,6 +23,7 @@ mod notify;
 mod num;
 mod sessions;
 mod sidebar;
+mod system_theme;
 mod taskbar;
 mod terminal_view;
 mod theme_bridge;
