@@ -54,6 +54,8 @@
   .\scripts\smoke.ps1 -Sessions 1 -Theme grafito -Files local -Commands "cd $PWD\crates\kuntur-preview\tests\datos",'cls' -QuickLook ejemplo.toml -Out target\smoke-sintaxis.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -AutoTheme light -Accent '#ffb900' -Settings open -Out target\smoke-tema-auto.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Welcome -Out target\smoke-bienvenida.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -142,6 +144,11 @@ param(
     # Avisos flotantes de ejemplo arriba a la derecha (agente que terminó, comando largo que falló y
     # "Salida copiada"), fijos para poder capturarlos. Datos SINTÉTICOS; nunca notificaciones de Windows.
     [switch]$Toast,
+    # Bienvenida de una sesión nueva en la primera sesión (sin -Commands: un comando la cerraría), con
+    # carpetas recientes SINTÉTICAS en memoria (nunca las reales). -WelcomeFolders las cambia (rutas
+    # absolutas o relativas a la raíz del repo; la primera es la más reciente).
+    [switch]$Welcome,
+    [string[]]$WelcomeFolders = @('C:\Windows', '.', 'crates\kuntur-app', 'docs'),
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
@@ -334,6 +341,12 @@ if ($FoldFreeze) { $smokeEnv.KUNTUR_SMOKE_FOLD_FREEZE = $FoldFreeze }
 if ($MenuKeys) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS = $MenuKeys }
 if ($MenuKeysMs -gt 0) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS_MS = "$MenuKeysMs" }
 if ($Toast) { $smokeEnv.KUNTUR_SMOKE_TOAST = '1' }
+if ($Welcome) {
+    $smokeEnv.KUNTUR_SMOKE_WELCOME = '1'
+    $smokeEnv.KUNTUR_SMOKE_RECENT = (($WelcomeFolders | ForEach-Object {
+                if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { [System.IO.Path]::GetFullPath((Join-Path $root $_)).TrimEnd([char]92) }
+            }) -join ';')
+}
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
 if ($FileMenu) {

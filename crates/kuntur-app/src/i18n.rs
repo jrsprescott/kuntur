@@ -358,6 +358,25 @@ texts! {
     UpdatesFailed => "No se pudo actualizar", "Could not update";
     UpdatesOpenPage => "Ver la versión", "View release";
     UpdatesTip => "Descarga el instalador, verifica su SHA-256 y su firma, y lo ejecuta", "Downloads the installer, checks its SHA-256 and signature, and runs it";
+    // ── Bienvenida en una sesión nueva (Ronda 2) ──
+    Welcome => "Bienvenida en sesiones nuevas", "Welcome card in new sessions";
+    WelcomeHint => "Carpetas recientes, agentes y atajos al abrir una pestaña", "Recent folders, agents and shortcuts when a tab opens";
+    WelcomeTitle => "Nueva sesión", "New session";
+    WelcomeIn => "en", "in";
+    WelcomeGoes => "empieza a escribir o pulsa Esc y esto se va", "start typing or press Esc and this goes away";
+    WelcomeRecent => "Carpetas recientes", "Recent folders";
+    WelcomeNoRecent => "Todavía no hay carpetas recientes", "No recent folders yet";
+    WelcomeAgents => "Abrir un agente aquí", "Open an agent here";
+    WelcomeNoAgents => "No se encontró ningún agente instalado", "No installed agent was found";
+    WelcomeInstalled => "Instalado", "Installed";
+    WelcomeShortcuts => "Atajos útiles", "Useful shortcuts";
+    WelcomePalette => "Paleta de comandos", "Command palette";
+    WelcomeOverview => "Vista general", "Overview";
+    WelcomeDock => "Terminal acoplada", "Docked terminal";
+    WelcomeFiles => "Archivos", "Files";
+    WelcomeSearch => "Buscar en la salida", "Find in output";
+    WelcomeSpace => "Espacio", "Space";
+    WelcomeCdTip => "Ir a esta carpeta en esta sesión", "Go to this folder in this session";
 }
 
 #[cfg(test)]

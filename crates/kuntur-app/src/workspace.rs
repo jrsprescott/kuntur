@@ -28,6 +28,7 @@ mod transfers_view;
 mod update_view;
 mod usage_card;
 mod usage_view;
+mod welcome_view;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -178,6 +179,8 @@ pub struct Workspace {
     record_folders: bool,
     /// F5b: estado exacto por hooks / OSC 7501, worktrees, instalador de ganchos.
     exact: ExactAgents,
+    /// Bienvenida de las sesiones nuevas (Ronda 2, ver `welcome_view.rs`).
+    welcome: welcome_view::WelcomeState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -281,6 +284,7 @@ impl Workspace {
             home: home_dir(),
             record_folders: true,
             exact: ExactAgents::default(),
+            welcome: welcome_view::WelcomeState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
@@ -346,13 +350,24 @@ impl Workspace {
             }
             if this.sessions.is_empty() {
                 this.add_session(None, None, None, window, cx);
+                // Sin sesiones guardadas, la primera es nueva: con bienvenida.
+                if let Some(id) = this.sessions.active_id() {
+                    this.open_welcome(id, cx);
+                }
             }
+        }
+        // Prueba de humo: bienvenida en la primera sesión (con carpetas recientes SINTÉTICAS, ver
+        // `KUNTUR_SMOKE_RECENT` en `ghost.rs`); sin comandos, que la cerrarían.
+        let smoke_welcome = std::env::var_os("KUNTUR_SMOKE_WELCOME").is_some();
+        let first_id = this.sessions.iter().next().map(|e| e.id);
+        if smoke_welcome && let Some(id) = first_id {
+            this.open_welcome(id, cx);
         }
 
         // KUNTUR_SMOKE_INPUT escribe comandos solo en la primera sesión.
         let smoke_input = std::env::var("KUNTUR_SMOKE_INPUT").ok();
         let smoke_commands = smoke_input.as_ref().map_or(0, |i| i.split("\\n").count()) as u64;
-        if let (Some(input), Some(first)) = (smoke_input, this.sessions.iter().next()) {
+        if let (Some(input), Some(first), false) = (smoke_input, this.sessions.iter().next(), smoke_welcome) {
             first.value.view.read(cx).send_smoke_input(input);
         }
 
@@ -572,6 +587,7 @@ impl Workspace {
         self.check_alerts(cx);
         self.check_long_commands(cx);
         self.note_recent_folder(cx);
+        self.prune_welcome(cx);
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);
@@ -1312,10 +1328,10 @@ impl Workspace {
         };
         self.close_palette(window, cx);
         match action {
-            PaletteAction::NewSession => self.new_session(window, cx),
+            PaletteAction::NewSession => self.new_session_welcome(None, window, cx),
             PaletteAction::NewSessionWith(_) => {
                 if shell.is_some() {
-                    self.new_session_with(shell, window, cx);
+                    self.new_session_welcome(shell, window, cx);
                 }
             }
             PaletteAction::CloseSession => {
@@ -1519,6 +1535,11 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
+        // Bienvenida de una sesión nueva: Esc la cierra; escribir la cierra y la tecla sigue.
+        if self.welcome_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if is_toggle_key(
             &ev.keystroke.key,
             kuntur_term::Mods {
@@ -1542,7 +1563,7 @@ impl Workspace {
         }
         let key = ev.keystroke.key.to_ascii_lowercase();
         match (m.shift, key.as_str()) {
-            (true, "t") => self.new_session(window, cx),
+            (true, "t") => self.new_session_welcome(None, window, cx),
             (true, "w") => {
                 if let Some(id) = self.sessions.active_id() {
                     self.close_session(id, window, cx);

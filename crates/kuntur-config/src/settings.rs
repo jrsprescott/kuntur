@@ -200,6 +200,8 @@ pub struct Settings {
     pub autocompletado: bool,
     /// El título de la pestaña activa se desplaza si no entra (ajustes v0.2).
     pub marquesina: bool,
+    /// Tarjeta de bienvenida en las sesiones nuevas: carpetas recientes, agentes y atajos (Ronda 2).
+    pub bienvenida: bool,
     /// Claude Code: además de `--mcp-config`, `--strict-mcp-config` (ignora los MCP del usuario y del
     /// proyecto; solo los de la sesión).
     pub mcp_exclusivo: bool,
@@ -255,6 +257,7 @@ impl Default for Settings {
             window_effect: WindowEffect::Mica,
             autocompletado: true,
             marquesina: true,
+            bienvenida: true,
             mcp_exclusivo: false,
             mcp_opencode_v2: false,
             mcp_perfil_inicial: None,
@@ -545,6 +548,26 @@ letra = \"M\"
         assert!(Settings::load(&path).autocompletado);
         std::fs::write(&path, "autocompletado = false\n").unwrap();
         assert!(!Settings::load(&path).autocompletado);
+    }
+
+    #[test]
+    fn bienvenida_encendida_por_defecto() {
+        let path = tmp("bienvenida");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            "theme = \"blue\"
+",
+        )
+        .unwrap();
+        assert!(Settings::load(&path).bienvenida);
+        std::fs::write(
+            &path,
+            "bienvenida = false
+",
+        )
+        .unwrap();
+        assert!(!Settings::load(&path).bienvenida);
     }
 
     #[test]
