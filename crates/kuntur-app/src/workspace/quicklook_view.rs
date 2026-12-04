@@ -8,7 +8,6 @@
 //! Espacio o Esc lo cierran, Enter abre el archivo. Solo archivos locales (como Enter → vista previa).
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use kuntur_agents::ShellFlavor;
@@ -53,7 +52,7 @@ enum LookBody {
     Error(String),
     Ready {
         content: Content,
-        lines: Rc<[SharedString]>,
+        lines: preview_view::TextLines,
         image: Option<Arc<Image>>,
     },
 }
@@ -138,17 +137,13 @@ impl Workspace {
         };
         look.body = match result {
             Ok(r) => {
-                let lines: Vec<SharedString> = r
-                    .content
-                    .text()
-                    .map(|t| t.lines().map(|l| SharedString::from(l.replace('\t', "    "))).collect())
-                    .unwrap_or_default();
+                let lines = preview_view::TextLines::new(r.lines, r.spans);
                 LookBody::Ready {
                     image: r
                         .image
                         .map(|(format, bytes)| Arc::new(Image::from_bytes(format, bytes))),
                     content: r.content,
-                    lines: Rc::from(lines),
+                    lines,
                 }
             }
             Err(e) => LookBody::Error(e),
@@ -250,10 +245,14 @@ impl Workspace {
             cx.background_executor().timer(delay).await;
             let _ = this.update_in(cx, |w, window, cx| {
                 let rows = w.files.tree.rows();
-                let pick = rows
-                    .iter()
-                    .find(|r| !r.entry.is_dir && r.entry.name.eq_ignore_ascii_case(&name))
-                    .or_else(|| rows.iter().find(|r| !r.entry.is_dir));
+                // Con un nombre, solo ese archivo (si el árbol aún no está en la carpeta de prueba,
+                // no se muestra otro cualquiera); con `1`, el primero.
+                let pick = if name == "1" {
+                    rows.iter().find(|r| !r.entry.is_dir)
+                } else {
+                    rows.iter()
+                        .find(|r| !r.entry.is_dir && r.entry.name.eq_ignore_ascii_case(&name))
+                };
                 if let Some(row) = pick {
                     w.files.selected = Some(row.entry.path.clone());
                     window.focus(&w.files.focus, cx);
@@ -454,7 +453,7 @@ impl Workspace {
             LookBody::Error(e) => message(format!("{}: {e}", t(T::QuickLookReadError))),
             LookBody::Ready { content, lines, image } => match content {
                 Content::Markdown(_) | Content::Text(_) => {
-                    self.render_text_lines(TEXT_ID_BASE + look.generation, Rc::clone(lines), None, c)
+                    self.render_text_lines(TEXT_ID_BASE + look.generation, lines.clone(), None, c)
                 }
                 Content::Image => match image {
                     Some(image) => div()

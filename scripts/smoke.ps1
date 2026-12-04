@@ -50,6 +50,8 @@
   .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls' -PasteImage -Out target\smoke-imagen.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -Theme grafito -Toast -Out target\smoke-avisos.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Theme grafito -Files local -Commands "cd $PWD\crates\kuntur-preview\tests\datos",'cls' -QuickLook ejemplo.toml -Out target\smoke-sintaxis.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -135,8 +137,9 @@ param(
     [ValidateSet('', 'local', 'remote')][string]$Files = '',
     # Con -Files: abre el menú contextual sobre la primera carpeta del árbol (ajustes v0.2).
     [switch]$FileMenu,
-    # Con -Files local: abre el vistazo rápido (Espacio) sobre el archivo con ese nombre (o el
-    # primero del árbol si no está), después de leer la carpeta.
+    # Con -Files local: abre el vistazo rápido (Espacio) sobre el archivo con ese nombre ('1': el
+    # primero del árbol), después de leer la carpeta. Si no está, no abre nada: usar -Commands para
+    # entrar antes a una carpeta de prueba del repo (el árbol sigue a la sesión).
     [string]$QuickLook = '',
     # Gestor de MCP (F10) con servidores SINTÉTICOS (el servidor falso kuntur-mcp-falso, uno que no
     # existe y uno http a un puerto cerrado) y secretos en memoria: 'list' abre el panel, 'probar'
@@ -191,6 +194,27 @@ public static class KunturSmoke {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  // La ventana visible más grande del proceso: MainWindowHandle a veces es una ventana auxiliar
+  // pequeña (y la captura sale vacía).
+  public static IntPtr Largest(uint pid, IntPtr fallback) {
+    IntPtr best = fallback; long area = 0;
+    EnumWindows((h, l) => {
+      uint owner; GetWindowThreadProcessId(h, out owner);
+      RECT r;
+      if (owner == pid && IsWindowVisible(h) && GetWindowRect(h, out r)) {
+        long a = (long)(r.R - r.L) * (r.B - r.T);
+        if (a > area) { area = a; best = h; }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return best;
+  }
 }
 "@
 [KunturSmoke]::SetProcessDPIAware() | Out-Null
@@ -347,19 +371,27 @@ if ($Mcp -eq 'linea') { $dockWait += 3 }
 Start-Sleep -Seconds ($WaitSec + $Commands.Count + $dockWait)
 
 $r = New-Object KunturSmoke+RECT
+$hwnd = [KunturSmoke]::Largest([uint32]$p.Id, $p.MainWindowHandle)
+# Si quedó minimizada (pasa a veces sin que nadie la toque), se restaura SIN activarla
+# (SW_SHOWNOACTIVATE): no le quita el foco a lo que el usuario esté usando.
+if ([KunturSmoke]::IsIconic($hwnd)) {
+    [KunturSmoke]::ShowWindow($hwnd, 4) | Out-Null
+    Start-Sleep -Milliseconds 1000
+    "Ventana minimizada: restaurada sin foco para la captura."
+}
 if ($Screen) {
     # HWND_TOPMOST, sin mover ni cambiar el tamaño ni activar (SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).
-    [KunturSmoke]::SetWindowPos($p.MainWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 0x13) | Out-Null
+    [KunturSmoke]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x13) | Out-Null
     Start-Sleep -Milliseconds 800
-    [KunturSmoke]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+    [KunturSmoke]::GetWindowRect($hwnd, [ref]$r) | Out-Null
     $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.R - $r.L)), ([Math]::Max(1, $r.B - $r.T))
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size); $g.Dispose()
 } else {
-    [KunturSmoke]::GetClientRect($p.MainWindowHandle, [ref]$r) | Out-Null
+    [KunturSmoke]::GetClientRect($hwnd, [ref]$r) | Out-Null
     $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.R)), ([Math]::Max(1, $r.B))
     $g = [System.Drawing.Graphics]::FromImage($bmp); $hdc = $g.GetHdc()
-    [KunturSmoke]::PrintWindow($p.MainWindowHandle, $hdc, 3) | Out-Null
+    [KunturSmoke]::PrintWindow($hwnd, $hdc, 3) | Out-Null
     $g.ReleaseHdc($hdc); $g.Dispose()
 }
 New-Item -ItemType Directory -Force -Path (Split-Path $Out) | Out-Null

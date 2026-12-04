@@ -3,7 +3,8 @@
 use gpui_kit::component::{Theme as KitTheme, ThemeMode};
 // Importes explícitos: el glob de gpui_kit trae su propia macro `test` y rompe `#[test]`.
 use gpui_kit::{App, Background, Hsla, Rgba, linear_color_stop, linear_gradient, solid_background};
-use kuntur_config::{Rgba8, Theme};
+use kuntur_config::{Rgba8, SyntaxPalette, Theme};
+use kuntur_preview::TokenKind;
 use kuntur_term::{Palette, Rgb8};
 
 /// Color del tema → color de GPUI, respetando el alfa.
@@ -69,6 +70,47 @@ pub fn palette_from(t: &Theme) -> Palette {
     Palette::new(ansi, opaque(t.ui.text), bg, opaque(t.ui.accent), selection)
 }
 
+/// Colores de sintaxis del tema ya convertidos (código en la vista previa y el vistazo rápido).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SyntaxColors {
+    pub keyword: Hsla,
+    pub function: Hsla,
+    pub string: Hsla,
+    pub comment: Hsla,
+    pub number: Hsla,
+    pub type_: Hsla,
+    pub variable: Hsla,
+    pub operator: Hsla,
+}
+
+impl SyntaxColors {
+    pub fn from_palette(p: &SyntaxPalette) -> Self {
+        Self {
+            keyword: to_hsla(p.keyword),
+            function: to_hsla(p.function),
+            string: to_hsla(p.string),
+            comment: to_hsla(p.comment),
+            number: to_hsla(p.number),
+            type_: to_hsla(p.type_),
+            variable: to_hsla(p.variable),
+            operator: to_hsla(p.operator),
+        }
+    }
+
+    pub fn color(&self, kind: TokenKind) -> Hsla {
+        match kind {
+            TokenKind::Keyword => self.keyword,
+            TokenKind::Function => self.function,
+            TokenKind::String => self.string,
+            TokenKind::Comment => self.comment,
+            TokenKind::Number => self.number,
+            TokenKind::Type => self.type_,
+            TokenKind::Variable => self.variable,
+            TokenKind::Operator => self.operator,
+        }
+    }
+}
+
 /// Colores de la interfaz ya convertidos (se recalculan al cambiar de tema).
 #[derive(Clone)]
 pub struct UiColors {
@@ -89,6 +131,8 @@ pub struct UiColors {
     pub hover: Hsla,
     /// Fondo del área de terminal (con alfa: deja ver el degradado de la ventana).
     pub terminal: Hsla,
+    /// Colores del código (sección `[syntax]` del tema).
+    pub syntax: SyntaxColors,
     /// Tema claro (sombras más suaves; ver `motion::popover_shadow`).
     pub light: bool,
 }
@@ -127,6 +171,7 @@ impl UiColors {
             error: to_hsla(ui.error),
             hover: to_hsla(with_alpha(ui.text, 0.07)),
             terminal: to_hsla(ui.terminal_bg),
+            syntax: SyntaxColors::from_palette(&t.syntax_palette()),
             light: t.is_light(),
         }
     }
@@ -281,6 +326,20 @@ mod tests {
         let c = to_hsla(Rgba8::parse("#ffffff80").unwrap());
         assert!((c.a - 0.5).abs() < 0.01, "alfa = {}", c.a);
         assert!((c.l - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn colores_de_sintaxis_del_tema() {
+        let c = UiColors::from_theme(&builtin(ThemeId::Grafito));
+        assert_eq!(
+            c.syntax.color(TokenKind::Keyword),
+            to_hsla(Rgba8::parse("#ff7ab2").unwrap())
+        );
+        assert_eq!(
+            c.syntax.color(TokenKind::Comment),
+            to_hsla(Rgba8::parse("#7f8c98").unwrap())
+        );
+        assert_ne!(c.syntax.color(TokenKind::String), c.syntax.color(TokenKind::Number));
     }
 
     #[test]

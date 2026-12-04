@@ -1,9 +1,10 @@
 //! Vista previa de archivos de Kuntur (especificación §9 y §14), sin UI: qué tipo de archivo es,
 //! cómo leerlo con límites, el diff a colores (parseo de diff unificado, diff entre dos versiones y
-//! `git diff`), la vigilancia de cambios (`notify`), la detección de `LibreOffice` y qué páginas web
+//! `git diff`), los colores de sintaxis (`highlight`), la vigilancia de cambios (`notify`), la detección de `LibreOffice` y qué páginas web
 //! locales se abren dentro de Kuntur.
 
 pub mod diff;
+pub mod highlight;
 pub mod kind;
 pub mod load;
 pub mod office;
@@ -11,6 +12,7 @@ pub mod page;
 pub mod watch;
 
 pub use diff::{DiffLine, DiffLineKind, DiffStats, diff_texts, git_diff, parse_unified};
+pub use highlight::{Span, Syntax, TokenKind, highlight_lines};
 pub use kind::{FileKind, kind_for};
 pub use load::{Content, MAX_TEXT_BYTES, TextDoc, load};
 pub use office::{convert_to_pdf, find_libreoffice};

@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use gpui_kit::component::text::TextView;
 use kuntur_preview::{
-    Content, DiffLine, DiffLineKind, DiffStats, FileKind, FileWatcher, diff_texts, git_diff, parse_unified, same_file,
+    Content, DiffLine, DiffLineKind, DiffStats, FileKind, FileWatcher, Span, Syntax, TokenKind, diff_texts, git_diff,
+    highlight_lines, parse_unified, same_file,
 };
 use kuntur_term::Link;
 
@@ -92,10 +93,37 @@ struct DiffView {
     stats: DiffStats,
 }
 
+/// Líneas de un texto listas para la lista virtual (tabuladores como 4 espacios), con sus colores
+/// de sintaxis por línea (vacíos si el lenguaje no se reconoce).
+#[derive(Clone)]
+pub(super) struct TextLines {
+    lines: Rc<[SharedString]>,
+    spans: Rc<[Vec<Span>]>,
+}
+
+impl TextLines {
+    fn empty() -> Self {
+        Self {
+            lines: Rc::from([]),
+            spans: Rc::from([]),
+        }
+    }
+
+    pub(super) fn new(lines: Vec<String>, spans: Vec<Vec<Span>>) -> Self {
+        Self {
+            lines: lines.into_iter().map(SharedString::from).collect(),
+            spans: Rc::from(spans),
+        }
+    }
+}
+
 /// Lo que se leyó en segundo plano (también lo usa el vistazo rápido, `quicklook_view.rs`).
 pub(super) struct LoadResult {
     pub(super) kind: FileKind,
     pub(super) content: Content,
+    /// Líneas del texto (si es textual) y sus colores de sintaxis según la extensión.
+    pub(super) lines: Vec<String>,
+    pub(super) spans: Vec<Vec<Span>>,
     pub(super) image: Option<(ImageFormat, Vec<u8>)>,
     /// Archivo a mostrar en el visor web (el mismo PDF/HTML o el PDF convertido desde Office).
     pub(super) web_file: Option<PathBuf>,
@@ -107,7 +135,7 @@ enum TabState {
     Ready {
         content: Content,
         /// Líneas del texto, listas para la lista virtual.
-        lines: Rc<[SharedString]>,
+        lines: TextLines,
         image: Option<Arc<Image>>,
     },
 }
@@ -282,9 +310,19 @@ pub(super) fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path
         }
         _ => {}
     }
+    let lines: Vec<String> = content
+        .text()
+        .map(|t| t.lines().map(|l| l.replace('\t', "    ")).collect())
+        .unwrap_or_default();
+    let spans = match Syntax::for_path(path) {
+        Some(syntax) if !lines.is_empty() => highlight_lines(syntax, &lines),
+        _ => Vec::new(),
+    };
     Ok(LoadResult {
         kind,
         content,
+        lines,
+        spans,
         image,
         web_file,
     })
@@ -421,7 +459,7 @@ impl Workspace {
             kind: FileKind::Html,
             state: TabState::Ready {
                 content: Content::Web,
-                lines: Rc::from([]),
+                lines: TextLines::empty(),
                 image: None,
             },
             id,
@@ -487,11 +525,7 @@ impl Workspace {
                 {
                     tab.previous = Some(old);
                 }
-                let lines: Vec<SharedString> = r
-                    .content
-                    .text()
-                    .map(|t| t.lines().map(|l| SharedString::from(l.replace('\t', "    "))).collect())
-                    .unwrap_or_default();
+                let lines = TextLines::new(r.lines, r.spans);
                 let image = r
                     .image
                     .map(|(format, bytes)| Arc::new(Image::from_bytes(format, bytes)));
@@ -502,7 +536,7 @@ impl Workspace {
                 tab.web_file = r.web_file;
                 tab.state = TabState::Ready {
                     content: r.content,
-                    lines: Rc::from(lines),
+                    lines,
                     image,
                 };
             }
@@ -1102,7 +1136,7 @@ impl Workspace {
                             .size_full(),
                     )
                     .into_any_element(),
-                Content::Text(_) => self.render_text_lines(tab.id, Rc::clone(lines), tab.line, &c),
+                Content::Text(_) => self.render_text_lines(tab.id, lines.clone(), tab.line, &c),
                 Content::Image => match image {
                     Some(image) => div()
                         .size_full()
@@ -1151,16 +1185,23 @@ impl Workspace {
         }
     }
 
-    /// Texto con números de línea (lista virtual: solo se dibujan las filas visibles).
+    /// Texto con números de línea y colores de sintaxis (lista virtual: solo se dibujan las filas
+    /// visibles).
     pub(super) fn render_text_lines(
         &self,
         id: u64,
-        lines: Rc<[SharedString]>,
+        text_lines: TextLines,
         target: Option<u32>,
         c: &UiColors,
     ) -> AnyElement {
+        let TextLines { lines, spans } = text_lines;
         let digits = lines.len().max(1).to_string().len();
-        let (muted, text, accent) = (c.muted, c.text, c.accent);
+        let (muted, text, accent, syntax) = (c.muted, c.text, c.accent, c.syntax);
+        let style = move |kind: TokenKind| HighlightStyle {
+            color: Some(syntax.color(kind)),
+            font_style: (kind == TokenKind::Comment).then_some(FontStyle::Italic),
+            ..HighlightStyle::default()
+        };
         let mono = self.mono_font.clone();
         let size = px((self.settings.font_size - 1.0).max(9.0));
         let row_h = (size * 1.45).round();
@@ -1187,7 +1228,17 @@ impl Workspace {
                                 .text_color(muted)
                                 .child(format!("{}", i + 1)),
                         )
-                        .child(div().text_color(text).child(lines[i].clone()))
+                        .child(
+                            div().text_color(text).child(
+                                StyledText::new(lines[i].clone()).with_highlights(
+                                    spans
+                                        .get(i)
+                                        .into_iter()
+                                        .flatten()
+                                        .map(|s| (s.range.clone(), style(s.kind))),
+                                ),
+                            ),
+                        )
                 })
                 .collect()
         })
