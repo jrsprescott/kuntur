@@ -591,6 +591,7 @@ impl Workspace {
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);
+        self.sync_block_agents(cx);
         let now = self.visible_snapshot(cx);
         if self.visible.changed(now) {
             cx.notify();

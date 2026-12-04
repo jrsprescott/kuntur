@@ -11,7 +11,7 @@ use super::*;
 use crate::dock::Slot;
 use crate::i18n::{T, t};
 use crate::menu::{self, Row};
-use crate::terminal_view::{BlockEvent, BlockFold};
+use crate::terminal_view::{BlockAction, BlockActionEvent, BlockEvent, BlockFold};
 
 const MENU_WIDTH: f32 = 250.0;
 /// Líneas de salida que se le pasan al agente como máximo (las últimas: ahí suele estar el error).
@@ -26,14 +26,6 @@ pub(super) struct BlockMenu {
     docked: bool,
     /// Si tuvo salida: se puede plegar o desplegar.
     fold: Option<BlockFold>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum BlockAction {
-    CopyCommand,
-    CopyOutput,
-    SendToAgent,
-    ToggleFold,
 }
 
 /// Texto del ítem de plegado: "Plegar salida" o "Desplegar salida"; ninguno si no tuvo salida.
@@ -62,6 +54,12 @@ pub(super) fn agent_message(text: &BlockText) -> String {
     }
     let _ = writeln!(msg, "{fence}\n{output}\n{fence}");
     msg
+}
+
+/// Pedido de ayuda con un comando que falló ("Pedir ayuda a …" de la barra del bloque): el mensaje
+/// de [`agent_message`] y la pregunta.
+pub(super) fn help_message(text: &BlockText) -> String {
+    format!("{}{}", agent_message(text), t(T::BlockHelpRequest))
 }
 
 /// Cuánto tardó un comando, corto y legible: `850 ms`, `2,5 s`, `42 s`, `1 min 05 s`, `1 h 02 min`.
@@ -100,6 +98,28 @@ impl Workspace {
             }
         })
         .detach();
+        // Barra de acciones al pasar el mouse por un comando (ver `terminal_view/block_actions.rs`).
+        cx.subscribe_in(view, window, |this, view, ev: &BlockActionEvent, window, cx| {
+            if let Some((session, docked)) = this.locate_terminal(view) {
+                this.block_action(ev.action, session, docked, &ev.text, ev.fold, window, cx);
+            }
+        })
+        .detach();
+    }
+
+    /// Informa a cada terminal el agente al que le puede pasar salidas (barra de acciones).
+    pub(super) fn sync_block_agents(&self, cx: &mut Context<Self>) {
+        for e in self.sessions.iter() {
+            for (docked, view) in [(false, Some(&e.value.view)), (true, e.value.dock.as_ref())] {
+                let Some(view) = view else {
+                    continue;
+                };
+                let agent = self
+                    .agent_for_output(e.id, docked)
+                    .map(|(_, name)| SharedString::from(name));
+                view.update(cx, |v, cx| v.set_block_agent(agent, cx));
+            }
+        }
     }
 
     /// Sesión y ranura (¿acoplada?) de una terminal.
@@ -133,6 +153,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let msg = agent_message(text);
+        self.message_agent(session, docked, window, cx, move |v| v.paste_text(msg, Duration::ZERO));
+    }
+
+    /// Le escribe al agente de la sesión con `deliver` (pega, con o sin Enter) y le da el teclado.
+    fn message_agent(
+        &mut self,
+        session: u64,
+        docked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        deliver: impl FnOnce(&TerminalView),
+    ) {
         let Some((agent_docked, _)) = self.agent_for_output(session, docked) else {
             self.show_notice(t(T::BlockNoAgent), cx);
             return;
@@ -140,7 +173,7 @@ impl Workspace {
         let Some(target) = self.terminal(session, agent_docked).cloned() else {
             return;
         };
-        target.read(cx).paste_text(agent_message(text), Duration::ZERO);
+        deliver(target.read(cx));
         self.sessions.activate(session);
         if let Some(e) = self.sessions.get_mut(session) {
             e.value
@@ -155,24 +188,50 @@ impl Workspace {
         let Some(menu) = self.block_menu.take() else {
             return;
         };
+        self.block_action(action, menu.session, menu.docked, &menu.text, menu.fold, window, cx);
+    }
+
+    /// Una acción sobre un bloque de la terminal `docked` de `session` (menú del bloque o barra de
+    /// acciones).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "el bloque (sesión, ranura, texto, plegado) y el contexto de GPUI van juntos"
+    )]
+    fn block_action(
+        &mut self,
+        action: BlockAction,
+        session: u64,
+        docked: bool,
+        text: &BlockText,
+        fold: Option<BlockFold>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match action {
             BlockAction::CopyCommand => {
-                cx.write_to_clipboard(ClipboardItem::new_string(menu.text.command.clone()));
+                cx.write_to_clipboard(ClipboardItem::new_string(text.command.clone()));
                 self.show_toast(super::toast_view::Toast::confirm(t(T::ToastCommandCopied)), cx);
             }
             BlockAction::CopyOutput => {
-                cx.write_to_clipboard(ClipboardItem::new_string(menu.text.output.clone()));
+                cx.write_to_clipboard(ClipboardItem::new_string(text.output.clone()));
                 self.show_toast(super::toast_view::Toast::confirm(t(T::ToastOutputCopied)), cx);
             }
             BlockAction::SendToAgent => {
-                self.send_output_to_agent(menu.session, menu.docked, &menu.text, window, cx);
+                self.send_output_to_agent(session, docked, text, window, cx);
+                return;
+            }
+            BlockAction::AskHelp => {
+                let msg = help_message(text);
+                self.message_agent(session, docked, window, cx, move |v| v.paste_and_submit(msg));
                 return;
             }
             BlockAction::ToggleFold => {
-                if let (Some(fold), Some(view)) = (menu.fold, self.terminal(menu.session, menu.docked).cloned()) {
+                if let (Some(fold), Some(view)) = (fold, self.terminal(session, docked).cloned()) {
                     view.update(cx, |v, cx| v.toggle_fold(fold.start, cx));
                 }
             }
+            // Lo hace la terminal misma (escribe en su prompt); el menú no lo ofrece.
+            BlockAction::Rerun => {}
         }
         self.focus_active(window, cx);
         cx.notify();
@@ -320,7 +379,7 @@ impl Workspace {
 mod tests {
     use std::time::Duration;
 
-    use super::{agent_message, duration_label, fold_label};
+    use super::{agent_message, duration_label, fold_label, help_message};
     use crate::i18n::{self, Lang};
     use crate::terminal_view::BlockFold;
     use kuntur_term::BlockText;
@@ -353,6 +412,21 @@ mod tests {
             msg.ends_with("```raro```\n````\n"),
             "la cerca es más larga que la de adentro"
         );
+    }
+
+    /// "Pedir ayuda a …": el mismo mensaje que "Enviar la salida", con la pregunta al final.
+    #[test]
+    fn el_pedido_de_ayuda_termina_con_la_pregunta() {
+        i18n::set(Lang::Es);
+        let text = BlockText {
+            command: "cargo test".into(),
+            output: "test result: FAILED".into(),
+            exit: Some(101),
+            duration: None,
+        };
+        let msg = help_message(&text);
+        assert!(msg.starts_with(&agent_message(&text)), "{msg}");
+        assert!(msg.ends_with("¿Qué pasó y cómo lo arreglo?"), "{msg}");
     }
 
     #[test]

@@ -141,6 +141,9 @@ param(
     [string]$MenuKeys = '',
     # Cuándo (ms desde el inicio) se mandan las teclas de -MenuKeys.
     [int]$MenuKeysMs = 0,
+    # El mouse "sobre" el último comando de la primera sesión: su barra de acciones (copiar,
+    # volver a ejecutar, plegar, enviar al agente). No mueve el mouse del sistema.
+    [switch]$BlockHover,
     # Avisos flotantes de ejemplo arriba a la derecha (agente que terminó, comando largo que falló y
     # "Salida copiada"), fijos para poder capturarlos. Datos SINTÉTICOS; nunca notificaciones de Windows.
     [switch]$Toast,
@@ -340,6 +343,7 @@ if ($Fold) { $smokeEnv.KUNTUR_SMOKE_FOLD = '1' }
 if ($FoldFreeze) { $smokeEnv.KUNTUR_SMOKE_FOLD_FREEZE = $FoldFreeze }
 if ($MenuKeys) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS = $MenuKeys }
 if ($MenuKeysMs -gt 0) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS_MS = "$MenuKeysMs" }
+if ($BlockHover) { $smokeEnv.KUNTUR_SMOKE_BLOCK_HOVER = '1' }
 if ($Toast) { $smokeEnv.KUNTUR_SMOKE_TOAST = '1' }
 if ($Welcome) {
     $smokeEnv.KUNTUR_SMOKE_WELCOME = '1'
@@ -401,6 +405,7 @@ if ($editFile) {
 if ($Type) { $dockWait += 2 }
 if ($Search) { $dockWait += 2 }
 if ($BlockMenu) { $dockWait += 2 }
+if ($BlockHover) { $dockWait += 2 }
 # "Probar" + la captura que se abre sola (sondeo cada 2 s).
 if ($Mcp -eq 'probar') { $dockWait += 4 }
 if ($Mcp -eq 'linea') { $dockWait += 3 }

@@ -343,6 +343,12 @@ texts! {
     StatusReply => "te espera", "waiting for you";
     StatusWaiting => "esperando", "waiting";
     StatusDone => "terminó", "done";
+    BlockRerun => "Volver a ejecutar", "Run again";
+    BlockRerunBusy => "Para volver a ejecutarlo, el prompt tiene que estar libre", "To run it again, the prompt must be free";
+    BlockAskHelp => "Pedir ayuda a {agent}", "Ask {agent} for help";
+    BlockAskHelpNoAgent => "Pedir ayuda", "Ask for help";
+    BlockAskHelpTip => "Le manda a {agent} el comando, el código y la salida, y le pregunta qué pasó", "Sends {agent} the command, exit code and output, and asks what went wrong";
+    BlockHelpRequest => "Este comando falló. ¿Qué pasó y cómo lo arreglo?", "This command failed. What went wrong and how do I fix it?";
     // ── Actualizaciones ──
     Updates => "Actualizaciones", "Updates";
     UpdatesAuto => "Buscar actualizaciones automáticamente", "Check for updates automatically";

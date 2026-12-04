@@ -1435,6 +1435,19 @@ impl Workspace {
             })
             .detach();
         }
+        // `KUNTUR_SMOKE_BLOCK_HOVER=1`: el mouse "sobre" el último comando de la primera sesión
+        // (barra de acciones del bloque).
+        if std::env::var("KUNTUR_SMOKE_BLOCK_HOVER").is_ok() {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                let _ = this.update_in(cx, |w, window, cx| {
+                    if let Some(first) = w.sessions.iter().next().map(|e| e.value.view.clone()) {
+                        first.update(cx, |v, cx| v.smoke_block_hover(window, cx));
+                    }
+                });
+            })
+            .detach();
+        }
         // `KUNTUR_SMOKE_FOLD=1`: pliega el primer comando con salida de la primera sesión.
         if std::env::var("KUNTUR_SMOKE_FOLD").is_ok() {
             cx.spawn_in(window, async move |this, cx| {
