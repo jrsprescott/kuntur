@@ -54,6 +54,13 @@
   general de sesiones (Ctrl+Shift+Espacio), Configuración tipo Ajustes del Sistema, vistazo rápido y avisos
   flotantes. Pendiente probar a mano el hover de los menús,
   los clics de los avisos y el teclado de Configuración y del vistazo rápido.
+- **0.3.1** (PR #26 integrado + PR de versión `release/v0.3.1`): Ronda 2 de mejoras visuales, hecha con agentes en
+  paralelo (un worktree por grupo): acciones al pasar el mouse por un comando (`terminal_view/block_actions.rs`), barra
+  lateral tipo Finder (`sidebar.rs`), colores de sintaxis (`kuntur-preview/src/highlight.rs`), menús con teclado
+  (`menu_nav.rs`), animaciones de plegado y avisos, sombra del encabezado fijo, tema automático y acento de Windows
+  (`system_theme.rs`) y bienvenida (`welcome.rs`). Pendiente probar a mano los clics (acciones, barra lateral,
+  bienvenida), "Pedir ayuda" con Claude Code real y el tema automático con el modo real de Windows; unificar las
+  carpetas recientes de la bienvenida y de la barra lateral.
 - **Firma:** SignPath Foundation **rechazó** la solicitud (2026-11-25): el programa pide visibilidad pública
   (estrellas, forks, colaboradores, menciones externas); se puede volver a postular cuando el proyecto la tenga.
   Mientras tanto las versiones salen **sin firma** (SmartScreen: "Editor desconocido"; el actualizador igual
