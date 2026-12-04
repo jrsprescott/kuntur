@@ -37,6 +37,7 @@ use crate::file_menu::{
 };
 use crate::i18n::{T, t};
 use crate::menu::{self, Row};
+use crate::menu_nav::NavItem;
 
 const ROW: f32 = 24.0;
 /// Sangría por nivel del árbol.
@@ -64,8 +65,6 @@ enum FilesSource {
 struct FileMenu {
     entry: FileEntry,
     position: Point<Pixels>,
-    /// Submenú "Compartir ▸" abierto.
-    share_open: bool,
 }
 
 /// Campo en línea del árbol: nuevo archivo/carpeta o cambio de nombre.
@@ -498,15 +497,12 @@ impl Workspace {
     ) {
         window.focus(&self.files.focus, cx);
         self.files.selected = Some(entry.path.clone());
-        self.files.menu = Some(FileMenu {
-            entry,
-            position,
-            share_open: false,
-        });
+        self.files.menu = Some(FileMenu { entry, position });
+        self.menu_nav = crate::menu_nav::MenuNav::default();
         cx.notify();
     }
 
-    fn close_file_menu(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_file_menu(&mut self, cx: &mut Context<Self>) {
         if self.files.menu.take().is_some() {
             cx.notify();
         }
@@ -1939,7 +1935,7 @@ impl Workspace {
             MenuEntry::Item(item) => self.menu_row(("menu-item", i), *item, open.entry.clone(), cx),
         });
         let list = menu_panel("file-menu", c).children(rows);
-        let share = (open.share_open && found).then(|| {
+        let share = (self.menu_nav.sub_open() && found).then(|| {
             let remote = self.files.remote;
             let sub = share_menu(remote)
                 .into_iter()
@@ -1987,6 +1983,57 @@ impl Workspace {
         )
     }
 
+    pub(super) fn file_menu_open(&self) -> bool {
+        self.files.menu.is_some()
+    }
+
+    /// Filas del menú de archivos y de su submenú "Compartir ▸" (este, solo si la fila elegida es
+    /// "Compartir"), para el teclado.
+    pub(super) fn file_menu_nav_items(&self) -> (Vec<NavItem>, Vec<NavItem>) {
+        let Some(open) = self.files.menu.as_ref() else {
+            return (Vec::new(), Vec::new());
+        };
+        let entries = build_menu(self.menu_context(&open.entry));
+        let nav_item = |i: &MenuItem| NavItem::new(t(i.label), i.enabled).with_submenu(i.submenu);
+        let main: Vec<NavItem> = entries
+            .iter()
+            .map(|e| match e {
+                MenuEntry::Separator => NavItem::separator(),
+                MenuEntry::Item(i) => nav_item(i),
+            })
+            .collect();
+        let on_share = self
+            .menu_nav
+            .selected()
+            .and_then(|n| main.get(n))
+            .is_some_and(|i| i.submenu);
+        let sub = if on_share {
+            share_menu(self.files.remote).iter().map(nav_item).collect()
+        } else {
+            Vec::new()
+        };
+        (main, sub)
+    }
+
+    /// Enter en la opción `n` del menú (`in_sub`: del submenú "Compartir").
+    pub(super) fn activate_file_item(&mut self, n: usize, in_sub: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.files.menu.as_ref() else {
+            return;
+        };
+        let entry = open.entry.clone();
+        let item = if in_sub {
+            share_menu(self.files.remote).get(n).copied()
+        } else {
+            match build_menu(self.menu_context(&entry)).get(n) {
+                Some(MenuEntry::Item(i)) => Some(*i),
+                _ => None,
+            }
+        };
+        if let Some(item) = item.filter(|i| i.enabled && !i.submenu) {
+            self.menu_action(item.action, entry, window, cx);
+        }
+    }
+
     /// Una opción del menú: texto, "(próximamente)", atajo a la derecha y ▸ si abre un submenú.
     fn menu_row(
         &self,
@@ -2001,30 +2048,38 @@ impl Workspace {
             t(item.label).into()
         };
         // "Compartir ▸" sigue resaltada mientras su submenú está abierto, como en macOS.
-        let open = item.submenu && self.files.menu.as_ref().is_some_and(|m| m.share_open);
+        let (n, in_sub) = (id.1, id.0 != "menu-item");
+        let selected = if in_sub {
+            self.menu_nav.is_sub_selected(n)
+        } else {
+            self.menu_nav.is_selected(n)
+        };
         Row::new(id, label)
             .hint(item.shortcut.map(t).unwrap_or_default())
             .submenu(item.submenu)
-            .selected(open)
+            .tracked(selected)
             .enabled(item.enabled)
             .render(&self.colors)
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if let Some(m) = this.files.menu.as_mut() {
-                    let open = item.submenu;
-                    // El submenú se abre al pasar sobre "Compartir" y se cierra al pasar sobre otra
-                    // opción del menú principal.
-                    if *hovered && id.0 == "menu-item" && m.share_open != open {
-                        m.share_open = open;
-                        cx.notify();
-                    }
+            .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
+                // El submenú se abre al pasar sobre "Compartir" y se cierra al pasar sobre otra
+                // opción del menú principal.
+                let changed = if in_sub {
+                    this.menu_nav.hover_sub(n, *inside)
+                } else if !*inside {
+                    this.menu_nav.leave(n)
+                } else if item.enabled {
+                    this.menu_nav.enter(n, item.submenu)
+                } else {
+                    false
+                };
+                if changed {
+                    cx.notify();
                 }
             }))
             .when(item.enabled, |this| {
                 this.on_click(cx.listener(move |this, _, window, cx| {
                     if item.submenu {
-                        if let Some(m) = this.files.menu.as_mut() {
-                            m.share_open = true;
-                        }
+                        this.menu_nav.open_sub(n);
                         cx.notify();
                         return;
                     }

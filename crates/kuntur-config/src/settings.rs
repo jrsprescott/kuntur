@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::connections::ConnectionConfig;
 use crate::mcp::{McpProfileConfig, McpServerConfig, ShortcutCommand};
+use crate::theme::ThemeId;
 
 /// Vista del riel de sesiones. No existe "oculta": el mínimo son los íconos.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,7 +150,20 @@ pub struct AgentConfig {
     reason = "cada interruptor es una clave independiente de config.toml"
 )]
 pub struct Settings {
+    /// Tema elegido (el que se usa sin el tema automático).
     pub theme: String,
+    /// Tema automático (Ronda 2): claro u oscuro según el modo de las apps de Windows.
+    #[serde(rename = "tema_automatico")]
+    pub auto_theme: bool,
+    /// Tema del modo claro de Windows (con `tema_automatico`).
+    #[serde(rename = "tema_claro")]
+    pub light_theme: String,
+    /// Tema del modo oscuro de Windows (con `tema_automatico`).
+    #[serde(rename = "tema_oscuro")]
+    pub dark_theme: String,
+    /// El acento del tema se reemplaza por el color de acento de Windows (ajustado al contraste).
+    #[serde(rename = "acento_windows")]
+    pub windows_accent: bool,
     pub sidebar: SidebarMode,
     pub font_size: f32,
     /// Fuente de la terminal elegida en Configuración (ajustes v0.2.5); `None` = la del tema.
@@ -162,6 +176,15 @@ pub struct Settings {
     /// siempre).
     #[serde(rename = "ancho_panel", skip_serializing_if = "Option::is_none")]
     pub panel_width: Option<f32>,
+    /// Barra lateral (ronda 2): secciones plegadas ("sesiones", "agentes", "carpetas", "conexiones").
+    #[serde(rename = "secciones_plegadas", skip_serializing_if = "Vec::is_empty")]
+    pub collapsed_sections: Vec<String>,
+    /// Carpetas favoritas de la barra lateral, en su orden.
+    #[serde(rename = "carpetas_favoritas", skip_serializing_if = "Vec::is_empty")]
+    pub favorite_folders: Vec<String>,
+    /// Carpetas recientes de las sesiones locales, la última primero.
+    #[serde(rename = "carpetas_recientes", skip_serializing_if = "Vec::is_empty")]
+    pub recent_folders: Vec<String>,
     /// Parte del área central que ocupa la vista previa, de 0 a 1, ajustada arrastrando su borde
     /// (`None` = la de siempre).
     #[serde(rename = "ancho_vista_previa", skip_serializing_if = "Option::is_none")]
@@ -177,6 +200,8 @@ pub struct Settings {
     pub autocompletado: bool,
     /// El título de la pestaña activa se desplaza si no entra (ajustes v0.2).
     pub marquesina: bool,
+    /// Tarjeta de bienvenida en las sesiones nuevas: carpetas recientes, agentes y atajos (Ronda 2).
+    pub bienvenida: bool,
     /// Claude Code: además de `--mcp-config`, `--strict-mcp-config` (ignora los MCP del usuario y del
     /// proyecto; solo los de la sesión).
     pub mcp_exclusivo: bool,
@@ -215,16 +240,24 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: "grafito".into(),
+            auto_theme: false,
+            light_theme: ThemeId::Claro.key().into(),
+            dark_theme: ThemeId::Grafito.key().into(),
+            windows_accent: false,
             sidebar: SidebarMode::Icons,
             font_size: 14.0,
             terminal_font: None,
             ui_font: None,
             panel_width: None,
+            collapsed_sections: Vec::new(),
+            favorite_folders: Vec::new(),
+            recent_folders: Vec::new(),
             preview_ratio: None,
             alerts: true,
             window_effect: WindowEffect::Mica,
             autocompletado: true,
             marquesina: true,
+            bienvenida: true,
             mcp_exclusivo: false,
             mcp_opencode_v2: false,
             mcp_perfil_inicial: None,
@@ -273,6 +306,18 @@ impl Settings {
 
     pub fn clamp_font(size: f32) -> f32 {
         size.clamp(9.0, 28.0)
+    }
+
+    /// Tema que se usa. Con el tema automático, el claro o el oscuro según `system_light` (el modo
+    /// de las apps de Windows); si no se sabe (otros sistemas), el elegido. Una clave desconocida
+    /// cae en Grafito (o en Claro, el tema claro por defecto).
+    pub fn theme_for(&self, system_light: Option<bool>) -> ThemeId {
+        let pick = |key: &str, fallback: ThemeId| ThemeId::from_key(key).unwrap_or(fallback);
+        match (self.auto_theme, system_light) {
+            (true, Some(true)) => pick(&self.light_theme, ThemeId::Claro),
+            (true, Some(false)) => pick(&self.dark_theme, ThemeId::Grafito),
+            _ => pick(&self.theme, ThemeId::Grafito),
+        }
     }
 }
 
@@ -353,6 +398,67 @@ mod tests {
             "nunca se guardan contraseñas"
         );
         assert!(Settings::load(&path).sessions[2].is_remote());
+    }
+
+    #[test]
+    fn tema_automatico_sigue_el_modo_de_windows() {
+        let mut s = Settings {
+            theme: "nordico".into(),
+            ..Default::default()
+        };
+        // Apagado: siempre el elegido.
+        for light in [None, Some(true), Some(false)] {
+            assert_eq!(s.theme_for(light), ThemeId::Nordico);
+        }
+        s.auto_theme = true;
+        assert_eq!(s.theme_for(Some(true)), ThemeId::Claro);
+        assert_eq!(s.theme_for(Some(false)), ThemeId::Grafito);
+        // Sin modo del sistema (Linux, macOS): el elegido.
+        assert_eq!(s.theme_for(None), ThemeId::Nordico);
+        s.light_theme = "white".into();
+        s.dark_theme = "calido".into();
+        assert_eq!(s.theme_for(Some(true)), ThemeId::White);
+        assert_eq!(s.theme_for(Some(false)), ThemeId::Calido);
+        // Claves desconocidas: los de siempre.
+        s.light_theme = "rosa".into();
+        s.dark_theme = String::new();
+        assert_eq!(s.theme_for(Some(true)), ThemeId::Claro);
+        assert_eq!(s.theme_for(Some(false)), ThemeId::Grafito);
+    }
+
+    #[test]
+    fn configs_viejas_sin_tema_automatico() {
+        let path = tmp("sin-auto");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            "theme = \"blue\"
+",
+        )
+        .unwrap();
+        let s = Settings::load(&path);
+        assert!(!s.auto_theme);
+        assert!(!s.windows_accent);
+        assert_eq!(s.light_theme, "claro");
+        assert_eq!(s.dark_theme, "grafito");
+        assert_eq!(s.theme_for(Some(true)), ThemeId::Blue);
+        // Y se guardan con sus claves en español.
+        let s = Settings {
+            auto_theme: true,
+            windows_accent: true,
+            ..s
+        };
+        s.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for key in [
+            "tema_automatico = true",
+            "tema_claro = \"claro\"",
+            "tema_oscuro = \"grafito\"",
+            "acento_windows = true",
+        ] {
+            assert!(text.contains(key), "{key}");
+        }
+        assert_eq!(Settings::load(&path), s);
     }
 
     #[test]
@@ -442,6 +548,26 @@ letra = \"M\"
         assert!(Settings::load(&path).autocompletado);
         std::fs::write(&path, "autocompletado = false\n").unwrap();
         assert!(!Settings::load(&path).autocompletado);
+    }
+
+    #[test]
+    fn bienvenida_encendida_por_defecto() {
+        let path = tmp("bienvenida");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            "theme = \"blue\"
+",
+        )
+        .unwrap();
+        assert!(Settings::load(&path).bienvenida);
+        std::fs::write(
+            &path,
+            "bienvenida = false
+",
+        )
+        .unwrap();
+        assert!(!Settings::load(&path).bienvenida);
     }
 
     #[test]
@@ -603,6 +729,31 @@ name = \"web\"
         })
         .unwrap();
         assert!(text.contains("efecto_ventana = \"mica_alt\""), "{text}");
+    }
+
+    /// Barra lateral (ronda 2): sin las claves nuevas, listas vacías; con ellas, ida y vuelta.
+    #[test]
+    fn carpetas_y_secciones_de_la_barra_lateral() {
+        let s: Settings = toml::from_str("theme = \"dark\"").unwrap();
+        assert!(s.collapsed_sections.is_empty() && s.favorite_folders.is_empty() && s.recent_folders.is_empty());
+        let text = toml::to_string_pretty(&Settings::default()).unwrap();
+        assert!(
+            !text.contains("carpetas_") && !text.contains("secciones_plegadas"),
+            "{text}"
+        );
+        let path = tmp("barra-lateral");
+        let s = Settings {
+            collapsed_sections: vec!["conexiones".into()],
+            favorite_folders: vec![r"C:\demo\api".into()],
+            recent_folders: vec![r"C:\demo\web".into(), r"C:\demo\api".into()],
+            sessions: vec![SessionConfig {
+                name: "web".into(),
+                ..Default::default()
+            }],
+            ..Settings::default()
+        };
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
     }
 
     #[test]

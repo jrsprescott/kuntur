@@ -133,6 +133,8 @@ pub struct Row {
     hint: Option<SharedString>,
     submenu: bool,
     state: RowState,
+    /// Se resalta al pasar el mouse por su cuenta (sin [`Self::tracked`]).
+    css_hover: bool,
 }
 
 impl Row {
@@ -144,6 +146,7 @@ impl Row {
             hint: None,
             submenu: false,
             state: RowState::Normal,
+            css_hover: true,
         }
     }
 
@@ -172,6 +175,14 @@ impl Row {
         self
     }
 
+    /// Fila de un menú que se maneja con el teclado (`crate::menu_nav`): se resalta solo si está
+    /// `selected`, así el mouse y el teclado no marcan dos filas a la vez. Quien la usa le pone un
+    /// `on_hover` que la elige.
+    pub fn tracked(mut self, selected: bool) -> Self {
+        self.css_hover = false;
+        self.selected(selected)
+    }
+
     /// Opción que no aplica: en gris y sin resaltar al pasar el mouse.
     pub fn enabled(mut self, enabled: bool) -> Self {
         if !enabled {
@@ -184,12 +195,13 @@ impl Row {
         let look = row_look(c, self.state);
         let active = row_look(c, RowState::Active);
         let enabled = self.state != RowState::Disabled;
+        let css_hover = enabled && self.css_hover;
         let accent = c.accent;
         // Ícono, atajo y ▸ toman su color de la fila: blancos cuando se resalta.
         let tinted = move |el: Div, color: Hsla, lit: Hsla| {
             el.flex_shrink_0()
                 .text_color(color)
-                .when(enabled, |d| d.group_hover(ROW_GROUP, move |s| s.text_color(lit)))
+                .when(css_hover, |d| d.group_hover(ROW_GROUP, move |s| s.text_color(lit)))
         };
         h_flex()
             .id(self.id)
@@ -202,9 +214,9 @@ impl Row {
             .rounded(px(ROW_RADIUS))
             .text_color(look.text)
             .when_some(look.bg, Styled::bg)
-            .when(enabled, |this| {
-                this.cursor_pointer()
-                    .hover(move |s| s.bg(accent).text_color(active.text))
+            .when(enabled, Styled::cursor_pointer)
+            .when(css_hover, |this| {
+                this.hover(move |s| s.bg(accent).text_color(active.text))
             })
             .when_some(self.icon, |this, icon| {
                 this.child(tinted(div(), look.icon, active.icon).child(Icon::new(icon).size(px(14.))))
@@ -264,6 +276,15 @@ mod tests {
             Row::new("a", "A").enabled(false).selected(true).state,
             RowState::Disabled
         );
+    }
+
+    #[test]
+    fn la_fila_del_teclado_se_resalta_solo_si_esta_elegida() {
+        let row = Row::new("a", "A").tracked(true);
+        assert_eq!(row.state, RowState::Active);
+        assert!(!row.css_hover, "el mouse la elige por on_hover, no por estilo");
+        assert_eq!(Row::new("a", "A").tracked(false).state, RowState::Normal);
+        assert!(Row::new("a", "A").css_hover);
     }
 
     #[test]

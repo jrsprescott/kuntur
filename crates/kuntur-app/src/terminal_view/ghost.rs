@@ -27,7 +27,8 @@ static COMPLETER: OnceLock<Mutex<Option<Completer>>> = OnceLock::new();
 pub fn init(enabled: bool) {
     let completer = enabled.then(|| {
         let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
-        let smoke = std::env::var_os("KUNTUR_SMOKE_INPUT").is_some();
+        // Cualquier variable `KUNTUR_SMOKE_*`: nunca el historial ni las carpetas reales.
+        let smoke = crate::monitor::in_smoke_test();
         let memory = match Memory::default_dir() {
             Some(dir) if !smoke => Memory::open(&dir),
             _ => Memory::in_memory(),
@@ -38,6 +39,13 @@ pub fn init(enabled: bool) {
                 c.memory.history.push(cmd, "", i as u64);
             }
         }
+        // Carpetas recientes SINTÉTICAS para la bienvenida (";" las separa; la primera, la más nueva).
+        if smoke && let Ok(list) = std::env::var("KUNTUR_SMOKE_RECENT") {
+            let now = now_secs();
+            for (i, path) in list.split(';').filter(|p| !p.trim().is_empty()).enumerate() {
+                c.memory.folders.visit(path.trim(), now.saturating_sub(i as u64 * 60));
+            }
+        }
         c
     });
     let _ = COMPLETER.set(Mutex::new(completer));
@@ -46,6 +54,11 @@ pub fn init(enabled: bool) {
 fn with_completer<R>(f: impl FnOnce(&mut Completer) -> R) -> Option<R> {
     let mut guard = COMPLETER.get()?.lock().ok()?;
     guard.as_mut().map(f)
+}
+
+/// Carpetas de la memoria de `cd` (vacía si el autocompletado está apagado): para la bienvenida.
+pub fn remembered_folders() -> Vec<kuntur_complete::folders::Folder> {
+    with_completer(|c| c.memory.folders.entries().to_vec()).unwrap_or_default()
 }
 
 fn now_secs() -> u64 {

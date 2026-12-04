@@ -3,8 +3,8 @@
 //! título de la sección y sus grupos "inset" (filas redondeadas separadas por una línea), con
 //! interruptores, controles segmentados y los temas como miniaturas. Cada cambio se guarda al instante.
 //!
-//! Secciones: Apariencia (tema, fondo de la ventana, fuente de la interfaz, panel lateral, título que
-//! se desplaza), Terminal (fuente, tamaño, fuentes en Windows), Notificaciones, Idioma y
+//! Secciones: Apariencia (tema, tema automático con su tema claro y oscuro, color de acento de
+//! Windows, fondo de la ventana, fuente de la interfaz, panel lateral, título que se desplaza), Terminal (fuente, tamaño, fuentes en Windows), Notificaciones, Idioma y
 //! Actualizaciones.
 //!
 //! Teclado: escribir filtra las filas por su título o su explicación; ↑/↓ (o Tab) eligen la fila (y
@@ -30,10 +30,15 @@ const LANGUAGES: [Language; 3] = [Language::Auto, Language::Es, Language::En];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Row {
     Theme,
+    ThemeMode,
+    LightTheme,
+    DarkTheme,
+    WindowsAccent,
     TerminalFont,
     FontSize,
     UiFont,
     InstallFonts,
+    Welcome,
     Sidebar,
     WindowEffect,
     Marquee,
@@ -49,9 +54,13 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 17] = [
+    const ALL: [Row; 22] = [
         // Apariencia
         Row::Theme,
+        Row::ThemeMode,
+        Row::LightTheme,
+        Row::DarkTheme,
+        Row::WindowsAccent,
         Row::WindowEffect,
         Row::UiFont,
         Row::Sidebar,
@@ -60,6 +69,7 @@ impl Row {
         Row::TerminalFont,
         Row::FontSize,
         Row::InstallFonts,
+        Row::Welcome,
         // Notificaciones
         Row::Notify,
         Row::Waiting,
@@ -86,10 +96,27 @@ impl Row {
         )
     }
 
+    /// Depende del tema automático (tema claro y tema oscuro).
+    fn needs_auto(self) -> bool {
+        matches!(self, Row::LightTheme | Row::DarkTheme)
+    }
+
+    /// Solo tiene efecto en Windows (lee su modo o su acento).
+    fn windows_only(self) -> bool {
+        matches!(
+            self,
+            Row::ThemeMode | Row::LightTheme | Row::DarkTheme | Row::WindowsAccent
+        )
+    }
+
     /// Título y explicación de la fila (lo que mira el buscador).
     fn texts(self) -> (T, Option<T>) {
         match self {
             Row::Theme => (T::Theme, None),
+            Row::ThemeMode => (T::ThemeMode, Some(T::ThemeModeHint)),
+            Row::LightTheme => (T::LightTheme, Some(T::LightThemeHint)),
+            Row::DarkTheme => (T::DarkTheme, Some(T::DarkThemeHint)),
+            Row::WindowsAccent => (T::WindowsAccent, Some(T::WindowsAccentHint)),
             Row::WindowEffect => (T::WindowEffect, Some(T::WindowEffectHint)),
             Row::UiFont => (T::UiFont, None),
             Row::Sidebar => (T::SidePanel, None),
@@ -97,6 +124,7 @@ impl Row {
             Row::TerminalFont => (T::TerminalFont, None),
             Row::FontSize => (T::FontSize, None),
             Row::InstallFonts => (T::FontsWindows, Some(T::FontsWindowsHint)),
+            Row::Welcome => (T::Welcome, Some(T::WelcomeHint)),
             Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
@@ -133,10 +161,21 @@ impl Section {
     fn groups(self) -> &'static [&'static [Row]] {
         match self {
             Section::Appearance => &[
-                &[Row::Theme, Row::WindowEffect, Row::UiFont],
+                &[
+                    Row::Theme,
+                    Row::ThemeMode,
+                    Row::LightTheme,
+                    Row::DarkTheme,
+                    Row::WindowsAccent,
+                ],
+                &[Row::WindowEffect, Row::UiFont],
                 &[Row::Sidebar, Row::Marquee],
             ],
-            Section::Terminal => &[&[Row::TerminalFont, Row::FontSize], &[Row::InstallFonts]],
+            Section::Terminal => &[
+                &[Row::TerminalFont, Row::FontSize],
+                &[Row::InstallFonts],
+                &[Row::Welcome],
+            ],
             Section::Notifications => &[
                 &[Row::Notify],
                 &[Row::Waiting, Row::Permission, Row::Finished],
@@ -334,6 +373,17 @@ fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) ->
 /// Opciones de "Fondo de la ventana", en orden.
 const EFFECTS: [WindowEffect; 3] = [WindowEffect::Mica, WindowEffect::MicaAlt, WindowEffect::None];
 
+/// Temas claros (`light`) u oscuros, para el tema automático.
+fn mode_themes(light: bool) -> Vec<ThemeId> {
+    ThemeId::ALL
+        .into_iter()
+        .filter(|&id| builtin(id).is_light() == light)
+        .collect()
+}
+
+/// Opciones de "Modo del tema": fijo y automático.
+const THEME_MODES: [bool; 2] = [false, true];
+
 /// ¿Este Windows tiene Mica?
 fn window_effect_available() -> bool {
     crate::window_effect::supported(WindowEffect::Mica) != WindowEffect::None
@@ -436,9 +486,25 @@ impl Workspace {
         cx.notify();
     }
 
+    /// La fila está apagada: depende de un interruptor apagado o de Windows.
+    fn row_disabled(&self, row: Row) -> bool {
+        (row.needs_notify() && !self.settings.alerts)
+            || (row.needs_auto() && !self.settings.auto_theme)
+            || (row.windows_only() && !cfg!(windows))
+    }
+
+    /// Tema elegido para el modo claro (`light`) u oscuro de Windows.
+    fn mode_theme(&self, light: bool) -> ThemeId {
+        if light {
+            ThemeId::from_key(&self.settings.light_theme).unwrap_or(ThemeId::Claro)
+        } else {
+            ThemeId::from_key(&self.settings.dark_theme).unwrap_or(ThemeId::Grafito)
+        }
+    }
+
     /// Cambia el valor de una fila: `forward` = → (o Enter), si no ←.
     fn change_setting(&mut self, row: Row, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if row.needs_notify() && !self.settings.alerts {
+        if self.row_disabled(row) {
             return;
         }
         match row {
@@ -446,6 +512,13 @@ impl Workspace {
                 let id = crate::keynav::cycle(&ThemeId::ALL, self.theme_id, forward);
                 self.set_theme(id, window, cx);
             }
+            Row::ThemeMode => self.set_auto_theme(!self.settings.auto_theme, window, cx),
+            Row::LightTheme | Row::DarkTheme => {
+                let light = row == Row::LightTheme;
+                let next = crate::keynav::cycle(&mode_themes(light), self.mode_theme(light), forward);
+                self.set_mode_theme(light, next, window, cx);
+            }
+            Row::WindowsAccent => self.set_windows_accent(!self.settings.windows_accent, window, cx),
             Row::TerminalFont => {
                 let next = cycle_font(
                     &self.settings_panel.mono_options,
@@ -476,6 +549,10 @@ impl Workspace {
             }
             Row::Marquee => {
                 self.settings.marquesina = !self.settings.marquesina;
+                self.persist();
+            }
+            Row::Welcome => {
+                self.settings.bienvenida = !self.settings.bienvenida;
                 self.persist();
             }
             Row::Language => {
@@ -891,6 +968,29 @@ impl Workspace {
         let n = &self.settings.notifications;
         match row {
             Row::Theme => self.render_themes(cx),
+            Row::ThemeMode => {
+                let enabled = !self.row_disabled(row);
+                let options = THEME_MODES
+                    .iter()
+                    .zip([T::ThemeModeFixed, T::ThemeModeAuto])
+                    .map(|(&auto, label)| (t(label).into(), enabled && self.settings.auto_theme == auto))
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, window, cx| {
+                        if let Some(&auto) = THEME_MODES.get(i) {
+                            this.set_auto_theme(auto, window, cx);
+                        }
+                    },
+                    enabled,
+                    cx,
+                );
+                let hint = (!enabled).then(|| t(T::WindowsOnly));
+                self.setting_row(row, hint, control, cx)
+            }
+            Row::LightTheme | Row::DarkTheme => self.setting_row(row, None, self.mode_theme_picker(row, cx), cx),
+            Row::WindowsAccent => self.switch_row(row, self.settings.windows_accent, cfg!(windows), cx),
             Row::WindowEffect => self.window_effect_row(cx),
             Row::UiFont | Row::TerminalFont => self.setting_row(row, None, self.font_picker(row, cx), cx),
             Row::FontSize => self.setting_row(row, None, self.font_control(cx), cx),
@@ -911,6 +1011,7 @@ impl Workspace {
                 self.setting_row(row, None, control, cx)
             }
             Row::Marquee => self.switch_row(row, self.settings.marquesina, true, cx),
+            Row::Welcome => self.switch_row(row, self.settings.bienvenida, true, cx),
             Row::Language => {
                 let options = LANGUAGES
                     .iter()
@@ -960,7 +1061,7 @@ impl Workspace {
     ) -> AnyElement {
         let c = &self.colors;
         let marked = self.settings_panel.keyboard && self.settings_panel.selected == row.index();
-        let dim = row.needs_notify() && !self.settings.alerts;
+        let dim = self.row_disabled(row);
         let (label, fixed_hint) = row.texts();
         let hint = hint.or(fixed_hint.map(t));
         h_flex()
@@ -1166,6 +1267,55 @@ impl Workspace {
                     .child(label),
             )
             .child(arrow("font-next", IconName::ChevronRight, true, cx))
+            .into_any_element()
+    }
+
+    /// `‹ nombre ›` del tema claro u oscuro del tema automático: las flechas (o ←/→) pasan por los
+    /// temas claros u oscuros.
+    fn mode_theme_picker(&self, row: Row, cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
+        let hover = c.hover;
+        let enabled = !self.row_disabled(row);
+        let id = self.mode_theme(row == Row::LightTheme);
+        let label: SharedString = self
+            .settings_panel
+            .swatches
+            .iter()
+            .find(|sw| sw.id == id)
+            .map_or_else(|| id.key().to_string().into(), |sw| sw.name.clone());
+        let arrow = |name: &'static str, icon: IconName, forward: bool, cx: &mut Context<Self>| {
+            div()
+                .id(SharedString::from(format!("{name}-{}", row.index())))
+                .size(px(24.))
+                .flex_shrink_0()
+                .rounded(px(6.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(c.muted)
+                .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.settings_panel.selected = row.index();
+                    this.change_setting(row, forward, window, cx);
+                }))
+                .child(Icon::new(icon).size(px(13.)))
+        };
+        h_flex()
+            .flex_shrink_0()
+            .gap(px(2.))
+            .items_center()
+            .child(arrow("mode-theme-prev", IconName::ChevronLeft, false, cx))
+            .child(
+                div()
+                    .w(px(120.))
+                    .text_center()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_color(c.muted)
+                    .child(label),
+            )
+            .child(arrow("mode-theme-next", IconName::ChevronRight, true, cx))
             .into_any_element()
     }
 
@@ -1381,8 +1531,9 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Row, Section, SharedString, cycle_font, filter_rows, fold, step_interval, step_visible};
+    use super::{Row, Section, SharedString, cycle_font, filter_rows, fold, mode_themes, step_interval, step_visible};
     use crate::i18n::Lang;
+    use kuntur_config::ThemeId;
 
     #[test]
     fn las_secciones_cubren_todas_las_filas_en_orden() {
@@ -1463,6 +1614,20 @@ mod tests {
         assert_eq!(cycle_font(&opts, None, false).as_deref(), Some("Hack"));
         // Una fuente escrita a mano que no está en la lista vuelve a empezar.
         assert_eq!(cycle_font(&opts, Some("Otra"), true).as_deref(), Some("JetBrains Mono"));
+    }
+
+    /// El tema automático elige su tema claro entre los claros y el oscuro entre los oscuros.
+    #[test]
+    fn temas_del_modo_claro_y_oscuro() {
+        assert_eq!(mode_themes(true), vec![ThemeId::Claro, ThemeId::White]);
+        let dark = mode_themes(false);
+        assert_eq!(dark.len(), ThemeId::ALL.len() - 2);
+        assert_eq!(dark.first(), Some(&ThemeId::Grafito));
+        assert!(!dark.contains(&ThemeId::Claro));
+        assert_eq!(Section::of(Row::ThemeMode), Section::Appearance);
+        assert_eq!(Section::of(Row::WindowsAccent), Section::Appearance);
+        assert!(Row::LightTheme.needs_auto() && Row::DarkTheme.needs_auto());
+        assert!(!Row::ThemeMode.needs_auto());
     }
 
     #[test]

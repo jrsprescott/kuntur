@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use gpui_kit::component::text::TextView;
 use kuntur_preview::{
-    Content, DiffLine, DiffLineKind, DiffStats, FileKind, FileWatcher, diff_texts, git_diff, parse_unified, same_file,
+    Content, DiffLine, DiffLineKind, DiffStats, FileKind, FileWatcher, Span, Syntax, TokenKind, diff_texts, git_diff,
+    highlight_lines, parse_unified, same_file,
 };
 use kuntur_term::Link;
 
@@ -92,10 +93,37 @@ struct DiffView {
     stats: DiffStats,
 }
 
+/// Líneas de un texto listas para la lista virtual (tabuladores como 4 espacios), con sus colores
+/// de sintaxis por línea (vacíos si el lenguaje no se reconoce).
+#[derive(Clone)]
+pub(super) struct TextLines {
+    lines: Rc<[SharedString]>,
+    spans: Rc<[Vec<Span>]>,
+}
+
+impl TextLines {
+    fn empty() -> Self {
+        Self {
+            lines: Rc::from([]),
+            spans: Rc::from([]),
+        }
+    }
+
+    pub(super) fn new(lines: Vec<String>, spans: Vec<Vec<Span>>) -> Self {
+        Self {
+            lines: lines.into_iter().map(SharedString::from).collect(),
+            spans: Rc::from(spans),
+        }
+    }
+}
+
 /// Lo que se leyó en segundo plano (también lo usa el vistazo rápido, `quicklook_view.rs`).
 pub(super) struct LoadResult {
     pub(super) kind: FileKind,
     pub(super) content: Content,
+    /// Líneas del texto (si es textual) y sus colores de sintaxis según la extensión.
+    pub(super) lines: Vec<String>,
+    pub(super) spans: Vec<Vec<Span>>,
     pub(super) image: Option<(ImageFormat, Vec<u8>)>,
     /// Archivo a mostrar en el visor web (el mismo PDF/HTML o el PDF convertido desde Office).
     pub(super) web_file: Option<PathBuf>,
@@ -107,7 +135,7 @@ enum TabState {
     Ready {
         content: Content,
         /// Líneas del texto, listas para la lista virtual.
-        lines: Rc<[SharedString]>,
+        lines: TextLines,
         image: Option<Arc<Image>>,
     },
 }
@@ -282,9 +310,19 @@ pub(super) fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path
         }
         _ => {}
     }
+    let lines: Vec<String> = content
+        .text()
+        .map(|t| t.lines().map(|l| l.replace('\t', "    ")).collect())
+        .unwrap_or_default();
+    let spans = match Syntax::for_path(path) {
+        Some(syntax) if !lines.is_empty() => highlight_lines(syntax, &lines),
+        _ => Vec::new(),
+    };
     Ok(LoadResult {
         kind,
         content,
+        lines,
+        spans,
         image,
         web_file,
     })
@@ -324,6 +362,7 @@ impl Workspace {
             LinkEvent::Open(link) => self.open_link(link, window, cx),
             LinkEvent::Menu(link, pos) => {
                 self.preview.link_menu = Some(LinkMenu { link, pos });
+                self.menu_nav = crate::menu_nav::MenuNav::default();
                 cx.notify();
             }
         }
@@ -421,7 +460,7 @@ impl Workspace {
             kind: FileKind::Html,
             state: TabState::Ready {
                 content: Content::Web,
-                lines: Rc::from([]),
+                lines: TextLines::empty(),
                 image: None,
             },
             id,
@@ -487,11 +526,7 @@ impl Workspace {
                 {
                     tab.previous = Some(old);
                 }
-                let lines: Vec<SharedString> = r
-                    .content
-                    .text()
-                    .map(|t| t.lines().map(|l| SharedString::from(l.replace('\t', "    "))).collect())
-                    .unwrap_or_default();
+                let lines = TextLines::new(r.lines, r.spans);
                 let image = r
                     .image
                     .map(|(format, bytes)| Arc::new(Image::from_bytes(format, bytes)));
@@ -502,7 +537,7 @@ impl Workspace {
                 tab.web_file = r.web_file;
                 tab.state = TabState::Ready {
                     content: r.content,
-                    lines: Rc::from(lines),
+                    lines,
                     image,
                 };
             }
@@ -1102,7 +1137,7 @@ impl Workspace {
                             .size_full(),
                     )
                     .into_any_element(),
-                Content::Text(_) => self.render_text_lines(tab.id, Rc::clone(lines), tab.line, &c),
+                Content::Text(_) => self.render_text_lines(tab.id, lines.clone(), tab.line, &c),
                 Content::Image => match image {
                     Some(image) => div()
                         .size_full()
@@ -1151,16 +1186,23 @@ impl Workspace {
         }
     }
 
-    /// Texto con números de línea (lista virtual: solo se dibujan las filas visibles).
+    /// Texto con números de línea y colores de sintaxis (lista virtual: solo se dibujan las filas
+    /// visibles).
     pub(super) fn render_text_lines(
         &self,
         id: u64,
-        lines: Rc<[SharedString]>,
+        text_lines: TextLines,
         target: Option<u32>,
         c: &UiColors,
     ) -> AnyElement {
+        let TextLines { lines, spans } = text_lines;
         let digits = lines.len().max(1).to_string().len();
-        let (muted, text, accent) = (c.muted, c.text, c.accent);
+        let (muted, text, accent, syntax) = (c.muted, c.text, c.accent, c.syntax);
+        let style = move |kind: TokenKind| HighlightStyle {
+            color: Some(syntax.color(kind)),
+            font_style: (kind == TokenKind::Comment).then_some(FontStyle::Italic),
+            ..HighlightStyle::default()
+        };
         let mono = self.mono_font.clone();
         let size = px((self.settings.font_size - 1.0).max(9.0));
         let row_h = (size * 1.45).round();
@@ -1187,7 +1229,17 @@ impl Workspace {
                                 .text_color(muted)
                                 .child(format!("{}", i + 1)),
                         )
-                        .child(div().text_color(text).child(lines[i].clone()))
+                        .child(
+                            div().text_color(text).child(
+                                StyledText::new(lines[i].clone()).with_highlights(
+                                    spans
+                                        .get(i)
+                                        .into_iter()
+                                        .flatten()
+                                        .map(|s| (s.range.clone(), style(s.kind))),
+                                ),
+                            ),
+                        )
                 })
                 .collect()
         })
@@ -1273,38 +1325,46 @@ impl Workspace {
             .into_any_element()
     }
 
+    pub(super) fn link_menu_open(&self) -> bool {
+        self.preview.link_menu.is_some()
+    }
+
+    /// Opciones del menú de enlaces abierto (para el teclado).
+    pub(super) fn link_menu_labels(&self) -> Vec<&'static str> {
+        self.preview
+            .link_menu
+            .as_ref()
+            .map(|m| link_menu_items(&m.link).into_iter().map(|(_, _, l)| l).collect())
+            .unwrap_or_default()
+    }
+
+    /// Enter en la opción `n` del menú de enlaces.
+    pub(super) fn activate_link_item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let action = self
+            .preview
+            .link_menu
+            .as_ref()
+            .and_then(|m| link_menu_items(&m.link).into_iter().nth(n))
+            .map(|(a, _, _)| a);
+        if let Some(action) = action {
+            self.run_menu_action(action, window, cx);
+        }
+    }
+
     /// Menú contextual de un enlace, en la posición del clic. Un clic fuera lo cierra.
     pub(super) fn render_link_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.preview.link_menu.as_ref()?;
         let c = self.colors.clone();
-        let items: Vec<(MenuAction, IconName, &str)> = match &menu.link {
-            Link::Url(_) => vec![
-                (MenuAction::Preview, IconName::Eye, "Ver en Kuntur"),
-                (MenuAction::OpenUrl, IconName::Globe, "Abrir en el navegador"),
-                (MenuAction::Copy, IconName::Copy, "Copiar URL"),
-            ],
-            Link::File { path, .. } if path.is_dir() => vec![
-                (MenuAction::OpenWithSystem, IconName::FolderOpen, "Abrir carpeta"),
-                (MenuAction::Copy, IconName::Copy, "Copiar ruta"),
-            ],
-            Link::File { .. } => vec![
-                (MenuAction::Preview, IconName::Eye, "Vista previa"),
-                (
-                    MenuAction::OpenWithSystem,
-                    IconName::ExternalLink,
-                    "Abrir con su programa",
-                ),
-                (MenuAction::Reveal, IconName::FolderOpen, "Mostrar en carpeta"),
-                (MenuAction::Copy, IconName::Copy, "Copiar ruta"),
-            ],
-        };
+        let items = link_menu_items(&menu.link);
         let rows: Vec<AnyElement> = items
             .into_iter()
             .enumerate()
             .map(|(n, (action, icon, label))| {
                 crate::menu::Row::new(("link-menu-item", n), label.to_string())
                     .icon(icon)
+                    .tracked(self.menu_nav.is_selected(n))
                     .render(&c)
+                    .on_hover(cx.listener(move |this, inside: &bool, _, cx| this.hover_menu_row(n, *inside, cx)))
                     .on_click(cx.listener(move |this, _, window, cx| this.run_menu_action(action, window, cx)))
                     .into_any_element()
             })
@@ -1375,6 +1435,19 @@ impl Workspace {
             })
             .detach();
         }
+        // `KUNTUR_SMOKE_BLOCK_HOVER=1`: el mouse "sobre" el último comando de la primera sesión
+        // (barra de acciones del bloque).
+        if std::env::var("KUNTUR_SMOKE_BLOCK_HOVER").is_ok() {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                let _ = this.update_in(cx, |w, window, cx| {
+                    if let Some(first) = w.sessions.iter().next().map(|e| e.value.view.clone()) {
+                        first.update(cx, |v, cx| v.smoke_block_hover(window, cx));
+                    }
+                });
+            })
+            .detach();
+        }
         // `KUNTUR_SMOKE_FOLD=1`: pliega el primer comando con salida de la primera sesión.
         if std::env::var("KUNTUR_SMOKE_FOLD").is_ok() {
             cx.spawn_in(window, async move |this, cx| {
@@ -1406,6 +1479,31 @@ fn human_size(bytes: u64) -> String {
         b if b >= 1024 * 1024 => format!("{:.1} MB", b as f64 / (1024.0 * 1024.0)),
         b if b >= 1024 => format!("{:.1} KB", b as f64 / 1024.0),
         b => format!("{b} bytes"),
+    }
+}
+
+/// Opciones del menú de un enlace, en orden (las mismas para el mouse y el teclado).
+fn link_menu_items(link: &Link) -> Vec<(MenuAction, IconName, &'static str)> {
+    match link {
+        Link::Url(_) => vec![
+            (MenuAction::Preview, IconName::Eye, "Ver en Kuntur"),
+            (MenuAction::OpenUrl, IconName::Globe, "Abrir en el navegador"),
+            (MenuAction::Copy, IconName::Copy, "Copiar URL"),
+        ],
+        Link::File { path, .. } if path.is_dir() => vec![
+            (MenuAction::OpenWithSystem, IconName::FolderOpen, "Abrir carpeta"),
+            (MenuAction::Copy, IconName::Copy, "Copiar ruta"),
+        ],
+        Link::File { .. } => vec![
+            (MenuAction::Preview, IconName::Eye, "Vista previa"),
+            (
+                MenuAction::OpenWithSystem,
+                IconName::ExternalLink,
+                "Abrir con su programa",
+            ),
+            (MenuAction::Reveal, IconName::FolderOpen, "Mostrar en carpeta"),
+            (MenuAction::Copy, IconName::Copy, "Copiar ruta"),
+        ],
     }
 }
 

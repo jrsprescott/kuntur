@@ -459,6 +459,7 @@ impl Workspace {
                         id,
                         position: ev.position,
                     });
+                    this.menu_nav = crate::menu_nav::MenuNav::default();
                     cx.notify();
                 }),
             )
@@ -730,7 +731,7 @@ impl Workspace {
                     c,
                     crate::i18n::t(crate::i18n::T::TipNewSession),
                 )
-                .on_click(cx.listener(|this, _, window, cx| this.new_session(window, cx)))
+                .on_click(cx.listener(|this, _, window, cx| this.new_session_welcome(None, window, cx)))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(|this, ev: &MouseDownEvent, _, cx| {
@@ -753,6 +754,28 @@ impl Workspace {
     }
 }
 
+/// Una opción del menú de la pestaña.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TabItem {
+    Rename,
+    MoveLeft,
+    MoveRight,
+    Close,
+}
+
+impl TabItem {
+    /// Texto, ícono y atajo.
+    pub(super) fn look(self) -> (crate::i18n::T, IconName, Option<&'static str>) {
+        use crate::i18n::{T, t};
+        match self {
+            Self::Rename => (T::TabRename, IconName::Pencil, None),
+            Self::MoveLeft => (T::TabMoveLeft, IconName::ArrowLeft, Some(t(T::TabMoveLeftKey))),
+            Self::MoveRight => (T::TabMoveRight, IconName::ArrowRight, Some(t(T::TabMoveRightKey))),
+            Self::Close => (T::TabClose, IconName::Close, Some("Ctrl+Shift+W")),
+        }
+    }
+}
+
 /// Menú del clic derecho en una pestaña.
 pub(super) struct TabMenu {
     id: u64,
@@ -770,76 +793,76 @@ impl Workspace {
         }
     }
 
-    fn close_tab_menu(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_tab_menu(&mut self, cx: &mut Context<Self>) {
         if self.tab_menu.take().is_some() {
             cx.notify();
         }
     }
 
-    /// Esc con el menú de la pestaña abierto lo cierra.
-    pub(super) fn tab_menu_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
-        if self.tab_menu.is_some() && ev.keystroke.key == "escape" {
-            self.close_tab_menu(cx);
-            return true;
+    /// Opciones del menú de la pestaña, en orden (las mismas para el mouse y el teclado):
+    /// "Renombrar…", mover a la izquierda/derecha (si se puede), "Cerrar pestaña".
+    pub(super) fn tab_menu_items(&self) -> Vec<Option<TabItem>> {
+        let Some(menu) = self.tab_menu.as_ref() else {
+            return Vec::new();
+        };
+        let Some(index) = self.sessions.iter().position(|e| e.id == menu.id) else {
+            return Vec::new();
+        };
+        let mut items = vec![Some(TabItem::Rename)];
+        if index > 0 {
+            items.push(Some(TabItem::MoveLeft));
         }
-        false
+        if index + 1 < self.sessions.iter().count() {
+            items.push(Some(TabItem::MoveRight));
+        }
+        items.push(None);
+        items.push(Some(TabItem::Close));
+        items
     }
 
-    /// "Renombrar…" (el campo de la paleta, Enter guarda y Esc cancela) y "Cerrar pestaña".
+    /// Hace lo de una opción del menú de la pestaña (clic o Enter) y lo cierra.
+    pub(super) fn run_tab_item(&mut self, item: TabItem, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.tab_menu.take() else {
+            return;
+        };
+        let id = menu.id;
+        match item {
+            TabItem::Rename => self.start_rename(id, window, cx),
+            TabItem::MoveLeft => self.shift_session(id, -1, cx),
+            TabItem::MoveRight => self.shift_session(id, 1, cx),
+            TabItem::Close => self.close_session(id, window, cx),
+        }
+        cx.notify();
+    }
+
+    /// "Renombrar…" (el campo de la paleta, Enter guarda y Esc cancela), mover y "Cerrar pestaña".
     pub(super) fn render_tab_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.tab_menu.as_ref()?;
-        let id = menu.id;
-        let index = self.sessions.iter().position(|e| e.id == id)?;
-        let can_left = index > 0;
-        let can_right = index + 1 < self.sessions.iter().count();
         let c = &self.colors;
-        let row =
-            |key: &'static str, label: crate::i18n::T, icon: IconName| Row::new(key, crate::i18n::t(label)).icon(icon);
+        let rows: Vec<AnyElement> = self
+            .tab_menu_items()
+            .into_iter()
+            .enumerate()
+            .map(|(n, item)| {
+                let Some(item) = item else {
+                    return menu::separator(c).into_any_element();
+                };
+                let (label, icon, hint) = item.look();
+                let mut row = Row::new(("tab-menu-item", n), crate::i18n::t(label)).icon(icon);
+                if let Some(hint) = hint {
+                    row = row.hint(hint);
+                }
+                row.tracked(self.menu_nav.is_selected(n))
+                    .render(c)
+                    .on_hover(cx.listener(move |this, inside: &bool, _, cx| this.hover_menu_row(n, *inside, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| this.run_tab_item(item, window, cx)))
+                    .into_any_element()
+            })
+            .collect();
         let list = menu::panel("tab-menu", c)
             .w(px(300.))
             .font_family(self.ui_font.clone())
-            .child(
-                row("tab-menu-rename", crate::i18n::T::TabRename, IconName::Pencil)
-                    .render(c)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.tab_menu = None;
-                        this.start_rename(id, window, cx);
-                    })),
-            )
-            .when(can_left, |this| {
-                this.child(
-                    row("tab-menu-left", crate::i18n::T::TabMoveLeft, IconName::ArrowLeft)
-                        .hint(crate::i18n::t(crate::i18n::T::TabMoveLeftKey))
-                        .render(c)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.tab_menu = None;
-                            this.shift_session(id, -1, cx);
-                            cx.notify();
-                        })),
-                )
-            })
-            .when(can_right, |this| {
-                this.child(
-                    row("tab-menu-right", crate::i18n::T::TabMoveRight, IconName::ArrowRight)
-                        .hint(crate::i18n::t(crate::i18n::T::TabMoveRightKey))
-                        .render(c)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.tab_menu = None;
-                            this.shift_session(id, 1, cx);
-                            cx.notify();
-                        })),
-                )
-            })
-            .child(menu::separator(c))
-            .child(
-                row("tab-menu-close", crate::i18n::T::TabClose, IconName::Close)
-                    .hint("Ctrl+Shift+W")
-                    .render(c)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.tab_menu = None;
-                        this.close_session(id, window, cx);
-                    })),
-            );
+            .children(rows);
         Some(
             deferred(
                 div()

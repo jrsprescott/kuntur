@@ -73,18 +73,68 @@ pub struct Ansi {
     pub colors: [Rgba8; 16],
 }
 
-/// Un tema completo (UI + 16 colores ANSI + fuentes). La sección [syntax] del TOML se ignora aquí.
+/// Sección `[syntax]` del tema: colores del código en la vista previa y el vistazo rápido. Es
+/// opcional (y cada color también): lo que falte sale de los colores ANSI y de la interfaz
+/// (`Theme::syntax_palette`).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Syntax {
+    pub keyword: Option<Rgba8>,
+    pub function: Option<Rgba8>,
+    pub string: Option<Rgba8>,
+    pub comment: Option<Rgba8>,
+    pub number: Option<Rgba8>,
+    #[serde(rename = "type")]
+    pub type_: Option<Rgba8>,
+    pub variable: Option<Rgba8>,
+    pub operator: Option<Rgba8>,
+}
+
+/// Los colores de sintaxis ya resueltos (con los valores por defecto donde el tema no dice nada).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SyntaxPalette {
+    pub keyword: Rgba8,
+    pub function: Rgba8,
+    pub string: Rgba8,
+    pub comment: Rgba8,
+    pub number: Rgba8,
+    pub type_: Rgba8,
+    pub variable: Rgba8,
+    pub operator: Rgba8,
+}
+
+/// Un tema completo (UI + 16 colores ANSI + fuentes + colores de sintaxis).
 #[derive(Clone, Debug, Deserialize)]
 pub struct Theme {
     pub name: String,
     pub fonts: Fonts,
     pub ui: Ui,
     pub ansi: Ansi,
+    #[serde(default)]
+    pub syntax: Syntax,
 }
 
 impl Theme {
     pub fn from_toml(text: &str) -> Result<Self, String> {
         toml::from_str(text).map_err(|e| e.to_string())
+    }
+
+    /// Colores de sintaxis: los de `[syntax]` y, si faltan, los ANSI del tema (magenta para las
+    /// palabras clave, azul para las funciones, verde para las cadenas, amarillo para los números,
+    /// cian para los tipos) y los de la interfaz (texto tenue para comentarios y operadores).
+    pub fn syntax_palette(&self) -> SyntaxPalette {
+        let s = &self.syntax;
+        let ansi = &self.ansi.colors;
+        SyntaxPalette {
+            keyword: s.keyword.unwrap_or(ansi[5]),
+            function: s.function.unwrap_or(ansi[4]),
+            string: s.string.unwrap_or(ansi[2]),
+            comment: s.comment.unwrap_or(self.ui.muted),
+            number: s.number.unwrap_or(ansi[3]),
+            type_: s.type_.unwrap_or(ansi[6]),
+            variable: s.variable.unwrap_or(self.ui.text),
+            operator: s.operator.unwrap_or(self.ui.muted),
+        }
     }
 
     /// ¿Es un tema claro? (para elegir el modo claro/oscuro de los componentes de gpui-kit)
@@ -216,6 +266,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn todos_los_temas_traen_su_seccion_de_sintaxis() {
+        for id in ThemeId::ALL {
+            let s = builtin(id).syntax;
+            let all = [
+                s.keyword, s.function, s.string, s.comment, s.number, s.type_, s.variable, s.operator,
+            ];
+            assert!(
+                all.iter().all(Option::is_some),
+                "{}: falta un color en [syntax]",
+                id.key()
+            );
+        }
+        let p = builtin(ThemeId::Grafito).syntax_palette();
+        assert_eq!(p.keyword, Rgba8::parse("#ff7ab2").unwrap());
+        assert_eq!(p.type_, Rgba8::parse("#5dd8ff").unwrap());
+    }
+
+    /// Un tema sin `[syntax]` (o con la sección a medias) usa los colores ANSI y los de la interfaz.
+    #[test]
+    fn sintaxis_por_defecto_sin_seccion() {
+        let text = include_str!("../../../themes/dark.toml");
+        let sin = text.split("[syntax]").next().unwrap();
+        let t = Theme::from_toml(sin).unwrap();
+        let p = t.syntax_palette();
+        assert_eq!(p.keyword, t.ansi.colors[5]);
+        assert_eq!(p.string, t.ansi.colors[2]);
+        assert_eq!(p.comment, t.ui.muted);
+        assert_eq!(p.variable, t.ui.text);
+
+        let parcial = format!("{sin}\n[syntax]\nstring = \"#123456\"\n");
+        let p = Theme::from_toml(&parcial).unwrap().syntax_palette();
+        assert_eq!(p.string, Rgba8::parse("#123456").unwrap());
+        assert_eq!(p.number, t.ansi.colors[3]);
     }
 
     #[test]

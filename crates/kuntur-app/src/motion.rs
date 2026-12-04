@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    Animation, AnimationElement, AnimationExt as _, App, BoxShadow, ElementId, Hsla, IntoElement, Styled,
-    ease_out_quint, hsla, point, px,
+    Animation, AnimationElement, AnimationExt as _, App, BoxShadow, Div, ElementId, Hsla, IntoElement, Styled,
+    ease_in_out, ease_out_quint, hsla, point, px,
 };
 
 /// Lo que tarda en aparecer un menú o panel flotante.
@@ -31,6 +31,37 @@ pub fn appear<E: Styled + IntoElement + 'static>(el: E, id: impl Into<ElementId>
         let (opacity, dy) = appear_frame(t);
         el.opacity(opacity).mt(px(dy))
     })
+}
+
+/// Lo que tarda en irse un aviso flotante.
+pub const LEAVE: Duration = Duration::from_millis(280);
+/// Cuánto se corre a la derecha (px) mientras se va.
+const SLIDE: f32 = 56.0;
+/// Parte de la salida en que se desliza y se desvanece; en el resto se cierra su lugar.
+const SLIDE_PART: f32 = 0.6;
+
+/// Un cuadro de la salida de un aviso en el punto `t` (0 → 1): (opacidad, corrimiento a la derecha
+/// en px, cuánto se cerró su lugar de 0 a 1).
+fn leave_frame(t: f32) -> (f32, f32, f32) {
+    let t = t.clamp(0.0, 1.0);
+    let slide = (t / SLIDE_PART).min(1.0);
+    let close = ((t - SLIDE_PART) / (1.0 - SLIDE_PART)).clamp(0.0, 1.0);
+    (1.0 - slide, SLIDE * slide, close)
+}
+
+/// Salida de un aviso de una pila: se desliza a la derecha mientras se desvanece y después su lugar
+/// se cierra, así los de abajo suben con suavidad. `height` es su alto aproximado (desde ahí se
+/// achica) y `gap`, la separación con el siguiente (también se cierra).
+pub fn slide_out(el: Div, id: impl Into<ElementId>, height: f32, gap: f32) -> AnimationElement<Div> {
+    el.relative()
+        .overflow_hidden()
+        .with_animation(id, Animation::new(LEAVE).with_easing(ease_in_out), move |el, t| {
+            let (opacity, dx, close) = leave_frame(t);
+            el.opacity(opacity)
+                .left(px(dx))
+                .max_h(px(height * (1.0 - close)))
+                .mt(px(-gap * close))
+        })
 }
 
 /// Lo que tarda en encenderse el fondo de la pestaña activa.
@@ -148,6 +179,22 @@ mod tests {
         assert!((o - 0.5).abs() < f32::EPSILON && (dy - RISE / 2.0).abs() < f32::EPSILON);
         // Las curvas que se pasan de 1 no lo dejan más arriba de su lugar.
         assert_eq!(appear_frame(1.2), (1.0, 0.0));
+    }
+
+    #[test]
+    fn el_aviso_se_desliza_y_despues_cierra_su_lugar() {
+        assert_eq!(leave_frame(0.0), (1.0, 0.0, 0.0));
+        let (o, dx, close) = leave_frame(SLIDE_PART);
+        assert!(o.abs() < f32::EPSILON && (dx - SLIDE).abs() < f32::EPSILON);
+        assert!(
+            close.abs() < f32::EPSILON,
+            "mientras se desliza, los de abajo no se mueven"
+        );
+        let (o, dx, close) = leave_frame(1.0);
+        assert!(o.abs() < f32::EPSILON && (dx - SLIDE).abs() < f32::EPSILON);
+        assert!((close - 1.0).abs() < f32::EPSILON);
+        assert_eq!(leave_frame(1.5), leave_frame(1.0));
+        assert!(LEAVE <= Duration::from_millis(300), "corta: no hace esperar");
     }
 
     #[test]

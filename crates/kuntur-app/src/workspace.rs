@@ -13,6 +13,7 @@ mod files_panel;
 mod image_paste_view;
 mod local_ai_view;
 mod mcp_view;
+mod menu_keys;
 mod overview_view;
 mod palette_view;
 mod preview_view;
@@ -27,9 +28,10 @@ mod transfers_view;
 mod update_view;
 mod usage_card;
 mod usage_view;
+mod welcome_view;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -145,6 +147,9 @@ pub struct Workspace {
     /// Shells instalados (se detectan en segundo plano al abrir) y menú abierto de "+".
     shells: Vec<kuntur_term::shells::ShellChoice>,
     shell_menu: Option<Point<Pixels>>,
+    /// Fila elegida (teclado o mouse) del menú abierto: comando, shells, pestaña, archivos o
+    /// enlaces (ver `menu_keys.rs`).
+    menu_nav: crate::menu_nav::MenuNav,
     /// Aviso de actualización (ajustes v0.2, §7).
     update: UpdateState,
     /// La ventana tiene el foco (si no, ninguna pestaña se está viendo).
@@ -170,10 +175,20 @@ pub struct Workspace {
     /// IA local (ajustes v0.2.1): LM Studio, Ollama… y sus modelos.
     local_ai: LocalAiState,
     home: Option<PathBuf>,
+    /// Anotar la carpeta de la sesión activa entre las recientes (no en las pruebas de humo).
+    record_folders: bool,
     /// F5b: estado exacto por hooks / OSC 7501, worktrees, instalador de ganchos.
     exact: ExactAgents,
+    /// Bienvenida de las sesiones nuevas (Ronda 2, ver `welcome_view.rs`).
+    welcome: welcome_view::WelcomeState,
     _monitor: Task<()>,
     _activation: Subscription,
+    /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
+    system_look: crate::system_theme::SystemLook,
+    /// Aviso de GPUI cuando Windows cambia de modo claro/oscuro.
+    _appearance: Subscription,
+    /// Relectura periódica del acento de Windows (ver `system_theme`).
+    _system_poll: Task<()>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,8 +229,9 @@ impl Workspace {
             settings.language,
             crate::i18n::system_locale().as_deref(),
         ));
-        let theme_id = ThemeId::from_key(&settings.theme).unwrap_or(ThemeId::Grafito);
-        let theme = builtin(theme_id);
+        let system_look = crate::system_theme::read();
+        let theme_id = settings.theme_for(system_look.light);
+        let theme = Self::themed(theme_id, &settings, system_look);
         let mono_font = crate::fonts::resolve_mono(settings.terminal_font.as_deref(), &theme.fonts.mono, cx);
         let ui_font = crate::fonts::resolve_ui(settings.ui_font.as_deref(), &theme.fonts.ui, cx);
         let catalog = Arc::new(catalog_from(&settings));
@@ -251,6 +267,7 @@ impl Workspace {
             tab_menu: None,
             shells: Vec::new(),
             shell_menu: None,
+            menu_nav: crate::menu_nav::MenuNav::default(),
             update: UpdateState::default(),
             window_active: window.is_window_active(),
             codex_limits: None,
@@ -265,13 +282,27 @@ impl Workspace {
             mcp: McpState::default(),
             local_ai: LocalAiState::default(),
             home: home_dir(),
+            record_folders: true,
             exact: ExactAgents::default(),
+            welcome: welcome_view::WelcomeState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
                 this.clear_visible_badge();
                 cx.notify();
             }),
+            system_look,
+            _appearance: cx.observe_window_appearance(window, |this, window, cx| {
+                this.sync_system_look(window, cx);
+                // Después de avisar, GPUI pone el modo del marco del sistema: un momento después se
+                // vuelve a poner el del tema.
+                cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_millis(100)).await;
+                    let _ = this.update_in(cx, |w, window, _| w.apply_window_frame(window));
+                })
+                .detach();
+            }),
+            _system_poll: Self::spawn_system_poll(window, cx),
         };
         apply_to_kit(&this.theme, cx);
         this.preview.restore_ratio(this.settings.preview_ratio);
@@ -319,13 +350,24 @@ impl Workspace {
             }
             if this.sessions.is_empty() {
                 this.add_session(None, None, None, window, cx);
+                // Sin sesiones guardadas, la primera es nueva: con bienvenida.
+                if let Some(id) = this.sessions.active_id() {
+                    this.open_welcome(id, cx);
+                }
             }
+        }
+        // Prueba de humo: bienvenida en la primera sesión (con carpetas recientes SINTÉTICAS, ver
+        // `KUNTUR_SMOKE_RECENT` en `ghost.rs`); sin comandos, que la cerrarían.
+        let smoke_welcome = std::env::var_os("KUNTUR_SMOKE_WELCOME").is_some();
+        let first_id = this.sessions.iter().next().map(|e| e.id);
+        if smoke_welcome && let Some(id) = first_id {
+            this.open_welcome(id, cx);
         }
 
         // KUNTUR_SMOKE_INPUT escribe comandos solo en la primera sesión.
         let smoke_input = std::env::var("KUNTUR_SMOKE_INPUT").ok();
         let smoke_commands = smoke_input.as_ref().map_or(0, |i| i.split("\\n").count()) as u64;
-        if let (Some(input), Some(first)) = (smoke_input, this.sessions.iter().next()) {
+        if let (Some(input), Some(first), false) = (smoke_input, this.sessions.iter().next(), smoke_welcome) {
             first.value.view.read(cx).send_smoke_input(input);
         }
 
@@ -340,6 +382,16 @@ impl Workspace {
         {
             this.config_path = None;
             this.set_theme(id, window, cx);
+        }
+        // Tema automático y acento de Windows de la prueba (con `KUNTUR_SMOKE_SYSTEM_MODE` y
+        // `KUNTUR_SMOKE_ACCENT` se fingen el modo y el acento; ver `system_theme`). No se guarda.
+        if std::env::var_os("KUNTUR_SMOKE_AUTO_THEME").is_some() {
+            this.config_path = None;
+            this.set_auto_theme(true, window, cx);
+        }
+        if std::env::var_os("KUNTUR_SMOKE_WINDOWS_ACCENT").is_some() {
+            this.config_path = None;
+            this.set_windows_accent(true, window, cx);
         }
         // Fondo de la ventana de la prueba (no se guarda).
         if let Ok(key) = std::env::var("KUNTUR_SMOKE_EFFECT") {
@@ -366,6 +418,8 @@ impl Workspace {
         if std::env::var_os("KUNTUR_SMOKE_SHELL_MENU").is_some() {
             this.shell_menu = Some(point(px(this.panel_width() + 160.), px(36.)));
         }
+        // Prueba de humo: teclas para el menú que esté abierto.
+        Self::smoke_menu_keys(window, cx);
 
         // Prueba de humo: panel completo, compacto o en "Archivos" (sin guardar).
         if let Ok(panel) = std::env::var("KUNTUR_SMOKE_PANEL") {
@@ -377,6 +431,19 @@ impl Workspace {
                     this.panel = PanelView::Files;
                 }
                 _ => this.settings.sidebar = SidebarMode::Full,
+            }
+            // Barra lateral (ronda 2): carpetas SINTÉTICAS, nunca las del usuario ni las de las
+            // sesiones de la prueba.
+            this.record_folders = false;
+            this.settings.collapsed_sections.clear();
+            this.settings.favorite_folders = vec![r"C:\demo\nodoterm".into()];
+            this.settings.recent_folders = vec![
+                r"C:\demo\api".into(),
+                r"C:\demo\Descargas".into(),
+                r"C:\demo\nodoterm".into(),
+            ];
+            if let Ok(keys) = std::env::var("KUNTUR_SMOKE_COLLAPSED") {
+                this.settings.collapsed_sections = keys.split(',').map(str::to_string).collect();
             }
         }
 
@@ -519,9 +586,12 @@ impl Workspace {
         }
         self.check_alerts(cx);
         self.check_long_commands(cx);
+        self.note_recent_folder(cx);
+        self.prune_welcome(cx);
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);
+        self.sync_block_agents(cx);
         let now = self.visible_snapshot(cx);
         if self.visible.changed(now) {
             cx.notify();
@@ -921,9 +991,16 @@ impl Workspace {
             }
             "enter" => {
                 let rows = self.agent_rows(cx);
+                // Barra lateral (ronda 2): el primer agente que coincide; si no hay, la primera sesión.
                 let first = crate::agents_panel::filter_rows(&rows, self.agent_filter, &self.agent_query)
                     .first()
-                    .map(|r| r.session_id);
+                    .map(|r| r.session_id)
+                    .or_else(|| {
+                        self.sessions.iter().map(|e| e.id).find(|&id| {
+                            let label = self.tab_label(id, cx);
+                            crate::command_palette::matches(&self.agent_query, &label)
+                        })
+                    });
                 if let Some(id) = first {
                     self.activate(id, window, cx);
                 }
@@ -1035,9 +1112,104 @@ impl Workspace {
 
     // ── Tema ────────────────────────────────────────────────────────────────
 
-    /// Cambia el tema en vivo: ventana, barra, riel y todas las terminales.
-    fn set_theme(&mut self, id: ThemeId, window: &mut Window, cx: &mut Context<Self>) {
+    /// El tema `id`, con el acento de Windows si está elegido y se pudo leer.
+    fn themed(id: ThemeId, settings: &Settings, look: crate::system_theme::SystemLook) -> Theme {
         let theme = builtin(id);
+        match (settings.windows_accent, look.accent) {
+            (true, Some(accent)) => crate::theme_bridge::with_accent(&theme, accent),
+            _ => theme,
+        }
+    }
+
+    /// Elige un tema (miniaturas, paleta, ←/→). Con el tema automático, pasa a ser el tema claro o
+    /// el oscuro según sea el tema; si no, el tema fijo.
+    fn set_theme(&mut self, id: ThemeId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.auto_theme {
+            if builtin(id).is_light() {
+                self.settings.light_theme = id.key().into();
+            } else {
+                self.settings.dark_theme = id.key().into();
+            }
+        } else {
+            self.settings.theme = id.key().into();
+        }
+        self.apply_theme(window, cx);
+        self.persist();
+    }
+
+    /// Tema automático encendido o apagado. Al encenderlo, el tema actual queda como el claro o el
+    /// oscuro (según sea); al apagarlo, el que se ve queda como tema fijo: nada salta.
+    pub(super) fn set_auto_theme(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if on == self.settings.auto_theme {
+            return;
+        }
+        let key = self.theme_id.key().to_string();
+        if on {
+            if self.theme.is_light() {
+                self.settings.light_theme = key;
+            } else {
+                self.settings.dark_theme = key;
+            }
+        } else {
+            self.settings.theme = key;
+        }
+        self.settings.auto_theme = on;
+        self.apply_theme(window, cx);
+        self.persist();
+    }
+
+    /// Tema del modo claro (`light`) u oscuro de Windows para el tema automático.
+    pub(super) fn set_mode_theme(&mut self, light: bool, id: ThemeId, window: &mut Window, cx: &mut Context<Self>) {
+        if light {
+            self.settings.light_theme = id.key().into();
+        } else {
+            self.settings.dark_theme = id.key().into();
+        }
+        self.apply_theme(window, cx);
+        self.persist();
+    }
+
+    /// Usar (o no) el color de acento de Windows.
+    pub(super) fn set_windows_accent(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.windows_accent = on;
+        if on {
+            self.system_look = crate::system_theme::read();
+        }
+        self.apply_theme(window, cx);
+        self.persist();
+    }
+
+    /// Vuelve a leer el modo y el acento de Windows; si cambió algo que se usa, cambia el tema.
+    fn sync_system_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.settings.auto_theme && !self.settings.windows_accent {
+            return;
+        }
+        let look = crate::system_theme::read();
+        if look == self.system_look {
+            return;
+        }
+        self.system_look = look;
+        self.apply_theme(window, cx);
+    }
+
+    /// Cada `POLL_EVERY`: el acento de Windows no tiene aviso en GPUI (el modo sí, pero leerlo de
+    /// nuevo también cubre un aviso perdido). Con las dos opciones apagadas no lee nada.
+    fn spawn_system_poll(window: &Window, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(crate::system_theme::POLL_EVERY).await;
+                if this.update_in(cx, Workspace::sync_system_look).is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    /// Aplica en vivo el tema que corresponde (el fijo o el del modo de Windows, con el acento de
+    /// Windows si está elegido): ventana, barra, riel y todas las terminales. No guarda nada.
+    fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.settings.theme_for(self.system_look.light);
+        let theme = Self::themed(id, &self.settings, self.system_look);
         self.colors = UiColors::from_theme_with(&theme, Self::window_alpha_for(&self.settings));
         let palette = palette_from(&theme);
         for view in self.all_terminals() {
@@ -1048,8 +1220,6 @@ impl Workspace {
         self.apply_window_frame(window);
         self.apply_fonts(cx);
         self.theme_id = id;
-        self.settings.theme = id.key().into();
-        self.persist();
         cx.notify();
     }
 
@@ -1159,10 +1329,10 @@ impl Workspace {
         };
         self.close_palette(window, cx);
         match action {
-            PaletteAction::NewSession => self.new_session(window, cx),
+            PaletteAction::NewSession => self.new_session_welcome(None, window, cx),
             PaletteAction::NewSessionWith(_) => {
                 if shell.is_some() {
-                    self.new_session_with(shell, window, cx);
+                    self.new_session_welcome(shell, window, cx);
                 }
             }
             PaletteAction::CloseSession => {
@@ -1337,7 +1507,7 @@ impl Workspace {
         }
         // Ajustes v0.2.1: Esc cierra el menú de un modelo local.
         let esc = ev.keystroke.key == "escape";
-        if self.tab_menu_key(ev, cx) || (esc && self.close_shell_menu(cx)) || self.local_menu_key(ev, cx) {
+        if self.menu_key(ev, window, cx) || (esc && self.close_shell_menu(cx)) || self.local_menu_key(ev, cx) {
             cx.stop_propagation();
             return;
         }
@@ -1366,6 +1536,11 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
+        // Bienvenida de una sesión nueva: Esc la cierra; escribir la cierra y la tecla sigue.
+        if self.welcome_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if is_toggle_key(
             &ev.keystroke.key,
             kuntur_term::Mods {
@@ -1389,7 +1564,7 @@ impl Workspace {
         }
         let key = ev.keystroke.key.to_ascii_lowercase();
         match (m.shift, key.as_str()) {
-            (true, "t") => self.new_session(window, cx),
+            (true, "t") => self.new_session_welcome(None, window, cx),
             (true, "w") => {
                 if let Some(id) = self.sessions.active_id() {
                     self.close_session(id, window, cx);

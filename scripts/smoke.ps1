@@ -50,6 +50,12 @@
   .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls' -PasteImage -Out target\smoke-imagen.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -Theme grafito -Toast -Out target\smoke-avisos.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Theme grafito -Files local -Commands "cd $PWD\crates\kuntur-preview\tests\datos",'cls' -QuickLook ejemplo.toml -Out target\smoke-sintaxis.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -AutoTheme light -Accent '#ffb900' -Settings open -Out target\smoke-tema-auto.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Welcome -Out target\smoke-bienvenida.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -76,6 +82,9 @@ param(
     [switch]$ShellMenu,
     # Panel izquierdo: completo, compacto (solo íconos) o en "Archivos". Vacío = el de la configuración.
     [ValidateSet('', 'full', 'compact', 'files')][string]$Panel = '',
+    # Barra lateral (ronda 2): secciones plegadas al abrir, separadas por coma (sesiones, agentes,
+    # carpetas, conexiones). Con -Panel, las carpetas son siempre SINTÉTICAS.
+    [string]$Collapsed = '',
     # Abre "Uso de agentes" con datos SINTÉTICOS (nunca el historial real) en ese período.
     [ValidateSet('', 'hoy', '7', '30')][string]$Usage = '',
     # Terminal acoplada de la primera sesión, abierta después de los comandos de la principal (hereda
@@ -125,9 +134,24 @@ param(
     [switch]$BlockMenu,
     # Pliega el primer comando con salida (bloques plegables).
     [switch]$Fold,
+    # Con -Fold: deja la animación de plegado quieta en ese punto (0 a 1) para capturarla.
+    [string]$FoldFreeze = '',
+    # Teclas para el menú que esté abierto (-TabMenu, -ShellMenu, -BlockMenu, -FileMenu), por el
+    # mismo camino que el teclado: p. ej. 'down,down,right' o 'cop'. Nunca teclado del sistema.
+    [string]$MenuKeys = '',
+    # Cuándo (ms desde el inicio) se mandan las teclas de -MenuKeys.
+    [int]$MenuKeysMs = 0,
+    # El mouse "sobre" el último comando de la primera sesión: su barra de acciones (copiar,
+    # volver a ejecutar, plegar, enviar al agente). No mueve el mouse del sistema.
+    [switch]$BlockHover,
     # Avisos flotantes de ejemplo arriba a la derecha (agente que terminó, comando largo que falló y
     # "Salida copiada"), fijos para poder capturarlos. Datos SINTÉTICOS; nunca notificaciones de Windows.
     [switch]$Toast,
+    # Bienvenida de una sesión nueva en la primera sesión (sin -Commands: un comando la cerraría), con
+    # carpetas recientes SINTÉTICAS en memoria (nunca las reales). -WelcomeFolders las cambia (rutas
+    # absolutas o relativas a la raíz del repo; la primera es la más reciente).
+    [switch]$Welcome,
+    [string[]]$WelcomeFolders = @('C:\Windows', '.', 'crates\kuntur-app', 'docs'),
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
@@ -135,8 +159,9 @@ param(
     [ValidateSet('', 'local', 'remote')][string]$Files = '',
     # Con -Files: abre el menú contextual sobre la primera carpeta del árbol (ajustes v0.2).
     [switch]$FileMenu,
-    # Con -Files local: abre el vistazo rápido (Espacio) sobre el archivo con ese nombre (o el
-    # primero del árbol si no está), después de leer la carpeta.
+    # Con -Files local: abre el vistazo rápido (Espacio) sobre el archivo con ese nombre ('1': el
+    # primero del árbol), después de leer la carpeta. Si no está, no abre nada: usar -Commands para
+    # entrar antes a una carpeta de prueba del repo (el árbol sigue a la sesión).
     [string]$QuickLook = '',
     # Gestor de MCP (F10) con servidores SINTÉTICOS (el servidor falso kuntur-mcp-falso, uno que no
     # existe y uno http a un puerto cerrado) y secretos en memoria: 'list' abre el panel, 'probar'
@@ -156,6 +181,11 @@ param(
     [switch]$Screen,
     # Fondo de la ventana para la prueba (sin tocar la configuración del usuario).
     [ValidateSet('', 'mica', 'mica_alt', 'ninguno')][string]$Effect = '',
+    # Tema automático (Ronda 2) con el modo de Windows FINGIDO ('light' / 'dark'): nunca se lee ni
+    # se cambia el de Windows del usuario.
+    [ValidateSet('', 'light', 'dark')][string]$AutoTheme = '',
+    # Color de acento de Windows FINGIDO ('#rrggbb'), aplicado como "Color de acento de Windows".
+    [string]$Accent = '',
     # IA local (ajustes v0.2.1) con proveedores y modelos SINTÉTICOS: 'list' la sección del panel,
     # 'menu' además el menú del primer modelo. Nunca lee los modelos reales del usuario.
     [ValidateSet('', 'list', 'menu')][string]$LocalAi = '',
@@ -191,6 +221,27 @@ public static class KunturSmoke {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  // La ventana visible más grande del proceso: MainWindowHandle a veces es una ventana auxiliar
+  // pequeña (y la captura sale vacía).
+  public static IntPtr Largest(uint pid, IntPtr fallback) {
+    IntPtr best = fallback; long area = 0;
+    EnumWindows((h, l) => {
+      uint owner; GetWindowThreadProcessId(h, out owner);
+      RECT r;
+      if (owner == pid && IsWindowVisible(h) && GetWindowRect(h, out r)) {
+        long a = (long)(r.R - r.L) * (r.B - r.T);
+        if (a > area) { area = a; best = h; }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return best;
+  }
 }
 "@
 [KunturSmoke]::SetProcessDPIAware() | Out-Null
@@ -228,6 +279,7 @@ if ($OverviewQuery) { $smokeEnv.KUNTUR_SMOKE_OVERVIEW_QUERY = $OverviewQuery }
 if ($TabMenu) { $smokeEnv.KUNTUR_SMOKE_TAB_MENU = '1' }
 if ($ShellMenu) { $smokeEnv.KUNTUR_SMOKE_SHELL_MENU = '1' }
 if ($Panel) { $smokeEnv.KUNTUR_SMOKE_PANEL = $Panel }
+if ($Collapsed) { $smokeEnv.KUNTUR_SMOKE_COLLAPSED = $Collapsed }
 if ($Usage) { $smokeEnv.KUNTUR_SMOKE_USAGE = $Usage }
 if ($Audit -or $AuditQuery) { $smokeEnv.KUNTUR_SMOKE_AUDIT = $(if ($AuditQuery) { $AuditQuery } else { ' ' }) }
 if ($Badges) { $smokeEnv.KUNTUR_SMOKE_BADGES = '1' }
@@ -250,6 +302,8 @@ if ($Settings) { $smokeEnv.KUNTUR_SMOKE_SETTINGS = $Settings }
 if ($SettingsSection) { $smokeEnv.KUNTUR_SMOKE_SETTINGS_SECTION = $SettingsSection }
 if ($SettingsQuery) { $smokeEnv.KUNTUR_SMOKE_SETTINGS_QUERY = $SettingsQuery }
 if ($Effect) { $smokeEnv.KUNTUR_SMOKE_EFFECT = $Effect }
+if ($AutoTheme) { $smokeEnv.KUNTUR_SMOKE_AUTO_THEME = '1'; $smokeEnv.KUNTUR_SMOKE_SYSTEM_MODE = $AutoTheme }
+if ($Accent) { $smokeEnv.KUNTUR_SMOKE_WINDOWS_ACCENT = '1'; $smokeEnv.KUNTUR_SMOKE_ACCENT = $Accent }
 if ($LocalAi) { $smokeEnv.KUNTUR_SMOKE_LOCAL_AI = $LocalAi }
 if ($PasteImage) {
     # Degradado con un rectángulo y un texto: claramente sintético.
@@ -286,7 +340,17 @@ if ($Type) { $smokeEnv.KUNTUR_SMOKE_TYPE = $Type }
 if ($Search) { $smokeEnv.KUNTUR_SMOKE_SEARCH = $Search }
 if ($BlockMenu) { $smokeEnv.KUNTUR_SMOKE_BLOCK_MENU = '1' }
 if ($Fold) { $smokeEnv.KUNTUR_SMOKE_FOLD = '1' }
+if ($FoldFreeze) { $smokeEnv.KUNTUR_SMOKE_FOLD_FREEZE = $FoldFreeze }
+if ($MenuKeys) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS = $MenuKeys }
+if ($MenuKeysMs -gt 0) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS_MS = "$MenuKeysMs" }
+if ($BlockHover) { $smokeEnv.KUNTUR_SMOKE_BLOCK_HOVER = '1' }
 if ($Toast) { $smokeEnv.KUNTUR_SMOKE_TOAST = '1' }
+if ($Welcome) {
+    $smokeEnv.KUNTUR_SMOKE_WELCOME = '1'
+    $smokeEnv.KUNTUR_SMOKE_RECENT = (($WelcomeFolders | ForEach-Object {
+                if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { [System.IO.Path]::GetFullPath((Join-Path $root $_)).TrimEnd([char]92) }
+            }) -join ';')
+}
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
 if ($FileMenu) {
@@ -341,25 +405,34 @@ if ($editFile) {
 if ($Type) { $dockWait += 2 }
 if ($Search) { $dockWait += 2 }
 if ($BlockMenu) { $dockWait += 2 }
+if ($BlockHover) { $dockWait += 2 }
 # "Probar" + la captura que se abre sola (sondeo cada 2 s).
 if ($Mcp -eq 'probar') { $dockWait += 4 }
 if ($Mcp -eq 'linea') { $dockWait += 3 }
 Start-Sleep -Seconds ($WaitSec + $Commands.Count + $dockWait)
 
 $r = New-Object KunturSmoke+RECT
+$hwnd = [KunturSmoke]::Largest([uint32]$p.Id, $p.MainWindowHandle)
+# Si quedó minimizada (pasa a veces sin que nadie la toque), se restaura SIN activarla
+# (SW_SHOWNOACTIVATE): no le quita el foco a lo que el usuario esté usando.
+if ([KunturSmoke]::IsIconic($hwnd)) {
+    [KunturSmoke]::ShowWindow($hwnd, 4) | Out-Null
+    Start-Sleep -Milliseconds 1000
+    "Ventana minimizada: restaurada sin foco para la captura."
+}
 if ($Screen) {
     # HWND_TOPMOST, sin mover ni cambiar el tamaño ni activar (SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).
-    [KunturSmoke]::SetWindowPos($p.MainWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 0x13) | Out-Null
+    [KunturSmoke]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x13) | Out-Null
     Start-Sleep -Milliseconds 800
-    [KunturSmoke]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+    [KunturSmoke]::GetWindowRect($hwnd, [ref]$r) | Out-Null
     $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.R - $r.L)), ([Math]::Max(1, $r.B - $r.T))
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size); $g.Dispose()
 } else {
-    [KunturSmoke]::GetClientRect($p.MainWindowHandle, [ref]$r) | Out-Null
+    [KunturSmoke]::GetClientRect($hwnd, [ref]$r) | Out-Null
     $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.R)), ([Math]::Max(1, $r.B))
     $g = [System.Drawing.Graphics]::FromImage($bmp); $hdc = $g.GetHdc()
-    [KunturSmoke]::PrintWindow($p.MainWindowHandle, $hdc, 3) | Out-Null
+    [KunturSmoke]::PrintWindow($hwnd, $hdc, 3) | Out-Null
     $g.ReleaseHdc($hdc); $g.Dispose()
 }
 New-Item -ItemType Directory -Force -Path (Split-Path $Out) | Out-Null

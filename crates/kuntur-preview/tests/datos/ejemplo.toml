@@ -1,0 +1,18 @@
+# Configuración de ejemplo (sintética) para probar los colores de sintaxis de la vista previa.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = "1.40"
+
+[profile.release]
+opt-level = 3
+lto = true
