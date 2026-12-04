@@ -305,6 +305,32 @@ texts! {
     BlockLinesOmitted => "líneas anteriores omitidas", "earlier lines omitted";
     BlockNoAgent => "No hay un agente en la otra terminal de esta sesión", "No agent is running in the other terminal of this session";
     BlockNone => "Todavía no terminó ningún comando en esta terminal", "No command has finished in this terminal yet";
+    // ── Barra lateral tipo Finder (ronda 2) ──
+    SideSessions => "Sesiones", "Sessions";
+    SideAgents => "Agentes", "Agents";
+    SideFolders => "Carpetas", "Folders";
+    SideConnections => "Conexiones", "Connections";
+    SideSearch => "Buscar", "Search";
+    SideCollapse => "Ocultar", "Hide";
+    SideExpand => "Mostrar", "Show";
+    SideNoAgents => "Ningún agente corriendo", "No agents running";
+    SideNoMatch => "Nada coincide", "Nothing matches";
+    SideNoFolders => "Las carpetas donde trabajes aparecerán aquí", "Folders you work in will show up here";
+    SideNoConnections => "Agregar una conexión SSH…", "Add an SSH connection…";
+    SideOnlyWaiting => "esperando", "waiting";
+    SideFavorite => "Agregar a favoritas", "Add to favorites";
+    SideUnfavorite => "Quitar de favoritas", "Remove from favorites";
+    SideFolderTip => "Clic: ir a la sesión en esta carpeta o abrir una nueva", "Click: go to the session in this folder or open a new one";
+    SideConnectionTip => "Clic: ir a su pestaña o conectar", "Click: go to its tab or connect";
+    SideManageConnections => "Gestionar conexiones (Ctrl+Shift+O)", "Manage connections (Ctrl+Shift+O)";
+    SideFilesTip => "Archivos de la carpeta de la sesión (Ctrl+Shift+E)", "Files of the session folder (Ctrl+Shift+E)";
+    SideInstalled => "Agentes instalados", "Installed agents";
+    SideOnServer => "Agentes en el servidor", "Agents on the server";
+    StatusWorking => "trabajando", "working";
+    StatusPermission => "pide permiso", "asks permission";
+    StatusReply => "te espera", "waiting for you";
+    StatusWaiting => "esperando", "waiting";
+    StatusDone => "terminó", "done";
     // ── Actualizaciones ──
     Updates => "Actualizaciones", "Updates";
     UpdatesAuto => "Buscar actualizaciones automáticamente", "Check for updates automatically";

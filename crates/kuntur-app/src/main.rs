@@ -22,6 +22,7 @@ mod motion;
 mod notify;
 mod num;
 mod sessions;
+mod sidebar;
 mod taskbar;
 mod terminal_view;
 mod theme_bridge;

@@ -76,6 +76,9 @@ param(
     [switch]$ShellMenu,
     # Panel izquierdo: completo, compacto (solo íconos) o en "Archivos". Vacío = el de la configuración.
     [ValidateSet('', 'full', 'compact', 'files')][string]$Panel = '',
+    # Barra lateral (ronda 2): secciones plegadas al abrir, separadas por coma (sesiones, agentes,
+    # carpetas, conexiones). Con -Panel, las carpetas son siempre SINTÉTICAS.
+    [string]$Collapsed = '',
     # Abre "Uso de agentes" con datos SINTÉTICOS (nunca el historial real) en ese período.
     [ValidateSet('', 'hoy', '7', '30')][string]$Usage = '',
     # Terminal acoplada de la primera sesión, abierta después de los comandos de la principal (hereda
@@ -228,6 +231,7 @@ if ($OverviewQuery) { $smokeEnv.KUNTUR_SMOKE_OVERVIEW_QUERY = $OverviewQuery }
 if ($TabMenu) { $smokeEnv.KUNTUR_SMOKE_TAB_MENU = '1' }
 if ($ShellMenu) { $smokeEnv.KUNTUR_SMOKE_SHELL_MENU = '1' }
 if ($Panel) { $smokeEnv.KUNTUR_SMOKE_PANEL = $Panel }
+if ($Collapsed) { $smokeEnv.KUNTUR_SMOKE_COLLAPSED = $Collapsed }
 if ($Usage) { $smokeEnv.KUNTUR_SMOKE_USAGE = $Usage }
 if ($Audit -or $AuditQuery) { $smokeEnv.KUNTUR_SMOKE_AUDIT = $(if ($AuditQuery) { $AuditQuery } else { ' ' }) }
 if ($Badges) { $smokeEnv.KUNTUR_SMOKE_BADGES = '1' }
