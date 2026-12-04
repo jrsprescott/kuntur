@@ -99,14 +99,6 @@ pub enum AgentFilter {
 impl AgentFilter {
     pub const ALL: [AgentFilter; 3] = [AgentFilter::All, AgentFilter::Waiting, AgentFilter::Working];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            AgentFilter::All => "Todos",
-            AgentFilter::Waiting => "Esperando",
-            AgentFilter::Working => "Trabajando",
-        }
-    }
-
     pub fn accepts(self, state: AgentState) -> bool {
         match self {
             AgentFilter::All => true,

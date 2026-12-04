@@ -29,7 +29,7 @@ mod usage_card;
 mod usage_view;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -170,6 +170,8 @@ pub struct Workspace {
     /// IA local (ajustes v0.2.1): LM Studio, Ollama… y sus modelos.
     local_ai: LocalAiState,
     home: Option<PathBuf>,
+    /// Anotar la carpeta de la sesión activa entre las recientes (no en las pruebas de humo).
+    record_folders: bool,
     /// F5b: estado exacto por hooks / OSC 7501, worktrees, instalador de ganchos.
     exact: ExactAgents,
     _monitor: Task<()>,
@@ -265,6 +267,7 @@ impl Workspace {
             mcp: McpState::default(),
             local_ai: LocalAiState::default(),
             home: home_dir(),
+            record_folders: true,
             exact: ExactAgents::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
@@ -377,6 +380,19 @@ impl Workspace {
                     this.panel = PanelView::Files;
                 }
                 _ => this.settings.sidebar = SidebarMode::Full,
+            }
+            // Barra lateral (ronda 2): carpetas SINTÉTICAS, nunca las del usuario ni las de las
+            // sesiones de la prueba.
+            this.record_folders = false;
+            this.settings.collapsed_sections.clear();
+            this.settings.favorite_folders = vec![r"C:\demo\nodoterm".into()];
+            this.settings.recent_folders = vec![
+                r"C:\demo\api".into(),
+                r"C:\demo\Descargas".into(),
+                r"C:\demo\nodoterm".into(),
+            ];
+            if let Ok(keys) = std::env::var("KUNTUR_SMOKE_COLLAPSED") {
+                this.settings.collapsed_sections = keys.split(',').map(str::to_string).collect();
             }
         }
 
@@ -519,6 +535,7 @@ impl Workspace {
         }
         self.check_alerts(cx);
         self.check_long_commands(cx);
+        self.note_recent_folder(cx);
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);
@@ -921,9 +938,16 @@ impl Workspace {
             }
             "enter" => {
                 let rows = self.agent_rows(cx);
+                // Barra lateral (ronda 2): el primer agente que coincide; si no hay, la primera sesión.
                 let first = crate::agents_panel::filter_rows(&rows, self.agent_filter, &self.agent_query)
                     .first()
-                    .map(|r| r.session_id);
+                    .map(|r| r.session_id)
+                    .or_else(|| {
+                        self.sessions.iter().map(|e| e.id).find(|&id| {
+                            let label = self.tab_label(id, cx);
+                            crate::command_palette::matches(&self.agent_query, &label)
+                        })
+                    });
                 if let Some(id) = first {
                     self.activate(id, window, cx);
                 }

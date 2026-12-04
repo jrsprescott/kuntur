@@ -165,7 +165,7 @@ impl Workspace {
     }
 
     /// Clic en una conexión: pestaña nueva, activa y con el teclado.
-    fn connect_to(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn connect_to(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_remote(name, None, None, None, window, cx) {
             self.persist();
             self.hide_usage();

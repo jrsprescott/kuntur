@@ -162,6 +162,15 @@ pub struct Settings {
     /// siempre).
     #[serde(rename = "ancho_panel", skip_serializing_if = "Option::is_none")]
     pub panel_width: Option<f32>,
+    /// Barra lateral (ronda 2): secciones plegadas ("sesiones", "agentes", "carpetas", "conexiones").
+    #[serde(rename = "secciones_plegadas", skip_serializing_if = "Vec::is_empty")]
+    pub collapsed_sections: Vec<String>,
+    /// Carpetas favoritas de la barra lateral, en su orden.
+    #[serde(rename = "carpetas_favoritas", skip_serializing_if = "Vec::is_empty")]
+    pub favorite_folders: Vec<String>,
+    /// Carpetas recientes de las sesiones locales, la última primero.
+    #[serde(rename = "carpetas_recientes", skip_serializing_if = "Vec::is_empty")]
+    pub recent_folders: Vec<String>,
     /// Parte del área central que ocupa la vista previa, de 0 a 1, ajustada arrastrando su borde
     /// (`None` = la de siempre).
     #[serde(rename = "ancho_vista_previa", skip_serializing_if = "Option::is_none")]
@@ -220,6 +229,9 @@ impl Default for Settings {
             terminal_font: None,
             ui_font: None,
             panel_width: None,
+            collapsed_sections: Vec::new(),
+            favorite_folders: Vec::new(),
+            recent_folders: Vec::new(),
             preview_ratio: None,
             alerts: true,
             window_effect: WindowEffect::Mica,
@@ -603,6 +615,31 @@ name = \"web\"
         })
         .unwrap();
         assert!(text.contains("efecto_ventana = \"mica_alt\""), "{text}");
+    }
+
+    /// Barra lateral (ronda 2): sin las claves nuevas, listas vacías; con ellas, ida y vuelta.
+    #[test]
+    fn carpetas_y_secciones_de_la_barra_lateral() {
+        let s: Settings = toml::from_str("theme = \"dark\"").unwrap();
+        assert!(s.collapsed_sections.is_empty() && s.favorite_folders.is_empty() && s.recent_folders.is_empty());
+        let text = toml::to_string_pretty(&Settings::default()).unwrap();
+        assert!(
+            !text.contains("carpetas_") && !text.contains("secciones_plegadas"),
+            "{text}"
+        );
+        let path = tmp("barra-lateral");
+        let s = Settings {
+            collapsed_sections: vec!["conexiones".into()],
+            favorite_folders: vec![r"C:\demo\api".into()],
+            recent_folders: vec![r"C:\demo\web".into(), r"C:\demo\api".into()],
+            sessions: vec![SessionConfig {
+                name: "web".into(),
+                ..Default::default()
+            }],
+            ..Settings::default()
+        };
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
     }
 
     #[test]

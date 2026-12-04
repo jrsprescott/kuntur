@@ -1,17 +1,24 @@
-//! Panel izquierdo: agentes corriendo (buscador, filtros, lista), agentes instalados con anillo de
-//! límite y "Archivos". Completo (240 px, o el ancho que se le dé arrastrando su borde) ↔ compacto
-//! (56 px, solo íconos); nunca se oculta.
+//! Panel izquierdo como la barra lateral del Finder (ronda 2): buscador y secciones plegables
+//! Sesiones, Agentes, Carpetas y Conexiones; abajo, agentes instalados con anillo de límite y
+//! "Archivos" (alterna con el árbol). Completo (240 px, o el ancho que se le dé arrastrando su
+//! borde) ↔ compacto (56 px, solo íconos); nunca se oculta. La lógica vive en `crate::sidebar`.
 #![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use kuntur_agents::AgentState;
+use kuntur_ssh::LinkState;
 
 use super::files_panel::empty_note;
 use super::title_bar::state_dot;
 use super::*;
 use crate::agent_icons::{AgentIcon, IconStyle};
 use crate::agents_panel::{RingLevel, counts, filter_rows, format_elapsed, ring_pct};
+use crate::command_palette::matches;
+use crate::i18n::{T, t};
+use crate::sidebar::{
+    AgentStatus, SHOWN_RECENT, Section, Tone, folder_label, folder_rows, is_collapsed, link_tone, push_recent,
+    same_folder, session_in_folder, tab_for_connection, toggle_collapsed, toggle_favorite,
+};
 
 /// Lado de la celda de un agente instalado; la insignia va dentro del anillo.
 const INSTALLED_TILE: f32 = 32.0;
@@ -170,7 +177,7 @@ impl Workspace {
                         .border_r_0()
                         .w(px(self.panel_width() - sash::HIT_WIDTH))
                         .child(match self.panel {
-                            PanelView::Agents => self.render_agents_view(window, cx),
+                            PanelView::Agents => self.render_finder_view(window, cx),
                             PanelView::Files => self.render_files_view(cx),
                         })
                         .child(self.render_panel_footer(cx)),
@@ -188,55 +195,624 @@ impl Workspace {
         }
     }
 
-    // ── Agentes (completo) ──────────────────────────────────────────────────
+    // ── Barra tipo Finder (completo) ────────────────────────────────────────
 
-    fn render_agents_view(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// Buscador arriba y, debajo, las secciones Sesiones, Agentes, Carpetas y Conexiones, cada una
+    /// con su encabezado plegable. La búsqueda filtra todas (y muestra las plegadas si coinciden).
+    fn render_finder_view(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
+        let query = self.agent_query.trim().to_string();
+        let searching = !query.is_empty();
         let rows = self.agent_rows(cx);
-        let shown = filter_rows(&rows, self.agent_filter, &self.agent_query);
-        let now = now_secs();
-
-        let list: AnyElement = if shown.is_empty() {
-            let (title, hint) = if rows.is_empty() {
-                (
-                    "No hay agentes corriendo",
-                    "Abre claude, codex, opencode… en una sesión",
-                )
-            } else if !self.agent_query.trim().is_empty() {
-                ("Ningún agente coincide", "Prueba con otro nombre de agente o sesión")
-            } else if self.agent_filter == AgentFilter::Waiting {
-                ("Ningún agente esperando", "")
-            } else {
-                ("Ningún agente trabajando", "")
+        let mut body: Vec<AnyElement> = Vec::new();
+        for section in Section::ALL {
+            let collapsed = is_collapsed(&self.settings.collapsed_sections, section);
+            let (items, empty) = match section {
+                Section::Sessions => (self.sidebar_sessions(&query, &rows, cx), None),
+                Section::Agents => (
+                    self.sidebar_agents(&query, &rows, cx),
+                    Some(self.side_note(t(T::SideNoAgents)).into_any_element()),
+                ),
+                Section::Folders => (
+                    self.sidebar_folders(&query, cx),
+                    Some(self.side_note(t(T::SideNoFolders)).into_any_element()),
+                ),
+                Section::Connections => (self.sidebar_connections(&query, cx), Some(self.add_connection_row(cx))),
             };
-            empty_note(c, title, hint).into_any_element()
-        } else {
-            let active = self.sessions.active_id();
-            let items: Vec<AnyElement> = shown
-                .iter()
-                .map(|r| self.render_agent_row(r, Some(r.session_id) == active, now, cx))
-                .collect();
-            v_flex()
-                .id("agent-list")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .px(px(6.))
-                .py(px(6.))
-                .gap(px(2.))
-                .children(items)
-                .into_any_element()
-        };
-
+            // Buscando, solo las secciones con resultados (aunque estén plegadas).
+            if searching && items.is_empty() {
+                continue;
+            }
+            let extra = match section {
+                Section::Agents => self.waiting_chip(&rows, cx),
+                Section::Connections => Some(self.manage_connections_button(cx)),
+                _ => None,
+            };
+            let folded = collapsed && !searching;
+            let top = if body.is_empty() { 4. } else { 12. };
+            body.push(self.section_header(section, folded, top, extra, cx));
+            if folded {
+                continue;
+            }
+            if items.is_empty() {
+                body.extend(empty);
+            } else {
+                body.extend(items);
+            }
+        }
+        if body.is_empty() {
+            body.push(empty_note(c, t(T::SideNoMatch), "").into_any_element());
+        }
         v_flex()
             .flex_1()
             .min_h_0()
             .child(self.render_search(window, cx))
-            .child(self.render_filters(&counts(&rows), cx))
-            .child(list)
+            .child(
+                v_flex()
+                    .id("side-sections")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(8.))
+                    .pb(px(8.))
+                    .gap(px(1.))
+                    .children(body),
+            )
             .into_any_element()
     }
 
+    /// Encabezado chico de una sección: clic pliega o despliega; la flecha aparece al pasar el
+    /// mouse (siempre, si está plegada).
+    fn section_header(
+        &self,
+        section: Section,
+        collapsed: bool,
+        top: f32,
+        extra: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = &self.colors;
+        let group: SharedString = format!("side-head-{}", section.key()).into();
+        let tip = if collapsed {
+            t(T::SideExpand)
+        } else {
+            t(T::SideCollapse)
+        };
+        h_flex()
+            .id(SharedString::from(format!("side-head-{}", section.key())))
+            .group(group.clone())
+            .h(px(24.))
+            .mt(px(top))
+            .px(px(10.))
+            .gap(px(6.))
+            .items_center()
+            .flex_shrink_0()
+            .cursor_pointer()
+            .text_size(px(11.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(c.muted)
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(section, cx)))
+            .child(div().flex_1().min_w_0().child(t(section.title())))
+            .children(extra)
+            .child(
+                div()
+                    .id(SharedString::from(format!("side-fold-{}", section.key())))
+                    .opacity(if collapsed { 1. } else { 0. })
+                    .group_hover(group, |s| s.opacity(1.))
+                    .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                    .child(
+                        Icon::new(if collapsed {
+                            IconName::ChevronRight
+                        } else {
+                            IconName::ChevronDown
+                        })
+                        .size(px(12.)),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// Nota tenue cuando una sección está vacía.
+    fn side_note(&self, text: &'static str) -> Div {
+        div()
+            .px(px(10.))
+            .py(px(4.))
+            .text_size(px(11.5))
+            .text_color(self.colors.muted)
+            .child(text)
+    }
+
+    /// Fila base: ícono chico de color y nombre; la seleccionada, en una cápsula del color de acento.
+    fn side_row(
+        &self,
+        id: impl Into<ElementId>,
+        icon: IconName,
+        icon_color: Hsla,
+        label: String,
+        selected: bool,
+    ) -> Stateful<Div> {
+        let c = &self.colors;
+        let hover = c.hover;
+        h_flex()
+            .id(id)
+            .h(px(28.))
+            .flex_shrink_0()
+            .px(px(10.))
+            .gap(px(9.))
+            .items_center()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .text_size(px(12.5))
+            .map(|this| {
+                if selected {
+                    this.bg(c.accent).text_color(white())
+                } else {
+                    this.text_color(c.text).hover(move |s| s.bg(hover))
+                }
+            })
+            .child(
+                Icon::new(icon)
+                    .size(px(15.))
+                    .text_color(if selected { white() } else { icon_color }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(label),
+            )
+    }
+
+    /// Color de un tono de estado.
+    fn tone_color(&self, tone: Tone) -> Hsla {
+        match tone {
+            Tone::Ok => self.colors.ok,
+            Tone::Warn => self.colors.warn,
+            Tone::Muted => self.colors.muted,
+        }
+    }
+
+    // ── Sesiones ──
+
+    /// Las pestañas abiertas; clic = ir a ella. A la derecha, las alertas sin ver o un punto ámbar
+    /// si un agente de la sesión te espera.
+    fn sidebar_sessions(&self, query: &str, rows: &[AgentRow], cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let c = &self.colors;
+        let active = self.sessions.active_id();
+        let ids: Vec<(u64, String, bool)> = self
+            .sessions
+            .iter()
+            .map(|e| (e.id, e.name.clone(), e.value.remote.is_some()))
+            .collect();
+        ids.into_iter()
+            .filter_map(|(id, name, remote)| {
+                let label = self.tab_label(id, cx);
+                if !matches(query, &format!("{label} {name}")) {
+                    return None;
+                }
+                let selected = Some(id) == active;
+                let badge = self.badges.get(&id).copied().unwrap_or(0);
+                let attention = rows.iter().any(|r| r.session_id == id && r.needs_user());
+                let trailing = if badge > 0 {
+                    Some(
+                        div()
+                            .flex_shrink_0()
+                            .px(px(6.))
+                            .h(px(16.))
+                            .rounded(px(8.))
+                            .flex()
+                            .items_center()
+                            .text_size(px(10.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .map(|this| {
+                                if selected {
+                                    this.bg(white().opacity(0.25)).text_color(white())
+                                } else {
+                                    this.bg(c.warn.opacity(0.2)).text_color(c.warn)
+                                }
+                            })
+                            .child(badge.to_string()),
+                    )
+                } else if attention {
+                    Some(div().size(px(7.)).flex_shrink_0().rounded_full().bg(c.warn))
+                } else {
+                    None
+                };
+                let icon = if remote {
+                    IconName::Server
+                } else {
+                    IconName::SquareTerminal
+                };
+                Some(
+                    self.side_row(
+                        ("side-session", usize::try_from(id).unwrap_or(usize::MAX)),
+                        icon,
+                        c.accent,
+                        label,
+                        selected,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| this.activate(id, window, cx)))
+                    .children(trailing)
+                    .into_any_element(),
+                )
+            })
+            .collect()
+    }
+
+    // ── Agentes ──
+
+    /// Agentes corriendo (filtrados por la búsqueda y, si se eligió, solo los que esperan).
+    fn sidebar_agents(&self, query: &str, rows: &[AgentRow], cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let active = self.sessions.active_id();
+        let now = now_secs();
+        filter_rows(rows, self.agent_filter, query)
+            .into_iter()
+            .map(|r| self.render_agent_row(r, Some(r.session_id) == active, now, cx))
+            .collect()
+    }
+
+    /// "N esperando" junto al título de Agentes: clic muestra solo esos (otra vez, todos).
+    fn waiting_chip(&self, rows: &[AgentRow], cx: &mut Context<Self>) -> Option<AnyElement> {
+        let c = &self.colors;
+        let n = counts(rows)[1];
+        let on = self.agent_filter == AgentFilter::Waiting;
+        if n == 0 && !on {
+            return None;
+        }
+        Some(
+            div()
+                .id("side-waiting")
+                .px(px(6.))
+                .h(px(16.))
+                .rounded(px(8.))
+                .flex()
+                .items_center()
+                .text_size(px(10.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(c.warn)
+                .map(|this| if on { this.bg(c.warn.opacity(0.22)) } else { this })
+                .hover({
+                    let bg = c.warn.opacity(0.15);
+                    move |s| s.bg(bg)
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.agent_filter = if on { AgentFilter::All } else { AgentFilter::Waiting };
+                    cx.notify();
+                }))
+                .child(format!("{n} {}", t(T::SideOnlyWaiting)))
+                .into_any_element(),
+        )
+    }
+
+    /// Fila de un agente: insignia, nombre y dónde corre (con la acción actual) y, a la derecha, el
+    /// estado en su color (trabajando / pide permiso / te espera / terminó). Debajo (F5b):
+    /// subagentes, Permitir / Rechazar y el comando sugerido.
+    fn render_agent_row(&self, r: &AgentRow, in_active: bool, now: u64, cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
+        let sid = r.session_id;
+        let hover = c.hover;
+        let status = AgentStatus::of(r);
+        let subs = r
+            .exact
+            .as_ref()
+            .map(kuntur_agents::PaneAgent::subagent_counts)
+            .filter(|(_, n)| *n > 0);
+        let action = r
+            .exact
+            .as_ref()
+            .filter(|e| e.state == kuntur_agents::ExactState::Working)
+            .and_then(|e| e.action.clone());
+        let place = r.place();
+        let second = match &action {
+            Some(a) => format!("{place} · {a}"),
+            None => place.clone(),
+        };
+        let elapsed = format_elapsed(now.saturating_sub(r.exact.as_ref().map_or(r.started_at, |e| e.since)));
+        let tip: SharedString = format!("{} · {place} · {elapsed}", r.name()).into();
+        let main = h_flex()
+            .id(("agent", usize::try_from(r.key()).unwrap_or(usize::MAX)))
+            .py(px(5.))
+            .px(px(10.))
+            .gap(px(9.))
+            .items_start()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .map(|this| {
+                if in_active {
+                    this.bg(c.hover)
+                } else {
+                    this.hover(move |s| s.bg(hover))
+                }
+            })
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .on_click(cx.listener(move |this, _, window, cx| this.activate(sid, window, cx)))
+            .child(div().pt(px(1.)).child(self.agent_badge(&r.agent, 18., 5.)))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(c.text)
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(r.name().to_string()),
+                            )
+                            // Subagentes trabajando / total.
+                            .when_some(subs, |this, (on, n)| {
+                                this.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_size(px(11.))
+                                        .text_color(c.muted)
+                                        .child(format!("{on}/{n}")),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_size(px(11.5))
+                            .text_color(c.muted)
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(second),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .pt(px(2.))
+                    .text_size(px(11.))
+                    .text_color(self.tone_color(status.tone()))
+                    .child(t(status.label())),
+            );
+        let extras = self.render_row_extras(r, cx);
+        if extras.is_empty() {
+            return main.into_any_element();
+        }
+        v_flex()
+            .rounded(px(7.))
+            .when(status == AgentStatus::Permission, |this| this.bg(c.warn.opacity(0.08)))
+            .child(main)
+            .children(extras)
+            .into_any_element()
+    }
+
+    // ── Carpetas ──
+
+    /// Favoritas y recientes; clic = ir a la sesión que ya está ahí o abrir una nueva. La estrella
+    /// (al pasar el mouse) la marca o desmarca como favorita.
+    fn sidebar_folders(&self, query: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let c = &self.colors;
+        let current = self.active_cwd(cx).map(|p| p.to_string_lossy().into_owned());
+        folder_rows(
+            &self.settings.favorite_folders,
+            &self.settings.recent_folders,
+            SHOWN_RECENT,
+        )
+        .into_iter()
+        .filter(|f| matches(query, &f.path))
+        .enumerate()
+        .map(|(i, f)| {
+            let here = current.as_deref().is_some_and(|cur| same_folder(cur, &f.path));
+            let group: SharedString = format!("side-folder-{i}").into();
+            let tip: SharedString = format!("{}\n{}", f.path, t(T::SideFolderTip)).into();
+            let star_tip = if f.favorite {
+                t(T::SideUnfavorite)
+            } else {
+                t(T::SideFavorite)
+            };
+            let (open_path, star_path) = (f.path.clone(), f.path.clone());
+            let accent = c.accent;
+            self.side_row(
+                ("side-folder", i),
+                if here { IconName::FolderOpen } else { IconName::Folder },
+                c.accent,
+                folder_label(&f.path),
+                false,
+            )
+            .group(group.clone())
+            .when(here, |this| this.font_weight(FontWeight::MEDIUM))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .on_click(cx.listener(move |this, _, window, cx| this.open_folder(&open_path, window, cx)))
+            .child(
+                div()
+                    .id(("side-folder-star", i))
+                    .flex_shrink_0()
+                    .text_color(if f.favorite { accent } else { c.muted })
+                    .when(!f.favorite, |this| {
+                        this.opacity(0.).group_hover(group, |s| s.opacity(1.))
+                    })
+                    .hover(move |s| s.text_color(accent))
+                    .tooltip(move |window, cx| Tooltip::new(star_tip).build(window, cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_favorite_folder(&star_path, cx);
+                    }))
+                    .child(Icon::new(IconName::Star).size(px(12.))),
+            )
+            .into_any_element()
+        })
+        .collect()
+    }
+
+    // ── Conexiones ──
+
+    /// Conexiones SSH guardadas; clic = ir a su pestaña o conectar. El punto dice si está conectada
+    /// (verde), conectando (ámbar) o caída (tenue).
+    fn sidebar_connections(&self, query: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let c = &self.colors;
+        let tabs = self.remote_tabs();
+        self.settings
+            .connections
+            .iter()
+            .filter(|conn| matches(query, &format!("{} {} {}", conn.name, conn.user, conn.host)))
+            .enumerate()
+            .map(|(i, conn)| {
+                let state =
+                    tab_for_connection(tabs.iter().map(|(id, n, s)| (*id, n.as_str(), *s)), &conn.name).map(|(_, s)| s);
+                let dot = link_tone(state).map(|tone| {
+                    div()
+                        .size(px(7.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(self.tone_color(tone))
+                });
+                let tip: SharedString = format!("{}@{} · {}", conn.user, conn.host, t(T::SideConnectionTip)).into();
+                let name = conn.name.clone();
+                let icon_color = if state == Some(LinkState::Connected) {
+                    c.ok
+                } else {
+                    c.accent
+                };
+                self.side_row(("side-conn", i), IconName::Server, icon_color, conn.name.clone(), false)
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .on_click(cx.listener(move |this, _, window, cx| this.open_connection(&name, window, cx)))
+                    .children(dot)
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    /// Sin conexiones guardadas: una fila tenue que abre el formulario.
+    fn add_connection_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
+        self.side_row(
+            "side-conn-add",
+            IconName::Plus,
+            c.muted,
+            t(T::SideNoConnections).into(),
+            false,
+        )
+        .text_color(c.muted)
+        .on_click(cx.listener(|this, _, window, cx| this.new_connection_form(window, cx)))
+        .into_any_element()
+    }
+
+    /// Botón chico en el encabezado de Conexiones: abre el gestor.
+    fn manage_connections_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
+        let text = c.text;
+        div()
+            .id("side-conn-manage")
+            .size(px(16.))
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(c.muted)
+            .hover(move |s| s.text_color(text))
+            .tooltip(|window, cx| Tooltip::new(t(T::SideManageConnections)).build(window, cx))
+            .on_click(cx.listener(|this, _, window, cx| {
+                cx.stop_propagation();
+                this.toggle_connections(window, cx);
+            }))
+            .child(Icon::new(IconName::Settings).size(px(12.)))
+            .into_any_element()
+    }
+
+    /// Pestañas remotas abiertas: (sesión, conexión, estado).
+    fn remote_tabs(&self) -> Vec<(u64, String, LinkState)> {
+        self.sessions
+            .iter()
+            .filter_map(|e| {
+                e.value
+                    .remote
+                    .as_ref()
+                    .map(|r| (e.id, r.connection.clone(), r.main.state()))
+            })
+            .collect()
+    }
+
+    // ── Acciones de la barra ──
+
+    pub(super) fn toggle_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        toggle_collapsed(&mut self.settings.collapsed_sections, section);
+        self.persist();
+        cx.notify();
+    }
+
+    fn toggle_favorite_folder(&mut self, path: &str, cx: &mut Context<Self>) {
+        toggle_favorite(&mut self.settings.favorite_folders, path);
+        self.persist();
+        cx.notify();
+    }
+
+    /// Clic en una carpeta: la sesión local que ya está ahí (primero la activa) o una nueva en ella.
+    /// Si la carpeta ya no existe, sale de las recientes.
+    fn open_folder(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let active = self.sessions.active_id();
+        let mut local: Vec<(u64, String)> = self
+            .sessions
+            .iter()
+            .filter(|e| e.value.remote.is_none())
+            .filter_map(|e| {
+                e.value
+                    .view
+                    .read(cx)
+                    .cwd()
+                    .map(|p| (e.id, p.to_string_lossy().into_owned()))
+            })
+            .collect();
+        local.sort_by_key(|(id, _)| Some(*id) != active);
+        if let Some(id) = session_in_folder(local.iter().map(|(id, p)| (*id, p.as_str())), path) {
+            self.activate(id, window, cx);
+            return;
+        }
+        if !Path::new(path).is_dir() {
+            self.settings.recent_folders.retain(|r| !same_folder(r, path));
+            self.persist();
+            cx.notify();
+            return;
+        }
+        let previous = self.exact.next_session_dir.replace(PathBuf::from(path));
+        self.new_session(window, cx);
+        self.exact.next_session_dir = previous;
+    }
+
+    /// Clic en una conexión: su pestaña (y si se cayó, reconecta) o una pestaña nueva conectada.
+    fn open_connection(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let tabs = self.remote_tabs();
+        match tab_for_connection(tabs.iter().map(|(id, n, s)| (*id, n.as_str(), *s)), name) {
+            Some((id, state)) => {
+                self.activate(id, window, cx);
+                if state == LinkState::Disconnected {
+                    self.reconnect_active(cx);
+                }
+            }
+            None => self.connect_to(name, window, cx),
+        }
+    }
+
+    /// Anota la carpeta de la sesión activa (local) entre las recientes (lo llama el monitor).
+    pub(super) fn note_recent_folder(&mut self, cx: &mut Context<Self>) {
+        if !self.record_folders {
+            return;
+        }
+        let Some(cwd) = self.active_cwd(cx) else {
+            return;
+        };
+        let path = cwd.to_string_lossy().into_owned();
+        let home = self.home.as_ref().map(|h| h.to_string_lossy().into_owned());
+        if push_recent(&mut self.settings.recent_folders, &path, home.as_deref()) {
+            self.persist();
+            cx.notify();
+        }
+    }
     /// Buscador: campo propio (como la paleta) con cursor cuando tiene el foco.
     fn render_search(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = &self.colors;
@@ -277,7 +853,7 @@ impl Workspace {
                         .map(|this| {
                             if query.is_empty() {
                                 this.when(focused, |this| this.child(caret()))
-                                    .child(div().ml(px(1.)).text_color(c.muted).child("Buscar agentes"))
+                                    .child(div().ml(px(1.)).text_color(c.muted).child(t(T::SideSearch)))
                             } else {
                                 this.child(div().text_color(c.text).child(query.clone()))
                                     .when(focused, |this| this.child(caret()))
@@ -305,195 +881,6 @@ impl Workspace {
                     )
                 }),
         )
-    }
-
-    /// Filtros como texto; el activo, en color pleno y subrayado con el acento.
-    fn render_filters(&self, counts: &[usize; 3], cx: &mut Context<Self>) -> impl IntoElement {
-        let c = &self.colors;
-        let items: Vec<AnyElement> = AgentFilter::ALL
-            .iter()
-            .zip(counts)
-            .map(|(&f, &n)| {
-                let on = f == self.agent_filter;
-                let text = c.text;
-                h_flex()
-                    .id(f.label())
-                    .relative()
-                    .h_full()
-                    .gap(px(4.))
-                    .items_center()
-                    .cursor_pointer()
-                    .text_size(px(12.))
-                    .map(|this| {
-                        if on {
-                            this.text_color(c.text).font_weight(FontWeight::MEDIUM)
-                        } else {
-                            this.text_color(c.muted).hover(move |s| s.text_color(text))
-                        }
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.agent_filter = f;
-                        cx.notify();
-                    }))
-                    .child(f.label())
-                    .when(n > 0, |this| {
-                        this.child(
-                            div()
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::NORMAL)
-                                .text_color(if f == AgentFilter::Waiting { c.warn } else { c.muted })
-                                .child(n.to_string()),
-                        )
-                    })
-                    .when(on, |this| {
-                        this.child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .right_0()
-                                .bottom_0()
-                                .h(px(2.))
-                                .rounded(px(1.))
-                                .bg(c.accent),
-                        )
-                    })
-                    .into_any_element()
-            })
-            .collect();
-        h_flex()
-            .h(px(32.))
-            .flex_shrink_0()
-            .px(px(14.))
-            .gap(px(16.))
-            .border_b_1()
-            .border_color(c.border)
-            .children(items)
-    }
-
-    /// Fila: insignia, nombre y "sesión · estado" (o la acción actual) en tenue; a la derecha el punto
-    /// y el tiempo. Debajo (F5b): subagentes, Permitir / Rechazar y el comando sugerido.
-    fn render_agent_row(&self, r: &AgentRow, in_active: bool, now: u64, cx: &mut Context<Self>) -> AnyElement {
-        let c = &self.colors;
-        let sid = r.session_id;
-        let hover = c.hover;
-        let detail = r.detail();
-        let attention = r.needs_user();
-        let subs = r
-            .exact
-            .as_ref()
-            .map(kuntur_agents::PaneAgent::subagent_counts)
-            .filter(|(_, n)| *n > 0);
-        let main = h_flex()
-            .id(("agent", usize::try_from(r.key()).unwrap_or(usize::MAX)))
-            .relative()
-            .h(px(44.))
-            .px(px(8.))
-            .gap(px(10.))
-            .items_center()
-            .rounded(px(8.))
-            .cursor_pointer()
-            .map(|this| {
-                if in_active {
-                    this.bg(c.surface_2)
-                } else {
-                    this.hover(move |s| s.bg(hover))
-                }
-            })
-            .on_click(cx.listener(move |this, _, window, cx| this.activate(sid, window, cx)))
-            .when(in_active, |this| this.child(accent_bar(c.accent, 20.)))
-            .child(self.agent_badge(&r.agent, 26., 7.))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        h_flex()
-                            .min_w_0()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .text_size(px(12.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(c.text)
-                                    .whitespace_nowrap()
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .child(r.name().to_string()),
-                            )
-                            // Subagentes trabajando / total.
-                            .when_some(subs, |this, (on, n)| {
-                                this.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_size(px(11.))
-                                        .text_color(c.muted)
-                                        .child(format!("{on}/{n}")),
-                                )
-                            }),
-                    )
-                    .child(
-                        h_flex()
-                            .min_w_0()
-                            .gap(px(4.))
-                            .text_size(px(11.))
-                            .text_color(c.muted)
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            // Con la acción a continuación, la sesión no se encoge a "Pow…".
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .max_w(px(96.))
-                                    .when(r.exact.is_some(), gpui_kit::Styled::flex_shrink_0)
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .child(r.session_name.clone()),
-                            )
-                            .child(div().flex_shrink_0().child("·"))
-                            // En la acoplada no cabe todo: "acoplada" (que distingue la fila) reemplaza
-                            // la palabra del estado, que sigue en el punto de color, los filtros y el
-                            // tooltip del modo compacto. "esperando" sí se muestra (se colorea en ámbar).
-                            // Con la acción actual ("Bash · npm test") la fila dice qué hace; sin
-                            // eventos, el estado por actividad.
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .when(attention, |this| this.text_color(c.warn))
-                                    .child(match (r.docked, r.exact.is_some(), r.state) {
-                                        (true, false, AgentState::Working) => "acoplada".to_string(),
-                                        (true, false, AgentState::Waiting) => "acoplada, esperando".to_string(),
-                                        _ => detail,
-                                    }),
-                            ),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .flex_shrink_0()
-                    .gap(px(6.))
-                    .items_center()
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .child(format_elapsed(
-                        now.saturating_sub(r.exact.as_ref().map_or(r.started_at, |e| e.since)),
-                    ))
-                    .child(state_dot(c, r.state, 7.)),
-            );
-        let extras = self.render_row_extras(r, cx);
-        if extras.is_empty() {
-            return main.into_any_element();
-        }
-        v_flex()
-            .rounded(px(8.))
-            .when(r.exact_state() == Some(kuntur_agents::ExactState::Permission), |this| {
-                this.bg(c.warn.opacity(0.08))
-            })
-            .child(main)
-            .children(extras)
-            .into_any_element()
     }
 
     // ── Pie: instalados + Archivos ──────────────────────────────────────────
@@ -525,9 +912,9 @@ impl Workspace {
                         .text_size(px(11.))
                         .text_color(c.muted)
                         .child(if remote.is_some() {
-                            "Agentes en el servidor"
+                            t(T::SideOnServer)
                         } else {
-                            "Agentes instalados"
+                            t(T::SideInstalled)
                         }),
                 )
                 .child(h_flex().px(px(2.)).gap(px(4.)).flex_wrap().children(tiles))
@@ -561,9 +948,7 @@ impl Workspace {
                             this.text_color(c.muted).hover(move |s| s.bg(hover))
                         }
                     })
-                    .tooltip(|window, cx| {
-                        Tooltip::new("Archivos de la carpeta de la sesión (Ctrl+Shift+E)").build(window, cx)
-                    })
+                    .tooltip(|window, cx| Tooltip::new(t(T::SideFilesTip)).build(window, cx))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_files(cx)))
                     .when(files_on, |this| this.child(accent_bar(c.accent, 18.)))
                     .child(
@@ -574,7 +959,7 @@ impl Workspace {
                         })
                         .size(px(16.)),
                     )
-                    .child("Archivos"),
+                    .child(t(T::FilesTitle)),
             )
     }
 
@@ -718,7 +1103,7 @@ impl Workspace {
             .pb(px(8.))
             .gap(px(4.))
             .child(
-                icon_button("compact-search", IconName::Search, c, "Buscar agentes")
+                icon_button("compact-search", IconName::Search, c, t(T::SideSearch))
                     .size(px(34.))
                     .rounded(px(9.))
                     .on_click(cx.listener(|this, _, window, cx| this.focus_search(window, cx))),
