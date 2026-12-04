@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::connections::ConnectionConfig;
 use crate::mcp::{McpProfileConfig, McpServerConfig, ShortcutCommand};
+use crate::theme::ThemeId;
 
 /// Vista del riel de sesiones. No existe "oculta": el mínimo son los íconos.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,7 +150,20 @@ pub struct AgentConfig {
     reason = "cada interruptor es una clave independiente de config.toml"
 )]
 pub struct Settings {
+    /// Tema elegido (el que se usa sin el tema automático).
     pub theme: String,
+    /// Tema automático (Ronda 2): claro u oscuro según el modo de las apps de Windows.
+    #[serde(rename = "tema_automatico")]
+    pub auto_theme: bool,
+    /// Tema del modo claro de Windows (con `tema_automatico`).
+    #[serde(rename = "tema_claro")]
+    pub light_theme: String,
+    /// Tema del modo oscuro de Windows (con `tema_automatico`).
+    #[serde(rename = "tema_oscuro")]
+    pub dark_theme: String,
+    /// El acento del tema se reemplaza por el color de acento de Windows (ajustado al contraste).
+    #[serde(rename = "acento_windows")]
+    pub windows_accent: bool,
     pub sidebar: SidebarMode,
     pub font_size: f32,
     /// Fuente de la terminal elegida en Configuración (ajustes v0.2.5); `None` = la del tema.
@@ -215,6 +229,10 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: "grafito".into(),
+            auto_theme: false,
+            light_theme: ThemeId::Claro.key().into(),
+            dark_theme: ThemeId::Grafito.key().into(),
+            windows_accent: false,
             sidebar: SidebarMode::Icons,
             font_size: 14.0,
             terminal_font: None,
@@ -273,6 +291,18 @@ impl Settings {
 
     pub fn clamp_font(size: f32) -> f32 {
         size.clamp(9.0, 28.0)
+    }
+
+    /// Tema que se usa. Con el tema automático, el claro o el oscuro según `system_light` (el modo
+    /// de las apps de Windows); si no se sabe (otros sistemas), el elegido. Una clave desconocida
+    /// cae en Grafito (o en Claro, el tema claro por defecto).
+    pub fn theme_for(&self, system_light: Option<bool>) -> ThemeId {
+        let pick = |key: &str, fallback: ThemeId| ThemeId::from_key(key).unwrap_or(fallback);
+        match (self.auto_theme, system_light) {
+            (true, Some(true)) => pick(&self.light_theme, ThemeId::Claro),
+            (true, Some(false)) => pick(&self.dark_theme, ThemeId::Grafito),
+            _ => pick(&self.theme, ThemeId::Grafito),
+        }
     }
 }
 
@@ -353,6 +383,67 @@ mod tests {
             "nunca se guardan contraseñas"
         );
         assert!(Settings::load(&path).sessions[2].is_remote());
+    }
+
+    #[test]
+    fn tema_automatico_sigue_el_modo_de_windows() {
+        let mut s = Settings {
+            theme: "nordico".into(),
+            ..Default::default()
+        };
+        // Apagado: siempre el elegido.
+        for light in [None, Some(true), Some(false)] {
+            assert_eq!(s.theme_for(light), ThemeId::Nordico);
+        }
+        s.auto_theme = true;
+        assert_eq!(s.theme_for(Some(true)), ThemeId::Claro);
+        assert_eq!(s.theme_for(Some(false)), ThemeId::Grafito);
+        // Sin modo del sistema (Linux, macOS): el elegido.
+        assert_eq!(s.theme_for(None), ThemeId::Nordico);
+        s.light_theme = "white".into();
+        s.dark_theme = "calido".into();
+        assert_eq!(s.theme_for(Some(true)), ThemeId::White);
+        assert_eq!(s.theme_for(Some(false)), ThemeId::Calido);
+        // Claves desconocidas: los de siempre.
+        s.light_theme = "rosa".into();
+        s.dark_theme = String::new();
+        assert_eq!(s.theme_for(Some(true)), ThemeId::Claro);
+        assert_eq!(s.theme_for(Some(false)), ThemeId::Grafito);
+    }
+
+    #[test]
+    fn configs_viejas_sin_tema_automatico() {
+        let path = tmp("sin-auto");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            "theme = \"blue\"
+",
+        )
+        .unwrap();
+        let s = Settings::load(&path);
+        assert!(!s.auto_theme);
+        assert!(!s.windows_accent);
+        assert_eq!(s.light_theme, "claro");
+        assert_eq!(s.dark_theme, "grafito");
+        assert_eq!(s.theme_for(Some(true)), ThemeId::Blue);
+        // Y se guardan con sus claves en español.
+        let s = Settings {
+            auto_theme: true,
+            windows_accent: true,
+            ..s
+        };
+        s.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for key in [
+            "tema_automatico = true",
+            "tema_claro = \"claro\"",
+            "tema_oscuro = \"grafito\"",
+            "acento_windows = true",
+        ] {
+            assert!(text.contains(key), "{key}");
+        }
+        assert_eq!(Settings::load(&path), s);
     }
 
     #[test]

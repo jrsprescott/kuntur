@@ -116,6 +116,18 @@ texts! {
     EffectMica => "Mica", "Mica";
     EffectMicaAlt => "Mica Alt", "Mica Alt";
     EffectNone => "Ninguno", "None";
+    // ── Tema automático y acento de Windows (Ronda 2) ──
+    ThemeMode => "Modo del tema", "Theme mode";
+    ThemeModeHint => "Automático: claro u oscuro, igual que las apps de Windows", "Automatic: light or dark, following Windows apps";
+    ThemeModeFixed => "Fijo", "Fixed";
+    ThemeModeAuto => "Automático", "Automatic";
+    LightTheme => "Tema claro", "Light theme";
+    LightThemeHint => "Con Windows en modo claro", "When Windows is in light mode";
+    DarkTheme => "Tema oscuro", "Dark theme";
+    DarkThemeHint => "Con Windows en modo oscuro", "When Windows is in dark mode";
+    WindowsAccent => "Color de acento de Windows", "Windows accent color";
+    WindowsAccentHint => "El de Personalización → Colores, ajustado para que se lea", "The one in Personalization → Colors, adjusted to stay legible";
+    WindowsOnly => "Solo en Windows", "Windows only";
     // ── Uso de agentes (ajustes v0.2.1) ──
     UsageNotInstalled => "no instalado", "not installed";
     UsageLocal => "local", "local";

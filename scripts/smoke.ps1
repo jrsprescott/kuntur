@@ -50,6 +50,8 @@
   .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls' -PasteImage -Out target\smoke-imagen.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -Theme grafito -Toast -Out target\smoke-avisos.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -AutoTheme light -Accent '#ffb900' -Settings open -Out target\smoke-tema-auto.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -156,6 +158,11 @@ param(
     [switch]$Screen,
     # Fondo de la ventana para la prueba (sin tocar la configuración del usuario).
     [ValidateSet('', 'mica', 'mica_alt', 'ninguno')][string]$Effect = '',
+    # Tema automático (Ronda 2) con el modo de Windows FINGIDO ('light' / 'dark'): nunca se lee ni
+    # se cambia el de Windows del usuario.
+    [ValidateSet('', 'light', 'dark')][string]$AutoTheme = '',
+    # Color de acento de Windows FINGIDO ('#rrggbb'), aplicado como "Color de acento de Windows".
+    [string]$Accent = '',
     # IA local (ajustes v0.2.1) con proveedores y modelos SINTÉTICOS: 'list' la sección del panel,
     # 'menu' además el menú del primer modelo. Nunca lee los modelos reales del usuario.
     [ValidateSet('', 'list', 'menu')][string]$LocalAi = '',
@@ -250,6 +257,8 @@ if ($Settings) { $smokeEnv.KUNTUR_SMOKE_SETTINGS = $Settings }
 if ($SettingsSection) { $smokeEnv.KUNTUR_SMOKE_SETTINGS_SECTION = $SettingsSection }
 if ($SettingsQuery) { $smokeEnv.KUNTUR_SMOKE_SETTINGS_QUERY = $SettingsQuery }
 if ($Effect) { $smokeEnv.KUNTUR_SMOKE_EFFECT = $Effect }
+if ($AutoTheme) { $smokeEnv.KUNTUR_SMOKE_AUTO_THEME = '1'; $smokeEnv.KUNTUR_SMOKE_SYSTEM_MODE = $AutoTheme }
+if ($Accent) { $smokeEnv.KUNTUR_SMOKE_WINDOWS_ACCENT = '1'; $smokeEnv.KUNTUR_SMOKE_ACCENT = $Accent }
 if ($LocalAi) { $smokeEnv.KUNTUR_SMOKE_LOCAL_AI = $LocalAi }
 if ($PasteImage) {
     # Degradado con un rectángulo y un texto: claramente sintético.

@@ -3,7 +3,7 @@
 use gpui_kit::component::{Theme as KitTheme, ThemeMode};
 // Importes explícitos: el glob de gpui_kit trae su propia macro `test` y rompe `#[test]`.
 use gpui_kit::{App, Background, Hsla, Rgba, linear_color_stop, linear_gradient, solid_background};
-use kuntur_config::{Rgba8, Theme};
+use kuntur_config::{Rgba8, Theme, WindowEffect};
 use kuntur_term::{Palette, Rgb8};
 
 /// Color del tema → color de GPUI, respetando el alfa.
@@ -160,53 +160,117 @@ pub fn apply_to_kit(t: &Theme, cx: &mut App) {
     });
 }
 
+/// Mínimo WCAG 2 AA para texto grande y componentes de la interfaz (texto tenue, estados, acento).
+pub const MIN_CONTRAST_UI: f32 = 3.0;
+
+/// Lo que Mica deja ver detrás del degradado (`0xRRGGBB`): se tiñe con el modo del marco, de gris
+/// muy oscuro a gris medio según el escritorio, o de blanco a gris claro. Son los extremos de cada
+/// rango (las pruebas de contraste y el ajuste del acento de Windows los usan).
+pub fn mica_backdrops(light: bool) -> [u32; 3] {
+    if light {
+        [0xff_ff_ff, 0xf3_f3_f3, 0xc8_c8_c8]
+    } else {
+        [0x10_10_10, 0x20_20_20, 0x4a_4a_4a]
+    }
+}
+
+/// Fondos sobre los que se dibuja texto: el degradado y cada capa de la interfaz mezclada sobre
+/// cada color del degradado (`surface_2` también sobre `surface`). Con `detras` (Mica o
+/// acrílico), el degradado es translúcido sobre ese color.
+pub fn text_backgrounds(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, Rgb8)> {
+    let ui = &t.ui;
+    let mut out = Vec::new();
+    for (i, &stop) in ui.window_gradient.iter().enumerate() {
+        let base = match detras {
+            Some((color, alfa)) => over(with_alpha(stop, alfa), color),
+            None => opaque(stop),
+        };
+        out.push((format!("degradado[{i}]"), base));
+        let mica = detras.is_some();
+        let capas: [(&str, Rgba8); 5] = [
+            ("titlebar", chrome_layer(ui.titlebar, mica)),
+            ("surface", chrome_layer(ui.surface, mica)),
+            ("surface_2", ui.surface_2),
+            ("popover", ui.popover),
+            ("terminal_bg", ui.terminal_bg),
+        ];
+        for (nombre, capa) in capas {
+            out.push((format!("{nombre} sobre degradado[{i}]"), over(capa, base)));
+        }
+        out.push((
+            format!("surface_2 sobre surface sobre degradado[{i}]"),
+            over(ui.surface_2, over(chrome_layer(ui.surface, mica), base)),
+        ));
+    }
+    out
+}
+
+/// Todos los fondos del tema, sin efecto y con Mica sobre cada extremo de [`mica_backdrops`].
+fn all_backgrounds(t: &Theme) -> Vec<Rgb8> {
+    let alpha = crate::window_effect::window_alpha(WindowEffect::Mica);
+    let mut out: Vec<Rgb8> = text_backgrounds(t, None).into_iter().map(|(_, c)| c).collect();
+    for color in mica_backdrops(t.is_light()) {
+        out.extend(
+            text_backgrounds(t, Some((Rgb8::hex(color), alpha)))
+                .into_iter()
+                .map(|(_, c)| c),
+        );
+    }
+    out
+}
+
+/// Acerca `accent` a blanco (tema oscuro) o a negro (tema claro) lo justo para que tenga contraste
+/// `min` con todos los `backgrounds`. `None` si ni el extremo llega (no pasa con los temas de
+/// Kuntur).
+pub fn fit_accent(accent: Rgb8, backgrounds: &[Rgb8], light: bool, min: f32) -> Option<Rgb8> {
+    const STEPS: u16 = 40;
+    let target: u8 = if light { 0 } else { u8::MAX };
+    let mix = |c: u8, step: u16| {
+        let (c, t) = (u16::from(c), u16::from(target));
+        // Promedio ponderado de dos bytes con pesos que suman `STEPS`: siempre es un byte.
+        u8::try_from((c * (STEPS - step) + t * step + STEPS / 2) / STEPS).unwrap_or(target)
+    };
+    (0..=STEPS)
+        .map(|step| Rgb8 {
+            r: mix(accent.r, step),
+            g: mix(accent.g, step),
+            b: mix(accent.b, step),
+        })
+        .find(|c| backgrounds.iter().all(|&bg| c.contrast(bg) >= min))
+}
+
+/// El tema con el color de acento de Windows (ajustado al contraste de sus fondos, con y sin Mica).
+/// Si no se puede ajustar, queda el acento del tema.
+pub fn with_accent(t: &Theme, accent: Rgb8) -> Theme {
+    let mut out = t.clone();
+    if let Some(c) = fit_accent(accent, &all_backgrounds(t), t.is_light(), MIN_CONTRAST_UI) {
+        out.ui.accent = Rgba8 {
+            r: c.r,
+            g: c.g,
+            b: c.b,
+            a: u8::MAX,
+        };
+    }
+    out
+}
+
 /// Contraste WCAG de los temas (F11, accesibilidad): cada color de texto contra cada fondo real
 /// de la interfaz (las capas con alfa se mezclan sobre cada color del degradado de la ventana).
 #[cfg(test)]
 mod contraste {
-    use super::{chrome_layer, opaque, over, with_alpha};
+    use super::{MIN_CONTRAST_UI as TENUE, mica_backdrops, opaque, text_backgrounds as fondos, with_accent};
     use kuntur_config::{Rgba8, Theme, ThemeId, WindowEffect, builtin};
     use kuntur_term::Rgb8;
 
     /// Mínimo WCAG 2 AA para texto normal.
     const TEXTO: f32 = 4.5;
-    /// Mínimo WCAG 2 AA para texto grande y componentes de la interfaz (texto tenue, estados).
-    const TENUE: f32 = 3.0;
-
-    /// Fondos sobre los que se dibuja texto: el degradado y cada capa de la interfaz mezclada sobre
-    /// cada color del degradado (`surface_2` también sobre `surface`). Con `detras` (Mica o
-    /// acrílico), el degradado es translúcido sobre ese color.
-    fn fondos(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, Rgb8)> {
-        let ui = &t.ui;
-        let mut out = Vec::new();
-        for (i, &stop) in ui.window_gradient.iter().enumerate() {
-            let base = match detras {
-                Some((color, alfa)) => over(with_alpha(stop, alfa), color),
-                None => opaque(stop),
-            };
-            out.push((format!("degradado[{i}]"), base));
-            let mica = detras.is_some();
-            let capas: [(&str, Rgba8); 5] = [
-                ("titlebar", chrome_layer(ui.titlebar, mica)),
-                ("surface", chrome_layer(ui.surface, mica)),
-                ("surface_2", ui.surface_2),
-                ("popover", ui.popover),
-                ("terminal_bg", ui.terminal_bg),
-            ];
-            for (nombre, capa) in capas {
-                out.push((format!("{nombre} sobre degradado[{i}]"), over(capa, base)));
-            }
-            out.push((
-                format!("surface_2 sobre surface sobre degradado[{i}]"),
-                over(ui.surface_2, over(chrome_layer(ui.surface, mica), base)),
-            ));
-        }
-        out
-    }
 
     /// Pares (color, fondo) por debajo del mínimo, con su contraste.
     fn fallas(id: ThemeId, detras: Option<(Rgb8, f32)>) -> Vec<String> {
-        let t = builtin(id);
+        fallas_de(&builtin(id), id.key(), detras)
+    }
+
+    fn fallas_de(t: &Theme, key: &str, detras: Option<(Rgb8, f32)>) -> Vec<String> {
         let ui = &t.ui;
         let colores: [(&str, Rgba8, f32); 6] = [
             ("text", ui.text, TEXTO),
@@ -217,11 +281,11 @@ mod contraste {
             ("error", ui.error, TENUE),
         ];
         let mut out = Vec::new();
-        for (fondo, bg) in fondos(&t, detras) {
+        for (fondo, bg) in fondos(t, detras) {
             for (nombre, color, min) in colores {
                 let ratio = opaque(color).contrast(bg);
                 if ratio < min {
-                    out.push(format!("{}: {nombre} sobre {fondo} = {ratio:.2} (< {min})", id.key()));
+                    out.push(format!("{key}: {nombre} sobre {fondo} = {ratio:.2} (< {min})"));
                 }
             }
         }
@@ -241,12 +305,7 @@ mod contraste {
     fn los_tres_temas_cumplen_el_contraste_con_mica() {
         let mut todas = Vec::new();
         for id in ThemeId::ALL {
-            let light = builtin(id).is_light();
-            let detras: [u32; 3] = if light {
-                [0xff_ff_ff, 0xf3_f3_f3, 0xc8_c8_c8]
-            } else {
-                [0x10_10_10, 0x20_20_20, 0x4a_4a_4a]
-            };
+            let detras = mica_backdrops(builtin(id).is_light());
             for effect in [WindowEffect::Mica, WindowEffect::MicaAlt] {
                 let alfa = crate::window_effect::window_alpha(effect);
                 for color in detras {
@@ -260,6 +319,67 @@ mod contraste {
             }
         }
         assert!(todas.is_empty(), "contraste insuficiente:\n{}", todas.join("\n"));
+    }
+
+    /// Acentos de Windows sintéticos: el azul por defecto, uno muy oscuro, uno muy claro, el
+    /// amarillo (el peor en temas claros), grises y los extremos.
+    const ACENTOS: [u32; 9] = [
+        0x00_78_d4, 0x00_33_66, 0xff_b9_00, 0xff_ff_ff, 0x00_00_00, 0x8e_8e_93, 0x10_7c_10, 0xe8_11_23, 0xc3_00_9a,
+    ];
+
+    /// Con el acento de Windows (ajustado), todos los temas siguen cumpliendo el contraste, con y
+    /// sin Mica.
+    #[test]
+    fn el_acento_de_windows_ajustado_cumple_el_contraste() {
+        let mut todas = Vec::new();
+        for id in ThemeId::ALL {
+            for acento in ACENTOS {
+                let t = with_accent(&builtin(id), Rgb8::hex(acento));
+                let key = format!("{} con acento #{acento:06x}", id.key());
+                todas.extend(fallas_de(&t, &key, None));
+                for effect in [WindowEffect::Mica, WindowEffect::MicaAlt] {
+                    let alfa = crate::window_effect::window_alpha(effect);
+                    for color in mica_backdrops(t.is_light()) {
+                        todas.extend(fallas_de(&t, &key, Some((Rgb8::hex(color), alfa))));
+                    }
+                }
+            }
+        }
+        assert!(
+            todas.is_empty(),
+            "contraste insuficiente:
+{}",
+            todas.join(
+                "
+"
+            )
+        );
+    }
+
+    /// Un acento que ya se lee no se toca; uno que no, se aclara (tema oscuro) o se oscurece (claro)
+    /// sin cambiar de tono más de lo necesario.
+    #[test]
+    fn el_acento_solo_se_ajusta_si_hace_falta() {
+        let opaco = |t: &Theme| opaque(t.ui.accent);
+        // Azul de Windows en Grafito (oscuro): muy oscuro, se aclara.
+        let azul = Rgb8::hex(0x00_78_d4);
+        let grafito = with_accent(&builtin(ThemeId::Grafito), azul);
+        let a = opaco(&grafito);
+        assert!(a.r >= azul.r && a.g > azul.g && a.b > azul.b, "{a:?}");
+        assert!(a.b > a.r, "sigue siendo azul: {a:?}");
+        // Un celeste claro ya se lee en Grafito: queda igual.
+        let celeste = Rgb8::hex(0x60_cd_ff);
+        assert_eq!(opaco(&with_accent(&builtin(ThemeId::Grafito), celeste)), celeste);
+        // Amarillo en Claro: se oscurece.
+        let amarillo = Rgb8::hex(0xff_b9_00);
+        let a = opaco(&with_accent(&builtin(ThemeId::Claro), amarillo));
+        assert!(a.r < amarillo.r && a.g < amarillo.g, "{a:?}");
+        assert!(a.r > a.b, "sigue siendo amarillo: {a:?}");
+        // Solo cambia el acento.
+        let base = builtin(ThemeId::Grafito);
+        assert_eq!(grafito.ui.text, base.ui.text);
+        assert_eq!(grafito.ui.terminal_bg, base.ui.terminal_bg);
+        assert_eq!(grafito.ansi.colors, base.ansi.colors);
     }
 
     #[test]
