@@ -4697,7 +4697,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-agents"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "kuntur-hook",
  "kuntur-usage",
@@ -4707,7 +4707,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-app"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "embed-resource",
  "gpui-kit",
@@ -4721,6 +4721,7 @@ dependencies = [
  "kuntur-hook",
  "kuntur-mcp",
  "kuntur-preview",
+ "kuntur-serve",
  "kuntur-ssh",
  "kuntur-term",
  "kuntur-update",
@@ -4739,7 +4740,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-audit"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "jiff",
  "kuntur-usage",
@@ -4750,7 +4751,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-complete"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "kuntur-config",
  "nucleo-matcher",
@@ -4758,7 +4759,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-config"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "toml 1.2.2+spec-1.1.0",
@@ -4766,14 +4767,14 @@ dependencies = [
 
 [[package]]
 name = "kuntur-files"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "jiff",
 ]
 
 [[package]]
 name = "kuntur-hook"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -4782,7 +4783,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-mcp"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "keyring-core",
@@ -4797,7 +4798,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-preview"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "notify 9.0.0",
  "similar",
@@ -4805,8 +4806,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuntur-serve"
+version = "0.3.2"
+dependencies = [
+ "notify 9.0.0",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "kuntur-ssh"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "keyring-core",
@@ -4822,7 +4832,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-term"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -4831,7 +4841,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-update"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "semver",
  "serde",
@@ -4843,7 +4853,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-usage"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "jiff",
  "rusqlite",

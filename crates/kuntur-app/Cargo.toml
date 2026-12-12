@@ -30,6 +30,8 @@ kuntur-usage = { path = "../kuntur-usage" }
 kuntur-files = { path = "../kuntur-files" }
 kuntur-ssh = { path = "../kuntur-ssh" }
 kuntur-preview = { path = "../kuntur-preview" }
+# Servidor web de prueba con recarga automática (como Live Server).
+kuntur-serve = { path = "../kuntur-serve" }
 kuntur-complete = { path = "../kuntur-complete" }
 gpui-kit = { workspace = true }
 smol = { workspace = true }

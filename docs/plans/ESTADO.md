@@ -1,6 +1,12 @@
 # Estado del proyecto — nota de traspaso
 
-> Última actualización: 2026-12-03. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
+> Última actualización: 2026-12-12. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
+
+## Para retomar (2026-12-12)
+- **0.3.2** (rama `fix/webview-cierre-y-servidor`): corrige el cierre de Kuntur al abrir un enlace `localhost`
+  (WebView2 creado dentro de un `update` de GPUI; ahora fuera, en `create_web`). Clic normal en una URL → vista
+  previa; Ctrl+clic → navegador. Nuevo crate `kuntur-serve` (servidor de prueba con recarga automática, paleta
+  "Servidor web"). Pendiente: probar a mano el clic en enlaces y la recarga al guardar.
 
 ## Para retomar (2026-12-03)
 - **Publicadas:** 0.2.0, 0.2.1 y **0.2.2** (Releases de GitHub, preliminares). El actualizador de la app avisa de

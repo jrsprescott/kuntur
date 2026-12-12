@@ -6,6 +6,23 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.3.2] — Enlaces sin cierres y servidor web de prueba
+
+### Added
+- **Built-in web server for testing pages** (like Live Server): palette → "Servidor web: servir la carpeta de la
+  sesión" serves the session folder at `http://127.0.0.1:5500/` (next free port if taken), opens it in the preview
+  and reloads the page when a file changes. Only reachable from this PC; it never serves hidden files (`.env`,
+  `.git`) or anything outside the folder. "Servidor web: detener" stops it. New crate `kuntur-serve`.
+
+### Changed
+- **Links:** a plain click on a URL opens it in the preview (dragging still selects text); Ctrl+click on a URL
+  now always opens the external browser, `localhost` included. Ctrl+click on a file still opens the preview.
+
+### Fixed
+- **Kuntur closed when opening a `localhost` link** (Ctrl+click) if the mouse moved while the web viewer was
+  starting, e.g. while waiting for a server that was down. WebView2 is now created outside GPUI's update, so its
+  message pump can no longer re-enter the app.
+
 ## [0.3.1] — Ronda 2: acciones en cada comando, barra lateral tipo Finder y tema automático
 
 ### Added

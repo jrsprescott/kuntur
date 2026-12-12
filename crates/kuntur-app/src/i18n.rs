@@ -284,6 +284,13 @@ texts! {
     ToastAskAgent => "Pedir ayuda al agente", "Ask the agent for help";
     ToastOutputCopied => "Salida copiada", "Output copied";
     ToastCommandCopied => "Comando copiado", "Command copied";
+    // ── Servidor web de prueba ──
+    WebServerOn => "Servidor web en marcha", "Web server running";
+    WebServerNoFolder => "La sesión no tiene una carpeta local para servir",
+        "This session has no local folder to serve";
+    WebServerFailed => "No se pudo iniciar el servidor web", "Could not start the web server";
+    WebServerStopped => "Servidores web detenidos", "Web servers stopped";
+    WebServerNone => "No hay servidores web en marcha", "No web servers running";
     // ── Imágenes como Warp (barra del agente) ──
     ImagePick => "Imagen…", "Image…";
     ImagePickTip => "Elegir una imagen para el agente", "Choose an image for the agent";

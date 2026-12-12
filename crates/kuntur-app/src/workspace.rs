@@ -170,6 +170,8 @@ pub struct Workspace {
     connections: ConnectionsState,
     /// Vista previa de archivos (F8): divide la zona central cuando tiene pestañas.
     preview: PreviewState,
+    /// Servidores web de prueba (paleta: "Servidor web"), uno por carpeta; se detienen al soltarlos.
+    web_servers: Vec<kuntur_serve::WebServer>,
     /// Gestor de MCP por sesión y comandos con atajo (F10).
     mcp: McpState,
     /// IA local (ajustes v0.2.1): LM Studio, Ollama… y sus modelos.
@@ -279,6 +281,7 @@ impl Workspace {
             audit: AuditState::new(cx),
             connections: ConnectionsState::default(),
             preview: PreviewState::default(),
+            web_servers: Vec::new(),
             mcp: McpState::default(),
             local_ai: LocalAiState::default(),
             home: home_dir(),
@@ -1403,6 +1406,8 @@ impl Workspace {
             PaletteAction::NewConnection => self.new_connection_form(window, cx),
             PaletteAction::Reconnect => self.reconnect_active(cx),
             PaletteAction::Overview => self.open_overview(window, cx),
+            PaletteAction::ServeFolder => self.serve_folder(window, cx),
+            PaletteAction::StopWebServers => self.stop_web_servers(cx),
             PaletteAction::RenameSession => {}
         }
     }

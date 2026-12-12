@@ -167,6 +167,10 @@ pub struct TerminalView {
     exited: bool,
     /// F8: enlace subrayado con Ctrl, última posición del mouse y modo de humo "todos".
     hover_link: Option<links::HoverLink>,
+    /// Celda (y si había Ctrl) del último cálculo de `hover_link`: no se recalcula en la misma.
+    hover_cell: Option<(usize, usize, bool)>,
+    /// Clic normal sobre una URL: se abre al soltar si no hubo arrastre (selección).
+    pending_link: Option<(Point<Pixels>, kuntur_term::Link)>,
     last_mouse: Option<Point<Pixels>>,
     show_all_links: bool,
     /// Bloque (su primera línea absoluta) con el mouse sobre su raya del margen izquierdo.
@@ -267,6 +271,8 @@ impl TerminalView {
             progress: None,
             exited: false,
             hover_link: None,
+            hover_cell: None,
+            pending_link: None,
             last_mouse: None,
             show_all_links: false,
             hover_block: None,
@@ -668,6 +674,7 @@ impl TerminalView {
 
         match ev.button {
             MouseButton::Left => {
+                self.arm_link_click(ev, window);
                 let kind = match (ev.click_count, ev.modifiers.alt) {
                     (_, true) => SelectionKind::Block,
                     (2, _) => SelectionKind::Word,
@@ -715,7 +722,7 @@ impl TerminalView {
         }
     }
 
-    fn on_mouse_up(&mut self, ev: &MouseUpEvent, window: &mut Window, _cx: &mut Context<Self>) {
+    fn on_mouse_up(&mut self, ev: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         // El programa recibió el clic: recibe también el soltar (aunque sea fuera del área).
         if let Some(button) = self.mouse_button.take() {
             let mode = self.pane.with_emulator(|e| e.mouse_mode());
@@ -733,6 +740,7 @@ impl TerminalView {
             if self.pane.with_emulator(|e| e.selection_text().is_none()) {
                 self.pane.with_emulator(kuntur_term::Emulator::clear_selection);
             }
+            self.fire_link_click(ev.position, cx);
         }
     }
 

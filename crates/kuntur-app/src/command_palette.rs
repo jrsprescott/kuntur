@@ -64,6 +64,10 @@ pub enum PaletteAction {
     LocalAiRefresh,
     /// Vista general de las sesiones, como Mission Control (Ctrl+Shift+Espacio).
     Overview,
+    /// Sirve la carpeta de la sesión en `http://127.0.0.1:<puerto>/` con recarga automática.
+    ServeFolder,
+    /// Detiene los servidores web que abrió Kuntur.
+    StopWebServers,
 }
 
 #[derive(Clone, Debug)]
@@ -82,7 +86,7 @@ const fn item(action: PaletteAction, label: &'static str, shortcut: Option<&'sta
 }
 
 /// Las acciones fijas, en el orden en que se muestran (después van las de abrir cada agente instalado).
-pub static ITEMS: [PaletteItem; 41] = [
+pub static ITEMS: [PaletteItem; 43] = [
     item(PaletteAction::NewSession, "Nueva sesión", Some("Ctrl+Shift+T")),
     item(
         PaletteAction::Overview,
@@ -176,6 +180,12 @@ pub static ITEMS: [PaletteItem; 41] = [
         "MCP: servidores, perfiles y comandos de la sesión",
         Some("Ctrl+Shift+M"),
     ),
+    item(
+        PaletteAction::ServeFolder,
+        "Servidor web: servir la carpeta de la sesión (recarga automática)",
+        None,
+    ),
+    item(PaletteAction::StopWebServers, "Servidor web: detener", None),
 ];
 
 /// Minúsculas y sin tildes; la puntuación cuenta como espacio.

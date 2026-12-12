@@ -240,6 +240,8 @@ pub(super) struct PreviewState {
     watcher: Option<FileWatcher>,
     _watch_task: Option<Task<()>>,
     web: Rc<RefCell<Option<WebHost>>>,
+    /// El `WebView2` se está creando (ver [`Workspace::create_web`]): no pedir otro.
+    web_creating: bool,
     next_id: u64,
     /// `LibreOffice`: `None` = aún no se buscó.
     libreoffice: std::cell::OnceCell<Option<PathBuf>>,
@@ -333,6 +335,44 @@ fn webview_data_dir() -> PathBuf {
     kuntur_config::dirs::local_dir().join("WebView2")
 }
 
+/// La ventana de Kuntur como padre del `WebView2`, guardada como identificador crudo para crear el
+/// visor fuera de una actualización de GPUI (ver [`Workspace::create_web`]).
+struct ParentWindow(wry::raw_window_handle::RawWindowHandle);
+
+impl wry::raw_window_handle::HasWindowHandle for ParentWindow {
+    fn window_handle(&self) -> Result<wry::raw_window_handle::WindowHandle<'_>, wry::raw_window_handle::HandleError> {
+        // SAFETY: el identificador se leyó de la ventana de GPUI en la misma pasada del hilo
+        // principal en que se usa (sin `await` de por medio), así que la ventana sigue abierta.
+        Ok(unsafe { wry::raw_window_handle::WindowHandle::borrow_raw(self.0) })
+    }
+}
+
+/// Crea el `WebView2` (oculto) como hija de `parent`. Bloquea y bombea los mensajes de Windows
+/// mientras `WebView2` arranca: **nunca** llamarla dentro de una actualización de GPUI.
+fn build_web_view(
+    parent: &ParentWindow,
+    url: &str,
+    events: &smol::channel::Sender<WebEvent>,
+) -> (wry::Result<wry::WebView>, wry::WebContext) {
+    let tx = events.clone();
+    let title_tx = events.clone();
+    let mut context = wry::WebContext::new(Some(webview_data_dir()));
+    let built = wry::WebViewBuilder::new_with_web_context(&mut context)
+        .with_url(url)
+        .with_visible(false)
+        .with_focused(false)
+        .with_on_page_load_handler(move |event, url| {
+            if matches!(event, wry::PageLoadEvent::Finished) {
+                let _ = tx.try_send(WebEvent::Loaded(url));
+            }
+        })
+        .with_document_title_changed_handler(move |title| {
+            let _ = title_tx.try_send(WebEvent::Title(title));
+        })
+        .build_as_child(parent);
+    (built, context)
+}
+
 fn web_rect(b: Bounds<Pixels>) -> wry::Rect {
     use wry::dpi::{LogicalPosition, LogicalSize};
     wry::Rect {
@@ -360,6 +400,10 @@ impl Workspace {
     fn on_link(&mut self, ev: LinkEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             LinkEvent::Open(link) => self.open_link(link, window, cx),
+            LinkEvent::Preview(link) => match link {
+                Link::Url(url) => self.open_page(url, window, cx),
+                file @ Link::File { .. } => self.open_link(file, window, cx),
+            },
             LinkEvent::Menu(link, pos) => {
                 self.preview.link_menu = Some(LinkMenu { link, pos });
                 self.menu_nav = crate::menu_nav::MenuNav::default();
@@ -368,11 +412,10 @@ impl Workspace {
         }
     }
 
-    /// Ctrl+clic: página de esta PC → vista previa; otra URL → navegador; carpeta → Explorador;
-    /// archivo → vista previa.
+    /// Ctrl+clic: URL → navegador (también `localhost`; el clic normal la abre en la vista previa);
+    /// carpeta → Explorador; archivo → vista previa.
     fn open_link(&mut self, link: Link, window: &mut Window, cx: &mut Context<Self>) {
         match link {
-            Link::Url(url) if kuntur_preview::is_local_url(&url) => self.open_page(url, window, cx),
             Link::Url(url) => cx.open_url(&url),
             Link::File { path, .. } if path.is_dir() => cx.open_with_system(&path),
             Link::File { path, line, .. } => self.open_preview(path, line, window, cx),
@@ -440,6 +483,56 @@ impl Workspace {
         self.preview.active = self.preview.tabs.len() - 1;
         self.start_load(id, window, cx);
         cx.notify();
+    }
+
+    // ── Servidor web de prueba ──────────────────────────────────────────────
+
+    /// Sirve la carpeta de la sesión activa (como Live Server) y la abre en la vista previa. Si ya
+    /// se servía, reusa ese servidor.
+    pub(super) fn serve_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use super::toast_view::Toast;
+        use crate::i18n::{T, t};
+
+        let Some(dir) = self.active_cwd(cx) else {
+            self.show_toast(Toast::confirm(t(T::WebServerNoFolder)), cx);
+            return;
+        };
+        let existing = self.web_servers.iter().position(|s| s.serves(&dir));
+        let url = match existing {
+            Some(i) => self.web_servers[i].url(),
+            None => match kuntur_serve::WebServer::start(&dir) {
+                Ok(server) => {
+                    let url = server.url();
+                    self.web_servers.push(server);
+                    url
+                }
+                Err(e) => {
+                    let mut toast = Toast::confirm(t(T::WebServerFailed));
+                    toast.body = Some(e.to_string());
+                    self.show_toast(toast, cx);
+                    return;
+                }
+            },
+        };
+        let mut toast = Toast::confirm(t(T::WebServerOn));
+        toast.body = Some(format!("{url}\n{}", dir.display()));
+        toast.mono = true;
+        self.show_toast(toast, cx);
+        self.open_page(url, window, cx);
+    }
+
+    /// Detiene todos los servidores web de prueba (sus pestañas quedan con el error del visor).
+    pub(super) fn stop_web_servers(&mut self, cx: &mut Context<Self>) {
+        use super::toast_view::Toast;
+        use crate::i18n::{T, t};
+
+        let text = if self.web_servers.is_empty() {
+            T::WebServerNone
+        } else {
+            T::WebServerStopped
+        };
+        self.web_servers.clear();
+        self.show_toast(Toast::confirm(t(text)), cx);
     }
 
     /// Abre una página web (de esta PC) en una pestaña, o activa la que ya la muestra.
@@ -696,8 +789,10 @@ impl Workspace {
     fn sync_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let any_web = self.preview.tabs.iter().any(PreviewTab::uses_web);
         if !any_web {
-            // Soltarlo destruye la ventana hija y sus procesos.
-            self.preview.web.borrow_mut().take();
+            // Soltarlo destruye la ventana hija y sus procesos. Primero se suelta el `RefCell`:
+            // destruir la ventana hija envía mensajes y el pintado vuelve a pedirlo.
+            let old = self.preview.web.borrow_mut().take();
+            drop(old);
             return;
         }
         let Some(url) = self.preview.active_tab().and_then(PreviewTab::web_url) else {
@@ -707,45 +802,76 @@ impl Workspace {
         match web.as_mut() {
             Some(h) if h.url == url => {}
             Some(h) => {
+                // `Navigate` es asíncrono: no bombea mensajes.
                 let _ = h.view.load_url(&url);
                 h.url = url;
             }
+            None if self.preview.web_creating => {}
             None => {
-                let (tx, rx) = smol::channel::unbounded::<WebEvent>();
-                let title_tx = tx.clone();
-                let mut context = wry::WebContext::new(Some(webview_data_dir()));
-                let built = wry::WebViewBuilder::new_with_web_context(&mut context)
-                    .with_url(&url)
-                    .with_visible(false)
-                    .with_focused(false)
-                    .with_on_page_load_handler(move |event, url| {
-                        if matches!(event, wry::PageLoadEvent::Finished) {
-                            let _ = tx.try_send(WebEvent::Loaded(url));
-                        }
-                    })
-                    .with_document_title_changed_handler(move |title| {
-                        let _ = title_tx.try_send(WebEvent::Title(title));
-                    })
-                    .build_as_child(&*window);
-                if let Ok(view) = built {
-                    let events = cx.spawn(async move |this, cx| {
-                        while let Ok(event) = rx.recv().await {
-                            if this.update(cx, |w, cx| w.on_web_event(event, cx)).is_err() {
-                                break;
-                            }
-                        }
-                    });
-                    *web = Some(WebHost {
-                        view,
-                        _context: context,
-                        url,
-                        visible: false,
-                        bounds: Bounds::default(),
-                        _events: events,
-                    });
-                }
+                drop(web);
+                self.create_web(url, window, cx);
             }
         }
+    }
+
+    /// Crea el `WebView2` en una tarea aparte, **fuera** de la actualización de GPUI en curso.
+    ///
+    /// `wry` espera a que arranque `WebView2` bombeando los mensajes de Windows (más tiempo si la
+    /// página no responde). Si en ese rato llega un mensaje de mouse o teclado, GPUI lo atiende y
+    /// pide la `App`; dentro de una actualización ya está prestada y el `panic` cruza el
+    /// procedimiento de ventana: Kuntur se cerraba de golpe (v0.3.1, Ctrl+clic en `localhost`).
+    fn create_web(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview.web_creating = true;
+        cx.spawn_in(window, async move |this, cx| {
+            // Leer el identificador es lo único que se hace con la `App` prestada.
+            let parent = cx.update(|window, _| {
+                use wry::raw_window_handle::HasWindowHandle as _;
+                window.window_handle().map(|h| ParentWindow(h.as_raw())).ok()
+            });
+            let Ok(Some(parent)) = parent else {
+                return;
+            };
+            let (tx, rx) = smol::channel::unbounded::<WebEvent>();
+            let (built, context) = build_web_view(&parent, &url, &tx);
+            drop(tx);
+            let _ = this.update_in(cx, |w, window, cx| w.install_web(built, context, url, rx, window, cx));
+        })
+        .detach();
+    }
+
+    /// Guarda el `WebView2` recién creado y lo pone al día con las pestañas (pudieron cambiar
+    /// mientras arrancaba).
+    fn install_web(
+        &mut self,
+        built: wry::Result<wry::WebView>,
+        context: wry::WebContext,
+        url: String,
+        rx: smol::channel::Receiver<WebEvent>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.preview.web_creating = false;
+        let Ok(view) = built else {
+            // Sin `WebView2` (no instalado o falló): las pestañas web quedan en blanco, como antes.
+            return;
+        };
+        let events = cx.spawn(async move |this, cx| {
+            while let Ok(event) = rx.recv().await {
+                if this.update(cx, |w, cx| w.on_web_event(event, cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        *self.preview.web.borrow_mut() = Some(WebHost {
+            view,
+            _context: context,
+            url,
+            visible: false,
+            bounds: Bounds::default(),
+            _events: events,
+        });
+        self.sync_web(window, cx);
+        cx.notify();
     }
 
     /// La página de la pestaña activa navegó o cambió de título: la pestaña y la barra lo siguen.

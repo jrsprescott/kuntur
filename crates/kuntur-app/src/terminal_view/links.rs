@@ -1,5 +1,7 @@
 //! Enlaces en la salida (F8, especificación §9): con **Ctrl** pulsado se subraya la ruta o URL
-//! bajo el mouse; **Ctrl+clic** la abre; **clic derecho** sobre ella pide el menú contextual.
+//! bajo el mouse; **Ctrl+clic** la abre (URL → navegador; ruta → vista previa); **clic derecho**
+//! sobre ella pide el menú contextual. Las URL se subrayan también sin Ctrl y un **clic** normal
+//! (sin arrastrar) las abre en la vista previa.
 //! La detección es pura (`kuntur_term::links`); aquí solo se conecta con el mouse y se avisa al
 //! `Workspace` con [`LinkEvent`].
 
@@ -12,6 +14,8 @@ use super::*;
 pub enum LinkEvent {
     /// Ctrl+clic: abrir (URL → navegador; ruta → vista previa).
     Open(Link),
+    /// Clic normal sobre una URL: abrirla en la vista previa de Kuntur.
+    Preview(Link),
     /// Clic derecho sobre un enlace: menú contextual en esa posición de la ventana.
     Menu(Link, Point<Pixels>),
 }
@@ -48,7 +52,13 @@ impl TerminalView {
         })
     }
 
-    /// Movimiento del mouse: con Ctrl se busca el enlace bajo el puntero; sin Ctrl se quita.
+    /// URL (no ruta) bajo `pos`: la que abre un clic normal.
+    fn url_under(&self, pos: Point<Pixels>, window: &mut Window) -> Option<HoverLink> {
+        self.link_under(pos, window).filter(|h| matches!(h.link, Link::Url(_)))
+    }
+
+    /// Movimiento del mouse: con Ctrl se busca el enlace bajo el puntero; sin Ctrl, solo URL (las
+    /// abre un clic normal). Se recalcula solo al cambiar de celda o de Ctrl.
     pub(super) fn update_hover(
         &mut self,
         pos: Point<Pixels>,
@@ -57,8 +67,19 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.last_mouse = Some(pos);
-        let hover = if mods.control && !mods.alt && !self.selecting {
+        let ctrl = mods.control && !mods.alt;
+        let (col, row, _) = self.cell_at(pos, self.metrics(window));
+        let key = (col, row, ctrl);
+        if self.hover_cell == Some(key) && !self.selecting {
+            return;
+        }
+        self.hover_cell = Some(key);
+        let hover = if self.selecting || mods.alt || mods.shift {
+            None
+        } else if ctrl {
             self.link_under(pos, window)
+        } else if self.mouse_reporting(false).is_none() {
+            self.url_under(pos, window)
         } else {
             None
         };
@@ -80,6 +101,32 @@ impl TerminalView {
         }
     }
 
+    /// Clic izquierdo normal (sin teclas) sobre una URL: se recuerda para abrirla al soltar, si no
+    /// se arrastró (arrastrar desde la URL sigue seleccionando texto).
+    pub(super) fn arm_link_click(&mut self, ev: &MouseDownEvent, window: &mut Window) {
+        let m = ev.modifiers;
+        let plain = !m.control && !m.alt && !m.shift && !m.platform && ev.click_count == 1;
+        self.pending_link = plain
+            .then(|| self.url_under(ev.position, window))
+            .flatten()
+            .map(|h| (ev.position, h.link));
+    }
+
+    /// Al soltar: abre la URL del clic si no se movió el mouse (ni quedó texto seleccionado).
+    pub(super) fn fire_link_click(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some((down, link)) = self.pending_link.take() else {
+            return;
+        };
+        let moved = (pos.x - down.x).abs() > px(4.) || (pos.y - down.y).abs() > px(4.);
+        if moved || self.pane.with_emulator(|e| e.selection_text().is_some()) {
+            return;
+        }
+        self.hover_link = None;
+        self.hover_cell = None;
+        cx.emit(LinkEvent::Preview(link));
+        cx.notify();
+    }
+
     /// Clic sobre un enlace. Devuelve `true` si lo atendió (y el clic no sigue a la selección ni al
     /// programa): Ctrl+clic izquierdo lo abre; clic derecho sin selección pide el menú.
     pub(super) fn link_click(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -88,6 +135,7 @@ impl TerminalView {
             MouseButton::Left if m.control && !m.alt && !m.shift => match self.link_under(ev.position, window) {
                 Some(h) => {
                     self.hover_link = None;
+                    self.hover_cell = None;
                     cx.emit(LinkEvent::Open(h.link));
                     cx.notify();
                     true
