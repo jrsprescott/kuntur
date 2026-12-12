@@ -6,6 +6,8 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.3.2] — Enlaces sin cierres y servidor web de prueba
+
 ### Added
 - **Built-in web server for testing pages** (like Live Server): palette → "Servidor web: servir la carpeta de la
   sesión" serves the session folder at `http://127.0.0.1:5500/` (next free port if taken), opens it in the preview
