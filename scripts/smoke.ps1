@@ -208,7 +208,10 @@ $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 Push-Location $root
 try { cargo build -p kuntur-app -p kuntur-hook -p kuntur-mcp --release -q } finally { Pop-Location }
-$exe = Join-Path $root 'target\release\kuntur.exe'
+# Carpeta donde compila Cargo: respeta CARGO_TARGET_DIR (si no, el exe viejo de target\release
+# del repo pasaría por el nuevo).
+$release = Join-Path (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory 'release'
+$exe = Join-Path $release 'kuntur.exe'
 
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -364,7 +367,7 @@ if ($QuickLook) {
 }
 if ($Mcp) {
     $smokeEnv.KUNTUR_SMOKE_MCP = $Mcp
-    $smokeEnv.KUNTUR_SMOKE_MCP_FAKE = (Join-Path $root 'target\release\kuntur-mcp-falso.exe')
+    $smokeEnv.KUNTUR_SMOKE_MCP_FAKE = (Join-Path $release 'kuntur-mcp-falso.exe')
 }
 foreach ($k in $smokeEnv.Keys) { Set-Item "Env:$k" $smokeEnv[$k] }
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
