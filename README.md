@@ -119,7 +119,8 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 | Ctrl+Shift+O | SSH connections (↑ ↓ select, Enter connect, F2 edit, Del delete, Ctrl+N new) |
 | Ctrl+Shift+R | Reconnect a remote tab |
 | Ctrl+= / Ctrl+− / Ctrl+0 | Font size |
-| Ctrl+click / right-click on a link | Open / link menu (also OSC 8 hyperlinks; Ctrl over a link shows where it goes) |
+| Click on a URL | Open it in the preview (drag still selects text) |
+| Ctrl+click / right-click on a link | Open (URL → browser, file → preview) / link menu (also OSC 8 hyperlinks; Ctrl over a link shows where it goes) |
 | Ctrl+Shift+F | Search the output (Enter / Shift+Enter or ↑ ↓: next / previous, Esc: close) |
 | Ctrl+Shift+↑ / ↓ | Jump to the previous / next command |
 | Click on a mark in the scrollbar | Bring that command to the top (red marks: the command failed) |

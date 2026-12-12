@@ -4721,6 +4721,7 @@ dependencies = [
  "kuntur-hook",
  "kuntur-mcp",
  "kuntur-preview",
+ "kuntur-serve",
  "kuntur-ssh",
  "kuntur-term",
  "kuntur-update",
@@ -4802,6 +4803,15 @@ dependencies = [
  "notify 9.0.0",
  "similar",
  "tempfile",
+]
+
+[[package]]
+name = "kuntur-serve"
+version = "0.3.1"
+dependencies = [
+ "notify 9.0.0",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

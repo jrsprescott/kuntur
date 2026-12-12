@@ -146,7 +146,8 @@ kuntur/
 | Ctrl+Shift+O | Conexiones SSH (↑ ↓ elegir, Enter conectar, F2 editar, Supr borrar, Ctrl+N nueva) |
 | Ctrl+Shift+R | Reconectar una pestaña remota |
 | Ctrl+= / Ctrl+− / Ctrl+0 | Tamaño de letra |
-| Ctrl+clic / clic derecho sobre un enlace | Abrir / menú del enlace (también hipervínculos OSC 8; con Ctrl encima se ve adónde lleva) |
+| Clic sobre una URL | Abrirla en la vista previa (arrastrar sigue seleccionando texto) |
+| Ctrl+clic / clic derecho sobre un enlace | Abrir (URL → navegador, archivo → vista previa) / menú del enlace (también hipervínculos OSC 8; con Ctrl encima se ve adónde lleva) |
 | Ctrl+Shift+F | Buscar en la salida (Enter / Shift+Enter o ↑ ↓: siguiente / anterior, Esc: cerrar) |
 | Ctrl+Shift+↑ / ↓ | Saltar al comando anterior / siguiente |
 | Clic en una marca de la barra de desplazamiento | Llevar ese comando arriba (marcas rojas: el comando falló) |

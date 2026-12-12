@@ -57,6 +57,8 @@ fn action_icon(action: PaletteAction) -> IconName {
         A::Connections | A::NewConnection | A::Reconnect => IconName::Server,
         A::Mcp => IconName::Plug,
         A::Settings => IconName::Settings,
+        A::ServeFolder => IconName::Globe,
+        A::StopWebServers => IconName::Square,
     }
 }
 
