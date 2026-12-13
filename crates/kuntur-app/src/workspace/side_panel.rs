@@ -459,10 +459,19 @@ impl Workspace {
                         selected,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| this.activate(id, window, cx)))
+                    // Fase 2: el mismo menú que la pestaña (worktree, PR).
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.open_tab_menu(id, ev.position, cx);
+                        }),
+                    )
                     .when_some(tip, |this, tip| {
                         this.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     })
                     .children(marks)
+                    .children(self.pr_chip(id, selected, cx))
                     .children(trailing)
                     .into_any_element(),
                 )

@@ -38,6 +38,26 @@ Spanish, are in [`docs/plans/`](docs/plans/).
   folders and refreshed only when the welcome card opens, a session changes folder or finishes a command, at most
   once every 5 s per folder; folders outside a repository never start `git`, and without `git` in the PATH nothing
   is shown or retried.
+- **Inline comments on diffs, sent to the agent:** in the preview's diff, clicking a line opens a box to comment on
+  it (Enter saves, Shift+Enter adds a line, Esc cancels); commented lines get an accent mark and the comments are
+  listed under the diff (click or pencil to edit, trash to delete). "Enviar N comentarios al agente" pastes them —
+  without Enter — into the agent running in that folder or worktree as a Markdown list (`file:line — comment` plus
+  the quoted line). Kept in memory only, up to 50, and re-anchored when the diff is recomputed.
+- **Close the worktree loop:** right-clicking the tab (or its Sessions row) of a session inside a `git worktree`
+  adds "Ver cambios contra <base>" (the whole worktree diffed against where it branched from the base, in the
+  preview), "Fusionar en <base>" (merge or squash, after a confirmation that shows the exact command; it runs in
+  the docked terminal, in plain sight), "Crear PR" (`gh pr create --fill` in the docked terminal; disabled, with a
+  "needs gh" hint, when `gh` is not installed) and "Archivar worktree…" (closes the tab, then `git worktree remove`
+  and deletes the branch without a console window; uncommitted changes or unmerged commits are spelled out and
+  need an extra confirmation, which switches to `--force` / `-D`). The base is the branch checked out in the main
+  folder, read from disk (no process).
+- **PR and CI status:** sessions on a branch other than `main`/`master` show a `#123` chip in their Sessions row,
+  colored by state (amber pending, green passing, red failing, purple merged); clicking it opens the PR, and when CI
+  fails the tab menu offers "Pedir al agente que arregle el CI" (pastes the failing check and its link into the
+  agent). Read with `gh pr view --json number,state,statusCheckRollup,url` (no console window, 5 s limit), cached
+  for up to 16 branches, and refreshed only when the session's branch appears, after a `git push`/`gh` command in
+  that session (at most every 10 s) and at most every 2 minutes per branch while the window has focus; without
+  `gh` nothing is shown or retried.
 
 ### Changed
 - **Welcome card at startup:** the "Nueva sesión" card now also shows when Kuntur opens, on every restored local
