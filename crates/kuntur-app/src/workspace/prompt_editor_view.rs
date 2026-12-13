@@ -1,4 +1,4 @@
-//! Editor de prompt (Ctrl+G) y cola de prompts (Fase 2, mejoras 18 y 12) en el `Workspace`.
+//! Editor de prompt (Ctrl+Shift+G) y cola de prompts (Fase 2, mejoras 18 y 12) en el `Workspace`.
 //!
 //! - **Editor**: caja multilínea flotante sobre la parte baja de la terminal principal de la
 //!   sesión activa (el `Textarea` de gpui-kit: mouse, selección, deshacer). Ctrl+Enter envía y
@@ -80,7 +80,7 @@ fn history_path() -> PathBuf {
 impl Workspace {
     // ── Abrir y cerrar ──────────────────────────────────────────────────────
 
-    /// Ctrl+G: abre el editor sobre la sesión activa; si ya está abierto, le da el foco o (con el
+    /// Ctrl+Shift+G: abre el editor sobre la sesión activa; si ya está abierto, le da el foco o (con el
     /// foco) lo cierra guardando el borrador.
     pub(super) fn toggle_prompt_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.sessions.active_id() else {
@@ -163,7 +163,7 @@ impl Workspace {
 
     // ── Teclado ─────────────────────────────────────────────────────────────
 
-    /// Teclas que no son atajos de la caja: Alt+Enter (encolar) y Ctrl+G (cerrar). Solo con el
+    /// Teclas que no son atajos de la caja: Alt+Enter (encolar) y Ctrl+Shift+G (cerrar). Solo con el
     /// foco en el editor.
     pub(super) fn prompt_editor_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(ed) = &self.prompt.editor else {
@@ -179,7 +179,7 @@ impl Workspace {
                 self.submit_prompt(true, window, cx);
                 true
             }
-            "g" if m.control && !m.alt && !m.shift => {
+            "g" if m.control && m.shift && !m.alt => {
                 self.close_prompt_editor(true, window, cx);
                 true
             }

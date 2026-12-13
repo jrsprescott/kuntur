@@ -228,7 +228,7 @@ impl Workspace {
             .child(cached_terminal(entry.value.view.clone()))
             // Bienvenida de una sesión nueva (solo sobre la principal; ver `welcome_view.rs`).
             .children(self.render_welcome(id, cx))
-            // Fase 2: editor de prompt (Ctrl+G) y chip de la cola, sobre la parte baja.
+            // Fase 2: editor de prompt (Ctrl+Shift+G) y chip de la cola, sobre la parte baja.
             .children(self.render_prompt_overlay(id, cx));
         let dock = entry
             .value

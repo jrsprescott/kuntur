@@ -465,7 +465,7 @@ texts! {
     UpdatesStore => "Versión de la Microsoft Store: la Store la mantiene al día", "Microsoft Store version: the Store keeps it up to date";
     // ── Editor de prompt y cola (Fase 2, mejoras 12 y 18) ──
     PromptCtrlEnter => "Ctrl+Enter envía en el editor de prompt", "Ctrl+Enter sends in the prompt editor";
-    PromptCtrlEnterHint => "Editor de prompt (Ctrl+G). Apagado: Enter envía y Shift+Enter es línea nueva", "Prompt editor (Ctrl+G). Off: Enter sends and Shift+Enter adds a line";
+    PromptCtrlEnterHint => "Editor de prompt (Ctrl+Shift+G). Apagado: Enter envía y Shift+Enter es línea nueva", "Prompt editor (Ctrl+Shift+G). Off: Enter sends and Shift+Enter adds a line";
     PromptPlaceholder => "Escribe el prompt… @ para mencionar un archivo · ↑ historial", "Type your prompt… @ to mention a file · ↑ history";
     PromptTitle => "Prompt para", "Prompt for";
     PromptSend => "Enviar", "Send";

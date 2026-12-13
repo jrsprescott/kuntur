@@ -60,7 +60,7 @@ Spanish, are in [`docs/plans/`](docs/plans/).
   folders and refreshed only when the welcome card opens, a session changes folder or finishes a command, at most
   once every 5 s per folder; folders outside a repository never start `git`, and without `git` in the PATH nothing
   is shown or retried.
-- **Rich prompt editor (Ctrl+G):** a floating multi-line box over the bottom of the active session's terminal, with
+- **Rich prompt editor (Ctrl+Shift+G):** a floating multi-line box over the bottom of the active session's terminal, with
   normal mouse selection and undo. Ctrl+Enter sends and Enter adds a line (Settings → Terminal → "Ctrl+Enter envía
   en el editor de prompt", `prompt_ctrl_enter_envia`, inverts it); `@` lists the files and folders of the session's
   folder (read in the background); ↑/↓ with an empty box walk that folder's prompt history (up to 50 per folder,

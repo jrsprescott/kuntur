@@ -221,7 +221,7 @@ param(
     [ValidateSet('', 'archive', 'merge', 'squash')][string]$WtConfirm = '',
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
-    # Editor de prompt (Fase 2, Ctrl+G): a los 5 s se abre en la primera sesión con este texto (en ASCII:
+    # Editor de prompt (Fase 2, Ctrl+Shift+G): a los 5 s se abre en la primera sesión con este texto (en ASCII:
     # Windows PowerShell lee este archivo sin BOM como ANSI)
     # SINTÉTICO (`\n` = salto de línea); si termina en `@algo`, con el menú de archivos de la carpeta
     # de la sesión (usar -Commands "cd <carpeta del repo>").

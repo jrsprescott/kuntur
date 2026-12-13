@@ -206,7 +206,7 @@ pub struct Workspace {
     git: git_view::GitState,
     /// Guardarraíl de comandos peligrosos (Fase 2): pedidos pendientes y registro.
     guard: guard_view::GuardState,
-    /// Fase 2: editor de prompt (Ctrl+G), su historial y la cola de prompts de cada sesión.
+    /// Fase 2: editor de prompt (Ctrl+Shift+G), su historial y la cola de prompts de cada sesión.
     prompt: prompt_editor_view::PromptState,
     /// Fase 2: plantillas de sesión (campo en edición; ver `templates_view.rs`).
     templates: templates_view::TemplatesState,
@@ -1653,7 +1653,7 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        // Fase 2: editor de prompt con el foco (Alt+Enter encola, Ctrl+G lo cierra).
+        // Fase 2: editor de prompt con el foco (Alt+Enter encola, Ctrl+Shift+G lo cierra).
         if self.prompt_editor_key(ev, window, cx) {
             cx.stop_propagation();
             return;
@@ -1717,7 +1717,7 @@ impl Workspace {
             (true, "o") => self.toggle_connections(window, cx),
             (true, "m") => self.toggle_mcp(window, cx),
             (true, "r") => self.reconnect_active(cx),
-            (false, "g") => self.toggle_prompt_editor(window, cx),
+            (true, "g") => self.toggle_prompt_editor(window, cx),
             (false, ",") => self.toggle_settings(None, window, cx),
             (_, "=" | "+") => self.set_font_size(self.settings.font_size + FONT_STEP, cx),
             (false, "-") => self.set_font_size(self.settings.font_size - FONT_STEP, cx),
