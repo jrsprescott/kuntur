@@ -5,7 +5,7 @@ use jiff::tz::TimeZone;
 
 use crate::model::AuditRecord;
 
-const HEADER: &str = "fecha,agente,chat,sesion,host,carpeta,herramienta,comando";
+const HEADER: &str = "fecha,agente,chat,sesion,host,carpeta,herramienta,comando,aviso";
 
 /// CSV (RFC 4180, con BOM UTF-8 para que Excel lea las tildes) de `rows`, en el orden recibido y con
 /// la fecha en la zona local `tz`.
@@ -29,7 +29,9 @@ pub fn to_csv<'a>(rows: impl IntoIterator<Item = &'a AuditRecord>, tz: &TimeZone
             field(r.host),
             field(r.folder.as_deref().unwrap_or("")),
             field(r.tool),
-            field(&r.command),
+            // Los comandos ya vienen sin secretos (`model::clean_command`); se repasa por si acaso.
+            field(&crate::redact::redact_text(&r.command)),
+            field(r.alert.as_deref().unwrap_or("")),
         ];
         out.push_str(&fields.join(","));
         out.push_str("\r\n");
@@ -70,6 +72,7 @@ mod tests {
             command: command.into(),
             tool: "shell_command",
             key: None,
+            alert: None,
         }
     }
 
@@ -83,9 +86,18 @@ mod tests {
         assert_eq!(lines[0], HEADER);
         assert_eq!(
             lines[1],
-            "2026-11-23 09:00:00,Codex,Demo,ses-1,local,C:/proyectos/demo,shell_command,cargo test"
+            "2026-11-23 09:00:00,Codex,Demo,ses-1,local,C:/proyectos/demo,shell_command,cargo test,"
         );
         assert!(body.contains("\"echo \"\"hola, mundo\"\"\nls\""));
+    }
+
+    #[test]
+    fn aviso_y_secretos_en_el_csv() {
+        let mut r = rec("psql postgres://admin:clave-secreta@db/x");
+        r.alert = Some("Guardarraíl: denegado".into());
+        let csv = to_csv([&r], &TimeZone::UTC);
+        assert!(csv.contains("admin:…[oculto]@db/x,Guardarraíl: denegado"), "{csv}");
+        assert!(!csv.contains("clave-secreta"));
     }
 
     #[test]

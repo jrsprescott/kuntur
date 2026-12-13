@@ -446,6 +446,22 @@ texts! {
     GitUpToDate => "Al día con", "Up to date with";
     GitNoUpstream => "Sin rama remota", "No upstream branch";
     GitLines => "líneas cambiadas", "lines changed";
+    // ── Guardarraíl de comandos peligrosos y secretos (Fase 2) ──
+    Guard => "Guardarraíl de comandos peligrosos", "Dangerous command guardrail";
+    GuardHint => "Claude Code con los ganchos de Kuntur: rm -rf fuera de la carpeta, git push --force, junctions…", "Claude Code with Kuntur's hooks: rm -rf outside the folder, git push --force, junctions…";
+    GuardModeAsk => "Preguntar", "Ask";
+    GuardModeBlock => "Bloquear", "Block";
+    GuardModeOff => "Desactivado", "Off";
+    GuardTitle => "Comando peligroso", "Dangerous command";
+    GuardAllowOnce => "Permitir una vez", "Allow once";
+    GuardDeny => "Denegar", "Deny";
+    GuardWaitNote => "Si no respondes en {s} s, decide el agente (con sus permisos de siempre).", "If you don't answer within {s} s, the agent decides (with its usual permissions).";
+    GuardMore => "pedidos más", "more requests";
+    GuardBlockedNotice => "Guardarraíl: comando bloqueado", "Guardrail: command blocked";
+    GuardDeniedNotice => "Comando denegado: el agente recibe el motivo", "Command denied: the agent gets the reason";
+    GuardAllowedNotice => "Permitido una vez", "Allowed once";
+    GuardHooksUpdate => "Se alarga a {s} s la espera del gancho PreToolUse para que el guardarraíl pueda preguntarte.", "The PreToolUse hook timeout is raised to {s} s so the guardrail can ask you.";
+    SecretsHidden => "secretos ocultos", "secrets hidden";
 }
 
 #[cfg(test)]

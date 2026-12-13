@@ -112,15 +112,93 @@ pub fn records(now: i64) -> Vec<Arc<AuditRecord>> {
                 command: command.into(),
                 tool,
                 key: Some(format!("demo-{day}-{i}").into()),
+                alert: None,
             }));
         }
     }
     dedup(out)
 }
 
+/// Comandos SINTÉTICOS con secretos FALSOS (armados con `concat!` para que ningún escáner los tome
+/// por reales), un `.env` leído y una decisión del guardarraíl: la prueba de humo de la redacción
+/// (`KUNTUR_SMOKE_SECRETS`). Pasan por la misma limpieza que los registros reales.
+pub fn secret_demo(now: i64) -> (Vec<Arc<AuditRecord>>, Vec<crate::guard_log::GuardEntry>) {
+    use crate::guard_log::{Decision, GuardEntry};
+    use crate::model::{clean_command, sensitive_read_alert};
+    let commands = [
+        concat!(
+            "curl https://api.anthropic.com/v1/messages -H \"x-api-key: ",
+            "sk-",
+            "ant-api03-EJEMPLOfalsoNOesUNAclave0123456789abcdef\""
+        ),
+        concat!(
+            "git remote set-url origin https://",
+            "gh",
+            "p_EJEMPLOfalsoNOesUNtoken0123456789abcd@github.com/demo/tienda-web.git"
+        ),
+        "psql postgres://admin:clave-de-prueba@localhost:5432/tienda -c \"select count(*) from pedidos\"",
+        concat!("export OPENAI_API_KEY=", "sk-", "proj-EJEMPLOfalso0123456789abcdefgh"),
+    ];
+    let session: Arc<str> = Arc::from("demo-0001");
+    let chat: Arc<str> = Arc::from(CHATS[1]);
+    let folder: Arc<str> = Arc::from(FOLDERS[1]);
+    let mut out: Vec<Arc<AuditRecord>> = commands
+        .iter()
+        .zip(1i64..)
+        .map(|(c, n)| {
+            Arc::new(AuditRecord {
+                ts: now - 40 * n,
+                agent: AgentKind::ClaudeCode,
+                session: Arc::clone(&session),
+                chat: Some(Arc::clone(&chat)),
+                host: LOCAL_HOST,
+                folder: Some(Arc::clone(&folder)),
+                command: clean_command((*c).to_string()),
+                tool: "Bash",
+                key: Some(format!("demo-secreto-{n}").into()),
+                alert: None,
+            })
+        })
+        .collect();
+    out.push(Arc::new(AuditRecord {
+        ts: now - 20,
+        agent: AgentKind::ClaudeCode,
+        session: Arc::clone(&session),
+        chat: Some(Arc::clone(&chat)),
+        host: LOCAL_HOST,
+        folder: Some(Arc::clone(&folder)),
+        command: "Read C:\\proyectos\\api-pagos\\.env".into(),
+        tool: "Read",
+        key: Some("demo-env".into()),
+        alert: Some(Arc::from(sensitive_read_alert(".env"))),
+    }));
+    let guard = vec![GuardEntry {
+        ts: now - 10,
+        decision: Decision::Denied,
+        tool: "Bash".into(),
+        command: "rm -rf C:\\proyectos".into(),
+        reason: "Borra fuera de la carpeta de la sesión: C:\\proyectos".into(),
+        chat: Some("demo-0001".into()),
+        cwd: Some(FOLDERS[1].into()),
+        key: Some("demo-guardarrail".into()),
+    }];
+    (out, guard)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_demo_de_secretos_sale_oculta() {
+        let (records, guard) = secret_demo(1_795_000_000);
+        let merged = crate::guard_log::merge(records, &guard);
+        assert_eq!(merged.len(), 6);
+        assert!(merged.iter().all(|r| !r.command.contains("EJEMPLOfalso")), "{merged:?}");
+        assert!(merged.iter().any(|r| r.command.contains("sk-ant-…[oculto]")));
+        assert!(merged.iter().any(|r| r.command.contains("admin:…[oculto]@")));
+        assert_eq!(merged.iter().filter(|r| r.alert.is_some()).count(), 2);
+    }
 
     #[test]
     fn deterministas_y_sin_futuro() {

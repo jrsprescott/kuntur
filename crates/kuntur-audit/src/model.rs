@@ -31,6 +31,24 @@ pub struct AuditRecord {
     /// Identidad de la llamada (`tool_use.id`, `call_id`) para no contarla dos veces cuando el agente
     /// copia el historial en otro archivo (Claude Code al reanudar una sesión).
     pub key: Option<Box<str>>,
+    /// Aviso (Fase 2): el guardarraíl preguntó por el comando (y qué respondió el usuario) o el
+    /// agente leyó un archivo con secretos (`.env`, claves privadas).
+    pub alert: Option<Arc<str>>,
+}
+
+/// Comando como se guarda: con los secretos ocultos (ver [`crate::redact`]). Así ni la vista, ni la
+/// búsqueda, ni el CSV, ni la memoria de la caché tienen una clave.
+pub fn clean_command(command: String) -> Box<str> {
+    match crate::redact::redact(&command) {
+        (std::borrow::Cow::Owned(clean), _) => clean.into_boxed_str(),
+        (std::borrow::Cow::Borrowed(_), _) => command.into_boxed_str(),
+    }
+}
+
+/// Aviso para la lectura de un archivo con secretos.
+pub fn sensitive_read_alert(path: &str) -> String {
+    let name = path.rsplit(['/', '\\']).find(|p| !p.is_empty()).unwrap_or(path);
+    format!("Leyó un archivo con secretos ({name})")
 }
 
 /// Un solo `Arc<str>` por texto distinto (sesiones, carpetas, títulos de un archivo).
@@ -75,6 +93,7 @@ mod tests {
             command: format!("echo {ts}").into(),
             tool: "Bash",
             key: key.map(Into::into),
+            alert: None,
         })
     }
 
