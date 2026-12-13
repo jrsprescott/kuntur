@@ -80,6 +80,10 @@
   .\scripts\smoke.ps1 -Sessions 5 -Inbox -Panel full -Out target\smoke-bandeja.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -PaletteActions 0 -Out target\smoke-paleta-acciones.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -Panel full -AgentTeam -Commands '$a = tmux split-window -h -P -F ''#{pane_id}''; tmux select-pane -t $a -T investigador','$b = tmux split-window -P -F ''#{pane_id}''; tmux select-pane -t $b -T revisor' -Out target\smoke-equipo.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 3 -Commands 'cls' -AgentEvents scripts\smoke-movil.jsonl -Mobile -MobilePage target\smoke-pagina-movil.png -Settings open -SettingsSection agentes -Out target\smoke-movil.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -207,6 +211,15 @@ param(
     # Fase 2: paleta con el panel de acciones (Ctrl+K) abierto sobre la fila n (0 = la primera), después
     # de los comandos; con -PaletteQuery, sobre lo filtrado. Carpetas SINTÉTICAS en memoria.
     [string]$PaletteActions = '',
+    # Fase 3: compatibilidad tmux para los agent teams encendida en memoria (sin guardar): las
+    # terminales reciben TMUX, TMUX_PANE y `tmux` (kuntur-tmux) en el PATH. Con -Commands que llamen a
+    # `tmux split-window` se ven los compañeros SINTÉTICOS bajo su líder (nunca se abre un agente).
+    [switch]$AgentTeam,
+    # Fase 3: control desde el celular encendido en 127.0.0.1 (nunca en la red: sin firewall), con
+    # puerto libre. -MobilePage además abre la página con Edge sin cabeza (perfil temporal) y la
+    # captura en ese archivo. Usar -AgentEvents scripts\smoke-movil.jsonl para tener datos SINTÉTICOS.
+    [switch]$Mobile,
+    [string]$MobilePage = '',
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Editor de prompt (Fase 2, Ctrl+G): a los 5 s se abre en la primera sesión con este texto (en ASCII:
@@ -273,7 +286,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 Push-Location $root
-try { cargo build -p kuntur-app -p kuntur-hook -p kuntur-mcp --release -q } finally { Pop-Location }
+try { cargo build -p kuntur-app -p kuntur-hook -p kuntur-mcp -p kuntur-tmux --release -q } finally { Pop-Location }
 # Carpeta donde compila Cargo: respeta CARGO_TARGET_DIR (si no, el exe viejo de target\release
 # del repo pasaría por el nuevo).
 $release = Join-Path (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory 'release'
@@ -490,6 +503,13 @@ if ($CtrlTab) { $smokeEnv.KUNTUR_SMOKE_CTRL_TAB = '1' }
 if ($Templates) { $smokeEnv.KUNTUR_SMOKE_TEMPLATES = $Templates }
 if ($Inbox) { $smokeEnv.KUNTUR_SMOKE_INBOX = '1' }
 if ($PaletteActions) { $smokeEnv.KUNTUR_SMOKE_PALETTE_ACTIONS = $PaletteActions }
+if ($AgentTeam) { $smokeEnv.KUNTUR_SMOKE_TMUX = '1' }
+$mobileUrlFile = Join-Path $root 'target\smoke-movil-url.txt'
+if ($Mobile) {
+    if (Test-Path $mobileUrlFile) { Remove-Item $mobileUrlFile -Force }
+    $smokeEnv.KUNTUR_SMOKE_MOBILE = '1'
+    $smokeEnv.KUNTUR_SMOKE_MOBILE_URL = $mobileUrlFile
+}
 if ($CloseConfirm) { $smokeEnv.KUNTUR_SMOKE_CLOSE = $CloseConfirm }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
@@ -530,6 +550,7 @@ if ($Dock) { $dockWait = 5 + $DockCommands.Count }
 if ($Dock -eq 'reopen') { $dockWait += 3 }
 # Los eventos sintéticos salen a los 3 s (más sus demoras).
 if ($AgentEvents) { $dockWait += 3 }
+if ($AgentTeam) { $dockWait += 4 }
 if ($SendSuggestion -gt 0) { $dockWait += 3 }
 if ($PromptHover) { $dockWait += 6 }
 if ($Links) { $dockWait += 3 }
@@ -579,6 +600,27 @@ if ($Screen) {
 New-Item -ItemType Directory -Force -Path (Split-Path $Out) | Out-Null
 $bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
 
+if ($Mobile -and $MobilePage) {
+    # La página del celular, con Edge sin cabeza en un perfil temporal (nunca el del usuario).
+    # --timeout y no --virtual-time-budget: la espera larga de /api/state nunca deja la red quieta.
+    # 484 px: Edge sin cabeza en Windows no deja la ventana más angosta (con menos, recorta la derecha).
+    $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $edge) { 'Edge no está: sin captura de la página móvil.' }
+    elseif (-not (Test-Path $mobileUrlFile)) { 'Kuntur no escribió la URL de emparejamiento.' }
+    else {
+        $url = (Get-Content $mobileUrlFile -Raw).Trim()
+        $profileDir = Join-Path $env:TEMP 'kuntur-smoke-edge'
+        $pageOut = [System.IO.Path]::GetFullPath($(if ([System.IO.Path]::IsPathRooted($MobilePage)) { $MobilePage } else { Join-Path $root $MobilePage }))
+        New-Item -ItemType Directory -Force -Path (Split-Path $pageOut) | Out-Null
+        $edgeArgs = @('--headless=new', '--disable-gpu', '--no-first-run', "--user-data-dir=$profileDir", '--hide-scrollbars',
+            '--window-size=484,1000', '--force-device-scale-factor=2', '--timeout=5000', "--screenshot=$pageOut", $url)
+        $e = Start-Process $edge -ArgumentList $edgeArgs -PassThru -WindowStyle Hidden
+        if (-not $e.WaitForExit(30000)) { Stop-Process -Id $e.Id -Force }
+        Remove-Item $profileDir -Recurse -Force -ErrorAction SilentlyContinue
+        "Página móvil: $pageOut"
+    }
+}
 if ($Measure) {
     # CPU en reposo: tiempo de CPU consumido mientras nadie toca la app (los shells ya terminaron sus comandos).
     $p.Refresh(); $cpu0 = $p.TotalProcessorTime; $wall = [System.Diagnostics.Stopwatch]::StartNew()

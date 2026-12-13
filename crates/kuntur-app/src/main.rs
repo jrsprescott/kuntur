@@ -4,6 +4,7 @@
 
 mod agent_icons;
 mod agent_resume;
+mod agent_teams;
 mod agents_panel;
 mod clipboard_image;
 mod close_guard;
@@ -22,6 +23,7 @@ mod keynav;
 mod marquee;
 mod menu;
 mod menu_nav;
+mod mobile;
 mod monitor;
 mod motion;
 mod notify;
@@ -93,7 +95,9 @@ gpui_kit::assets::icon_assets!(
         FolderHeart,
         // Pestañas: ícono de shell y de conexión remota (ver `workspace/title_bar.rs`).
         Terminal,
-        Monitor
+        Monitor,
+        // Fase 3: compañero de un equipo de agentes bajo su líder (barra lateral).
+        CornerDownRight
     ]
 );
 

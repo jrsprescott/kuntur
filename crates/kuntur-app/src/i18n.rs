@@ -538,6 +538,24 @@ texts! {
     PaletteSessions => "SESIONES", "SESSIONS";
     PaletteFolders => "CARPETAS", "FOLDERS";
     PaletteCopied => "Copiado", "Copied";
+    // ── Agent teams con tmux y control desde el celular (Fase 3) ──
+    SectionAgents => "Agentes", "Agents";
+    TmuxCompat => "Compatibilidad tmux para agent teams", "tmux compatibility for agent teams";
+    TmuxCompatHint => "Las terminales nuevas reciben TMUX y un tmux propio: cada compañero de Claude Code se abre como pestaña bajo su líder", "New terminals get TMUX and a built-in tmux: each Claude Code teammate opens as a tab under its lead";
+    TmuxTeammate => "compañero", "teammate";
+    TmuxTeammateTip => "Compañero de equipo de", "Teammate of";
+    Mobile => "Control desde el celular", "Phone control";
+    MobileHint => "Solo en la red local: estado de los agentes, Permitir / Denegar y respuestas cortas desde el navegador del celular", "Local network only: agent status, Allow / Deny and short replies from your phone's browser";
+    MobileScan => "Escanea el código con la cámara del celular (misma red Wi-Fi). Sirve una sola vez.", "Scan the code with your phone's camera (same Wi-Fi network). It works only once.";
+    MobilePaired => "Celular emparejado. Para agregar otro, genera un código nuevo.", "Phone paired. To add another one, create a new code.";
+    MobileNewCode => "Código nuevo", "New code";
+    MobileRevoke => "Desconectar celulares", "Disconnect phones";
+    MobileDevices => "celulares conectados", "phones connected";
+    MobileIdle => "Se apaga solo tras horas sin uso:", "Turns itself off after idle hours:";
+    MobileOff => "Apagado. Nadie puede conectarse.", "Off. Nobody can connect.";
+    MobileNoLan => "No se encontró una IP de la red local (Wi-Fi o cable)", "No local network IP found (Wi-Fi or cable)";
+    MobileStopped => "Control desde el celular apagado por falta de uso", "Phone control turned off after being idle";
+    MobileRisk => "Cualquiera con el código y en tu red puede responder por ti. Lee docs/control-movil.md.", "Anyone with the code on your network can answer for you. See docs/control-movil.md.";
 }
 
 #[cfg(test)]

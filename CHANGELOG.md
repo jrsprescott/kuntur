@@ -7,6 +7,22 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 ## [Unreleased]
 
 ### Added
+- **Claude Code agent teams in split "panes" on Windows:** new `kuntur-tmux.exe`, a minimal tmux that Kuntur puts
+  first on the `PATH` of its terminals as `tmux.exe`, with `TMUX` / `TMUX_PANE` set, when Settings → Agents →
+  "Compatibilidad tmux para agent teams" (`compatibilidad_tmux`, off by default) is on. Claude Code then opens each
+  teammate with `split-window`, which in Kuntur becomes a new tab grouped right after the lead's tab and indented
+  under it in the sidebar; `send-keys`, `list-panes`, `kill-pane`, `select-pane -T`, `display-message -p`,
+  `has-session` and `-V` work, and cosmetic commands (`select-layout`, `resize-pane`, `set-option`…) are accepted as
+  no-ops. `send-keys` and `kill-pane` only touch teammate tabs. Teammate tabs are not restored on restart. The MSI
+  installs `kuntur-tmux.exe` and `tmux\tmux.exe`. Limitations in `docs/agent-teams.md`.
+- **Phone control (local network only, optional):** Settings → Agents → "Control desde el celular" starts a tiny
+  HTTP server (`kuntur-remote`) on the PC's private LAN IP and shows a QR code with a one-time pairing token; the
+  phone gets an `HttpOnly`, `SameSite=Strict` session cookie. The lightweight page (static HTML/JS, no frameworks)
+  shows each agent's state and last message, answers Allow / Deny to permission prompts and guardrail requests,
+  and sends a short text to a session that is waiting — nothing else. Host and Origin checks, size, rate and
+  connection limits, IP blocking after failed attempts, long-poll updates (no polling), and it turns itself off
+  after N idle hours (`control_movil_horas`, 2 by default). The switch is never saved. Risks in
+  `docs/control-movil.md`.
 - **Dangerous command guardrail:** Claude Code's `PreToolUse` hook (`kuntur-hook`) now analyzes every Bash /
   PowerShell command before it runs: recursive deletes (`rm -rf`, `Remove-Item -Recurse -Force`, `del /s`, `rd /s`)
   of a drive root, the home or system folders, the whole session folder, paths outside the session folder or

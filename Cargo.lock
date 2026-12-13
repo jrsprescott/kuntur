@@ -4721,9 +4721,11 @@ dependencies = [
  "kuntur-hook",
  "kuntur-mcp",
  "kuntur-preview",
+ "kuntur-remote",
  "kuntur-serve",
  "kuntur-ssh",
  "kuntur-term",
+ "kuntur-tmux",
  "kuntur-update",
  "kuntur-usage",
  "raw-window-handle",
@@ -4806,6 +4808,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuntur-remote"
+version = "0.3.2"
+dependencies = [
+ "getrandom 0.3.4",
+ "qrcodegen",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "kuntur-serve"
 version = "0.3.2"
 dependencies = [
@@ -4837,6 +4850,15 @@ dependencies = [
  "alacritty_terminal",
  "anyhow",
  "portable-pty",
+]
+
+[[package]]
+name = "kuntur-tmux"
+version = "0.3.2"
+dependencies = [
+ "kuntur-hook",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6859,6 +6881,12 @@ checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quick-error"

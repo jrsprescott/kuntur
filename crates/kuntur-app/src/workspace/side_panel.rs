@@ -397,6 +397,7 @@ impl Workspace {
             })
             .collect();
         let labels: Vec<String> = ids.iter().map(|(id, ..)| self.tab_label(*id, cx)).collect();
+        let ids_order: Vec<u64> = ids.iter().map(|(id, ..)| *id).collect();
         ids.into_iter()
             .zip(&labels)
             .filter_map(|((id, name, remote, cwd), label)| {
@@ -452,11 +453,19 @@ impl Workspace {
                 } else {
                     None
                 };
+                // Fase 3: el compañero de un equipo (agent teams) va sangrado bajo su líder.
+                let leader = self.teammate_leader(id);
                 let icon = if remote {
                     IconName::Server
+                } else if leader.is_some() {
+                    IconName::CornerDownRight
                 } else {
                     IconName::SquareTerminal
                 };
+                let tip = tip.or_else(|| {
+                    let lead = leader.and_then(|l| labels.get(ids_order.iter().position(|&x| x == l)?))?;
+                    Some(format!("{} {lead}", t(T::TmuxTeammateTip)).into())
+                });
                 Some(
                     self.side_row(
                         ("side-session", usize::try_from(id).unwrap_or(usize::MAX)),
@@ -465,6 +474,7 @@ impl Workspace {
                         label,
                         selected,
                     )
+                    .when(leader.is_some(), |d| d.ml(px(14.)))
                     .on_click(cx.listener(move |this, _, window, cx| this.activate(id, window, cx)))
                     // Fase 2: el mismo menú que la pestaña (plantilla, bandeja, cerrar…).
                     .on_mouse_down(

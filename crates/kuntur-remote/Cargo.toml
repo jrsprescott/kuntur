@@ -1,0 +1,22 @@
+[package]
+name = "kuntur-remote"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Fase 3: control desde el celular (solo red local, apagado por defecto). Servidor HTTP mínimo con
+# `std::net` (un hilo por conexión, como `kuntur-serve`), página estática embebida, emparejamiento
+# por código QR con un token de un solo uso y cookie HttpOnly.
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = "2"
+# Aleatoriedad del sistema para el token y la cookie (ya está en el árbol de dependencias de GPUI).
+getrandom = "0.3"
+# Código QR: implementación de referencia de Nayuki, un solo archivo y sin dependencias (MIT).
+qrcodegen = "1.8"
+
+[lints]
+workspace = true

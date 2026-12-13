@@ -58,10 +58,17 @@ pub(super) enum Row {
     UpdatesNow,
     /// Plantillas de sesión (Fase 2): la lista se dibuja en `templates_view.rs`.
     Templates,
+    /// Fase 3: compatibilidad tmux para los agent teams (`tmux_view.rs`).
+    TmuxCompat,
+    /// Fase 3: control desde el celular: interruptor, horas sin uso y la tarjeta del QR
+    /// (`mobile_view.rs`).
+    Mobile,
+    MobileIdle,
+    MobilePair,
 }
 
 impl Row {
-    const ALL: [Row; 28] = [
+    const ALL: [Row; 32] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -93,6 +100,11 @@ impl Row {
         Row::Language,
         // Plantillas
         Row::Templates,
+        // Agentes (Fase 3)
+        Row::TmuxCompat,
+        Row::Mobile,
+        Row::MobileIdle,
+        Row::MobilePair,
         // Actualizaciones
         Row::UpdatesAuto,
         Row::UpdatesNow,
@@ -156,6 +168,10 @@ impl Row {
             Row::UpdatesAuto => (T::UpdatesAuto, Some(T::UpdatesAutoHint)),
             Row::UpdatesNow => (T::UpdatesVersion, None),
             Row::Templates => (T::Templates, Some(T::TemplatesHint)),
+            Row::TmuxCompat => (T::TmuxCompat, Some(T::TmuxCompatHint)),
+            Row::Mobile => (T::Mobile, Some(T::MobileHint)),
+            Row::MobileIdle => (T::MobileIdle, None),
+            Row::MobilePair => (T::Mobile, Some(T::MobileScan)),
         }
     }
 }
@@ -168,16 +184,19 @@ pub(super) enum Section {
     Notifications,
     Language,
     Templates,
+    /// Fase 3: agent teams (tmux) y control desde el celular.
+    Agents,
     Updates,
 }
 
 impl Section {
-    const ALL: [Section; 6] = [
+    const ALL: [Section; 7] = [
         Section::Appearance,
         Section::Terminal,
         Section::Notifications,
         Section::Language,
         Section::Templates,
+        Section::Agents,
         Section::Updates,
     ];
 
@@ -210,6 +229,7 @@ impl Section {
             ],
             Section::Language => &[&[Row::Language]],
             Section::Templates => &[&[Row::Templates]],
+            Section::Agents => &[&[Row::TmuxCompat], &[Row::Mobile, Row::MobileIdle, Row::MobilePair]],
             Section::Updates => &[&[Row::UpdatesAuto, Row::UpdatesNow]],
         }
     }
@@ -242,6 +262,7 @@ impl Section {
             Section::Notifications => T::Notifications,
             Section::Language => T::Language,
             Section::Templates => T::Templates,
+            Section::Agents => T::SectionAgents,
             Section::Updates => T::Updates,
         }
     }
@@ -253,6 +274,7 @@ impl Section {
             Section::Notifications => IconName::Bell,
             Section::Language => IconName::Globe,
             Section::Templates => IconName::LayoutTemplate,
+            Section::Agents => IconName::Bot,
             Section::Updates => IconName::RefreshCw,
         }
     }
@@ -263,6 +285,8 @@ impl Section {
         use crate::file_icons::{EXCEL, GREY, PURPLE, RED, for_theme};
         // Azul pizarra de las plantillas.
         const TEMPLATES_TINT: u32 = 0x005B_7BD5;
+        // Verde azulado de los agentes (Fase 3).
+        const AGENTS_TINT: u32 = 0x0021_9E8C;
         let fixed = |hex: u32| -> Hsla { rgb(for_theme(hex, true)).into() };
         match self {
             Section::Appearance => c.accent,
@@ -270,6 +294,7 @@ impl Section {
             Section::Notifications => fixed(RED),
             Section::Language => fixed(PURPLE),
             Section::Templates => fixed(TEMPLATES_TINT),
+            Section::Agents => fixed(AGENTS_TINT),
             Section::Updates => fixed(EXCEL),
         }
     }
@@ -634,7 +659,20 @@ impl Workspace {
                 }
             }
             // Cada plantilla tiene sus propios controles (clic); la fila no tiene un valor.
-            Row::Templates => {}
+            Row::Templates | Row::MobilePair => {}
+            Row::TmuxCompat => {
+                let on = !self.settings.tmux_compat;
+                self.set_tmux_compat(on, window, cx);
+            }
+            Row::Mobile => {
+                let on = !self.mobile.is_on();
+                self.set_mobile(on, cx);
+            }
+            Row::MobileIdle => {
+                self.settings.mobile_idle_hours =
+                    crate::keynav::cycle(&crate::mobile::IDLE_HOURS, self.settings.mobile_idle_hours, forward);
+                self.persist();
+            }
             Row::UpdatesNow => {
                 if self.update_available() {
                     self.start_update(cx);
@@ -1137,6 +1175,31 @@ impl Workspace {
             Row::UpdatesAuto => self.switch_row(row, self.settings.check_updates, true, cx),
             Row::UpdatesNow => self.updates_now_row(cx),
             Row::Templates => self.templates_settings(cx),
+            Row::TmuxCompat => self.switch_row(row, self.settings.tmux_compat, true, cx),
+            Row::Mobile => self.switch_row(row, self.mobile.is_on(), true, cx),
+            Row::MobileIdle => {
+                let options = crate::mobile::IDLE_HOURS
+                    .iter()
+                    .map(|&h| {
+                        let label: SharedString = if h == 0 { "∞".into() } else { format!("{h} h").into() };
+                        (label, self.settings.mobile_idle_hours == h)
+                    })
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, _window, _cx| {
+                        if let Some(&h) = crate::mobile::IDLE_HOURS.get(i) {
+                            this.settings.mobile_idle_hours = h;
+                            this.persist();
+                        }
+                    },
+                    true,
+                    cx,
+                );
+                self.setting_row(row, None, control, cx)
+            }
+            Row::MobilePair => self.mobile_pair_card(cx),
         }
     }
 

@@ -170,7 +170,7 @@ impl Workspace {
     }
 
     /// Clic en "Permitir una vez" o "Denegar".
-    fn answer_guard(&mut self, id: u64, answer: GuardReply, cx: &mut Context<Self>) {
+    pub(super) fn answer_guard(&mut self, id: u64, answer: GuardReply, cx: &mut Context<Self>) {
         let Some(pos) = self.guard.pending.iter().position(|p| p.id == id) else {
             return;
         };
@@ -183,6 +183,15 @@ impl Workspace {
         self.log_decision(&p, decision);
         self.show_notice(t(notice), cx);
         cx.notify();
+    }
+
+    /// Pedidos que esperan respuesta: `(id, terminal, motivo, comando)` (Fase 3: el celular).
+    pub(super) fn guard_pending(&self) -> Vec<(u64, String, String, String)> {
+        self.guard
+            .pending
+            .iter()
+            .map(|p| (p.id, p.token.clone(), p.ask.reason.clone(), p.ask.command.clone()))
+            .collect()
     }
 
     fn log_decision(&mut self, p: &Pending, decision: Decision) {
