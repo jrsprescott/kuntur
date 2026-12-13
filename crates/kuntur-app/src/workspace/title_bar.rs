@@ -348,7 +348,7 @@ impl Workspace {
             .and_then(|e| Self::session_title(&e.value.view, cx));
         let remote = self.remote_label(id);
         let icon = self.tab_icon_of(id, remote.is_some());
-        let tip = tab_tip(name, remote, title, alerts, progress, index);
+        let tip = self.sandbox_tip(id, tab_tip(name, remote, title, alerts, progress, index));
 
         let tab = h_flex()
             .id(("tab", id))
@@ -385,6 +385,8 @@ impl Workspace {
                     .flex_shrink_0()
                     .text_color(rgb(icon.color)),
             )
+            // Fase 3: candado de la sesión en modo aislado.
+            .children(self.sandbox_lock(id))
             .child(self.render_tab_text(id, name, is_active, cx))
             .children(tab_status(c, state, alerts))
             .children(progress.map(|p| progress_bar(c, p)))

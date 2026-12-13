@@ -38,6 +38,8 @@ kuntur-preview = { path = "../kuntur-preview" }
 # Servidor web de prueba con recarga automática (como Live Server).
 kuntur-serve = { path = "../kuntur-serve" }
 kuntur-complete = { path = "../kuntur-complete" }
+# Modo aislado para agentes (Fase 3, experimental): ver docs/sandbox.md.
+kuntur-sandbox = { path = "../kuntur-sandbox" }
 gpui-kit = { workspace = true }
 smol = { workspace = true }
 sysinfo = { workspace = true }

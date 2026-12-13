@@ -27,6 +27,7 @@ mod preview_view;
 mod prompt_editor_view;
 mod prompt_marks_view;
 mod quicklook_view;
+mod sandbox_view;
 mod sash;
 mod settings_view;
 mod shell_menu_view;
@@ -149,6 +150,8 @@ pub struct Workspace {
     toasts: crate::notify::ToastGate,
     /// Avisos flotantes de la ventana y comandos largos ya vistos (ver `toast_view.rs`).
     toast: toast_view::ToastState,
+    /// Modo aislado para agentes (Fase 3, ver `sandbox_view.rs`).
+    sandbox: sandbox_view::SandboxState,
     /// Panel "Configuración" (ajustes v0.2).
     settings_panel: SettingsPanel,
     /// Marquesina del título de la pestaña activa (ajustes v0.2).
@@ -291,6 +294,7 @@ impl Workspace {
             badges: HashMap::new(),
             toasts: crate::notify::ToastGate::default(),
             toast: toast_view::ToastState::default(),
+            sandbox: sandbox_view::SandboxState::default(),
             settings_panel: SettingsPanel::default(),
             tab_marquee: TabMarquee::default(),
             tab_menu: None,
@@ -382,6 +386,7 @@ impl Workspace {
                     this.inbox_restore(&s);
                     continue;
                 }
+                this.sandbox_restore(&s);
                 this.add_session(Some(s.name.clone()), s.shell.clone(), s.dock_ratio, window, cx);
                 // Ajustes v0.2: los config.toml anteriores no guardaban si el nombre se puso a mano.
                 let manual = s.manual_name || !crate::sessions::is_default_name(&s.name);
@@ -583,6 +588,8 @@ impl Workspace {
         this.smoke_close_confirm(window, cx);
         // Fase 2: editor de prompt y cola de prompts (texto y estado SINTÉTICOS).
         this.smoke_prompt_editor(window, cx);
+        // Fase 3: sesión aislada (carpeta SINTÉTICA) para la captura del candado.
+        this.smoke_sandbox(window, cx);
         // Ajustes v0.2: buscar versiones nuevas (10 s después de abrir y cada 24 h).
         this.start_updates(cx);
         // Punto 5: los shells instalados, para "+" y la paleta.
@@ -912,6 +919,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let opts = Self::pane_options(shell.as_deref(), self.exact.next_session_dir.clone());
+        // Fase 3: la sesión aislada envuelve su shell con `kuntur-hook.exe aislar`.
+        let (opts, isolated) = self.sandbox_prepare(opts, cx);
         let name = name.unwrap_or_else(|| {
             let existing: Vec<&str> = self.sessions.iter().map(|e| e.name.as_str()).collect();
             next_default_name(&crate::sessions::shell_label(shell.as_deref()), &existing)
@@ -940,6 +949,7 @@ impl Workspace {
             },
         );
         self.mcp_new_session(id);
+        self.sandbox_register(id, isolated);
         cx.notify();
     }
 
@@ -976,6 +986,7 @@ impl Workspace {
         self.badges.remove(&id);
         self.inbox_forget(id);
         self.mcp_close_session(id);
+        self.sandbox_closed(id, cx);
         self.persist();
         if self.sessions.is_empty() {
             window.remove_window();
@@ -1348,6 +1359,7 @@ impl Workspace {
                     profile,
                     manual_name: e.value.manual_name,
                     inbox: self.inbox_saved(e.id),
+                    sandbox: self.sandbox_saved(e.id),
                     agent: self.resume_saved(e.id),
                 }
             })
@@ -1410,6 +1422,10 @@ impl Workspace {
             PaletteAction::LaunchInWorktree(i) => self.palette.as_ref().and_then(|p| p.agents.get(i).cloned()),
             _ => None,
         };
+        let isolated_agent = match action {
+            PaletteAction::LaunchIsolated(i) => self.palette.as_ref().and_then(|p| p.agents.get(i).cloned()),
+            _ => None,
+        };
         let shell = match action {
             PaletteAction::NewSessionWith(i) => self.palette.as_ref().and_then(|p| p.shells.get(i).cloned()),
             _ => None,
@@ -1468,6 +1484,12 @@ impl Workspace {
                     self.launch_in_worktree(&id, window, cx);
                 }
             }
+            PaletteAction::LaunchIsolated(_) => {
+                if let Some(id) = isolated_agent {
+                    self.launch_isolated(&id, window, cx);
+                }
+            }
+            PaletteAction::UnmarkIsolated => self.unmark_isolated(cx),
             PaletteAction::SendSelectionToDock => self.send_selection_to_dock(window, cx),
             PaletteAction::FindInOutput => {
                 if let Some(view) = self.sessions.active_id().and_then(|id| self.focus_target(id)) {

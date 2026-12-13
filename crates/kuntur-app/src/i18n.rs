@@ -463,6 +463,26 @@ texts! {
     GuardHooksUpdate => "Se alarga a {s} s la espera del gancho PreToolUse para que el guardarraíl pueda preguntarte.", "The PreToolUse hook timeout is raised to {s} s so the guardrail can ask you.";
     SecretsHidden => "secretos ocultos", "secrets hidden";
     UpdatesStore => "Versión de la Microsoft Store: la Store la mantiene al día", "Microsoft Store version: the Store keeps it up to date";
+    // ── Modo aislado para agentes (Fase 3, experimental) ──
+    Sandbox => "Modo aislado para agentes (experimental)", "Isolated mode for agents (experimental)";
+    SandboxHint => "Paleta → «abrir … aislado»: el agente solo escribe en la carpeta del proyecto y en su configuración (integridad baja de Windows)", "Palette → «open … isolated»: the agent only writes to the project folder and its own settings (Windows low integrity)";
+    SandboxMemory => "Memoria máxima del agente aislado", "Isolated agent memory limit";
+    SandboxMemoryHint => "Para todo el árbol de procesos del agente (útil en PCs de 4 GB)", "For the agent's whole process tree (handy on 4 GB PCs)";
+    SandboxCpu => "CPU máxima del agente aislado", "Isolated agent CPU limit";
+    SandboxNoLimit => "Sin límite", "No limit";
+    SandboxNoHook => "No se encontró kuntur-hook.exe junto a kuntur.exe: la sesión se abre sin aislar", "kuntur-hook.exe was not found next to kuntur.exe: the session opens without isolation";
+    SandboxSkipped => "Modo aislado: no se marcan", "Isolated mode: not marked";
+    SandboxClosedTitle => "Sesión aislada cerrada", "Isolated session closed";
+    SandboxClosedBody => "Sigue marcada para el modo aislado:", "Still marked for isolated mode:";
+    SandboxMarksLeft => "Las carpetas del modo aislado siguen marcadas", "The isolated-mode folders are still marked";
+    SandboxUnmark => "Quitar marcas", "Remove marks";
+    SandboxKeep => "Dejarlas", "Keep them";
+    SandboxOff => "El modo aislado está apagado (Configuración → Terminal)", "Isolated mode is off (Settings → Terminal)";
+    SandboxNoFolder => "Todavía no se conoce la carpeta de la sesión: entra a la carpeta del proyecto y vuelve a intentar", "The session's folder is not known yet: cd into the project folder and try again";
+    SandboxBadFolder => "Esa carpeta no se puede aislar", "That folder can't be isolated";
+    SandboxUnmarked => "Marcas del modo aislado quitadas", "Isolated-mode marks removed";
+    SandboxUnmarkFailed => "No se pudieron quitar algunas marcas", "Some marks could not be removed";
+    SandboxTabTip => "Aislado: solo escribe en", "Isolated: only writes to";
     // ── Editor de prompt y cola (Fase 2, mejoras 12 y 18) ──
     PromptCtrlEnter => "Ctrl+Enter envía en el editor de prompt", "Ctrl+Enter sends in the prompt editor";
     PromptCtrlEnterHint => "Editor de prompt (Ctrl+G). Apagado: Enter envía y Shift+Enter es línea nueva", "Prompt editor (Ctrl+G). Off: Enter sends and Shift+Enter adds a line";

@@ -69,6 +69,7 @@ impl Workspace {
         p.with_sessions(sessions)
             .with_folders(folders)
             .with_templates(&self.template_names(), t(T::TemplatePalette))
+            .with_isolated(self.sandbox_palette_names().as_deref())
     }
 
     /// El elemento elegido, su tipo y su contexto.

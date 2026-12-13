@@ -4721,6 +4721,7 @@ dependencies = [
  "kuntur-hook",
  "kuntur-mcp",
  "kuntur-preview",
+ "kuntur-sandbox",
  "kuntur-serve",
  "kuntur-ssh",
  "kuntur-term",
@@ -4776,6 +4777,7 @@ dependencies = [
 name = "kuntur-hook"
 version = "0.3.2"
 dependencies = [
+ "kuntur-sandbox",
  "serde",
  "serde_json",
  "windows-sys 0.61.2",
@@ -4803,6 +4805,14 @@ dependencies = [
  "notify 9.0.0",
  "similar",
  "tempfile",
+]
+
+[[package]]
+name = "kuntur-sandbox"
+version = "0.3.2"
+dependencies = [
+ "thiserror 2.0.21",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

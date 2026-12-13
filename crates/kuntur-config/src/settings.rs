@@ -130,6 +130,9 @@ pub struct SessionConfig {
     /// Estado puesto a mano en la bandeja de atención (Fase 2): `"revision"` o `"hecho"`.
     #[serde(rename = "bandeja", default, skip_serializing_if = "Option::is_none")]
     pub inbox: Option<String>,
+    /// Sesión en modo aislado (Fase 3): la carpeta del proyecto que puede escribir.
+    #[serde(rename = "aislada", default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
     /// Agente que corría en la sesión al cerrar Kuntur (mejora 7, 2026-12): al volver a abrir, la
     /// bienvenida ofrece reanudarlo. Va al final: es una tabla en el TOML.
     #[serde(rename = "agente_abierto", default, skip_serializing_if = "Option::is_none")]
@@ -151,6 +154,25 @@ pub struct AgentResumeConfig {
     /// Última vez que se lo vio abierto (segundos Unix).
     #[serde(rename = "visto", default)]
     pub seen_at: u64,
+}
+
+/// Modo aislado para agentes (Fase 3, experimental; ver `docs/sandbox.md`): el agente corre con
+/// integridad baja y solo escribe en la carpeta del proyecto y en la de su configuración.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SandboxSettings {
+    /// Muestra "abrir aislado" en la paleta y deja usarlo (apagado por defecto).
+    #[serde(rename = "activo")]
+    pub enabled: bool,
+    /// Memoria máxima del árbol de procesos del agente, en MB (0 = sin límite).
+    #[serde(rename = "memoria_mb")]
+    pub memory_mb: u32,
+    /// CPU máxima del agente, en % de toda la PC (0 = sin límite).
+    #[serde(rename = "cpu_porcentaje")]
+    pub cpu_percent: u32,
+    /// Carpetas extra que el agente aislado puede escribir.
+    #[serde(rename = "carpetas_extra", skip_serializing_if = "Vec::is_empty")]
+    pub extra_dirs: Vec<String>,
 }
 
 /// Plantilla de sesión (Fase 2): todo lo que hace falta para abrir una sesión ya preparada desde
@@ -180,6 +202,9 @@ pub struct SessionTemplate {
     /// Perfil MCP de la sesión (`None` = el perfil inicial de la configuración).
     #[serde(rename = "perfil", default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// Abrir en modo aislado (Fase 3; necesita `[aislamiento] activo = true`).
+    #[serde(rename = "aislada", default, skip_serializing_if = "std::ops::Not::not")]
+    pub sandbox: bool,
 }
 
 impl SessionConfig {
@@ -307,6 +332,9 @@ pub struct Settings {
     /// Cuándo se muestran las notificaciones (con `alertas = true`).
     #[serde(rename = "notificaciones")]
     pub notifications: NotificationSettings,
+    /// Modo aislado para agentes (Fase 3, experimental).
+    #[serde(rename = "aislamiento")]
+    pub sandbox: SandboxSettings,
     pub sessions: Vec<SessionConfig>,
     /// Agentes extra (§5).
     #[serde(rename = "agentes", skip_serializing_if = "Vec::is_empty")]
@@ -359,6 +387,7 @@ impl Default for Settings {
             language: Language::Auto,
             guard: GuardMode::Ask,
             notifications: NotificationSettings::default(),
+            sandbox: SandboxSettings::default(),
             sessions: Vec::new(),
             agents: Vec::new(),
             connections: Vec::new(),
@@ -704,6 +733,7 @@ letra = \"M\"
                     commands: vec!["git pull".into(), "npm install".into()],
                     worktree: true,
                     profile: Some("web".into()),
+                    sandbox: false,
                 },
                 SessionTemplate {
                     name: "Vacía".into(),
@@ -959,6 +989,51 @@ name = \"web\"
         assert_eq!(s.guard, GuardMode::Ask);
         let text = toml::to_string_pretty(&Settings::default()).unwrap();
         assert!(text.contains("guardarrail = \"preguntar\""), "{text}");
+    }
+
+    /// Modo aislado (Fase 3): apagado por defecto y sin límites; ida y vuelta con sus claves en
+    /// español, también en una sesión y en una plantilla.
+    #[test]
+    fn aislamiento_apagado_por_defecto_e_ida_y_vuelta() {
+        let s: Settings = toml::from_str("theme = \"dark\"").unwrap();
+        assert_eq!(s.sandbox, SandboxSettings::default());
+        assert!(!s.sandbox.enabled);
+        let path = tmp("aislamiento");
+        let s = Settings {
+            sandbox: SandboxSettings {
+                enabled: true,
+                memory_mb: 2048,
+                cpu_percent: 50,
+                extra_dirs: vec![r"D:\datos".into()],
+            },
+            sessions: vec![SessionConfig {
+                name: "web".into(),
+                sandbox: Some(r"D:\web".into()),
+                ..SessionConfig::default()
+            }],
+            plantillas: vec![SessionTemplate {
+                name: "aislada".into(),
+                sandbox: true,
+                ..SessionTemplate::default()
+            }],
+            ..Settings::default()
+        };
+        s.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("[aislamiento]") && text.contains("activo = true"),
+            "{text}"
+        );
+        assert!(
+            text.contains("memoria_mb = 2048") && text.contains("cpu_porcentaje = 50"),
+            "{text}"
+        );
+        assert!(
+            text.contains(r"aislada = 'D:\web'") || text.contains(r#"aislada = "D:\\web""#),
+            "{text}"
+        );
+        assert_eq!(Settings::load(&path), s);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     /// Barra lateral (ronda 2): sin las claves nuevas, listas vacías; con ellas, ida y vuelta.

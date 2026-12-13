@@ -78,6 +78,10 @@ pub enum PaletteAction {
     EditTemplates,
     /// Abre una sesión con la plantilla n de `config.toml` (Fase 2).
     OpenTemplate(usize),
+    /// Abre el agente n de `PaletteState::agents` en una sesión nueva en modo aislado (Fase 3).
+    LaunchIsolated(usize),
+    /// Quita las marcas del modo aislado de las carpetas que ya no se usan (Fase 3).
+    UnmarkIsolated,
 }
 
 #[derive(Clone, Debug)]
@@ -507,6 +511,26 @@ impl PaletteState {
         p.extra = launch.chain(worktree).collect();
         p.agents = agents.into_iter().map(|(id, _)| id).collect();
         p
+    }
+
+    /// Modo aislado (Fase 3; `None` = apagado, no agrega nada): "Agentes: abrir <nombre> aislado"
+    /// para cada agente de [`Self::with_agents`] (`names`, en el mismo orden) y "quitar las marcas".
+    #[must_use]
+    pub fn with_isolated(mut self, names: Option<&[String]>) -> Self {
+        let Some(names) = names else {
+            return self;
+        };
+        self.extra.extend(names.iter().enumerate().map(|(i, name)| PaletteItem {
+            action: PaletteAction::LaunchIsolated(i),
+            label: Cow::Owned(format!("Agentes: abrir {name} aislado (experimental)")),
+            shortcut: None,
+        }));
+        self.extra.push(PaletteItem {
+            action: PaletteAction::UnmarkIsolated,
+            label: Cow::Borrowed("Aislamiento: quitar las marcas de las carpetas"),
+            shortcut: None,
+        });
+        self
     }
 
     /// Acciones que coinciden con lo escrito (vacío en modo renombrar).
@@ -961,6 +985,21 @@ mod tests {
         assert_eq!(p.selected_choice(), Some(PaletteChoice::Folder(r"C:\proy\api".into())));
         assert_eq!(p.selected_entry().map(|e| e.kind()), Some(ItemKind::Folder));
         assert!(p.selected_entry().is_some_and(|e| e.context().favorite));
+    }
+
+    #[test]
+    fn modo_aislado_en_la_paleta() {
+        let agents = vec![("claude".to_string(), "Claude Code".to_string())];
+        let names = vec!["Claude Code".to_string()];
+        // Apagado: nada nuevo.
+        let off = PaletteState::with_agents(agents.clone()).with_isolated(None);
+        assert!(!off.filtered().iter().any(|i| i.label.contains("aislad")));
+        let mut p = PaletteState::with_agents(agents).with_isolated(Some(&names));
+        p.insert("claude aislado");
+        assert_eq!(p.selected_action(), Some(PaletteAction::LaunchIsolated(0)));
+        p.query.clear();
+        p.insert("quitar las marcas");
+        assert_eq!(p.selected_action(), Some(PaletteAction::UnmarkIsolated));
     }
 
     #[test]

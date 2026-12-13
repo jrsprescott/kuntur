@@ -46,6 +46,10 @@ pub(super) enum Row {
     CtrlTabRecent,
     ConfirmClose,
     Guard,
+    /// Modo aislado para agentes (Fase 3): interruptor y límites del Job Object.
+    Sandbox,
+    SandboxMemory,
+    SandboxCpu,
     PromptCtrlEnter,
     Language,
     Notify,
@@ -61,7 +65,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 28] = [
+    const ALL: [Row; 31] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -81,6 +85,9 @@ impl Row {
         Row::CtrlTabRecent,
         Row::ConfirmClose,
         Row::Guard,
+        Row::Sandbox,
+        Row::SandboxMemory,
+        Row::SandboxCpu,
         Row::PromptCtrlEnter,
         // Notificaciones
         Row::Notify,
@@ -119,7 +126,7 @@ impl Row {
     fn windows_only(self) -> bool {
         matches!(
             self,
-            Row::ThemeMode | Row::LightTheme | Row::DarkTheme | Row::WindowsAccent
+            Row::ThemeMode | Row::LightTheme | Row::DarkTheme | Row::WindowsAccent | Row::Sandbox
         )
     }
 
@@ -143,6 +150,9 @@ impl Row {
             Row::CtrlTabRecent => (T::CtrlTabRecent, Some(T::CtrlTabRecentHint)),
             Row::ConfirmClose => (T::ConfirmClose, Some(T::ConfirmCloseHint)),
             Row::Guard => (T::Guard, Some(T::GuardHint)),
+            Row::Sandbox => (T::Sandbox, Some(T::SandboxHint)),
+            Row::SandboxMemory => (T::SandboxMemory, Some(T::SandboxMemoryHint)),
+            Row::SandboxCpu => (T::SandboxCpu, None),
             Row::PromptCtrlEnter => (T::PromptCtrlEnter, Some(T::PromptCtrlEnterHint)),
             Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
             Row::Waiting => (T::NotifyWaiting, None),
@@ -201,6 +211,7 @@ impl Section {
                 &[Row::Welcome, Row::ResumeAgents],
                 &[Row::CtrlTabRecent, Row::ConfirmClose],
                 &[Row::Guard],
+                &[Row::Sandbox, Row::SandboxMemory, Row::SandboxCpu],
                 &[Row::PromptCtrlEnter],
             ],
             Section::Notifications => &[
@@ -407,6 +418,9 @@ fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) ->
 const EFFECTS: [WindowEffect; 3] = [WindowEffect::Mica, WindowEffect::MicaAlt, WindowEffect::None];
 /// Modos del guardarraíl de comandos peligrosos (Fase 2), en el orden del control.
 const GUARD_MODES: [GuardMode; 3] = [GuardMode::Ask, GuardMode::Block, GuardMode::Off];
+/// Modo aislado: memoria máxima (MB) y CPU máxima (%) del agente; 0 = sin límite.
+const SANDBOX_MEMORY: [u32; 4] = [0, 1024, 2048, 4096];
+const SANDBOX_CPU: [u32; 4] = [0, 25, 50, 75];
 
 /// Temas claros (`light`) u oscuros, para el tema automático.
 fn mode_themes(light: bool) -> Vec<ThemeId> {
@@ -528,6 +542,7 @@ impl Workspace {
             || (row.needs_auto() && !self.settings.auto_theme)
             || (row.windows_only() && !cfg!(windows))
             || (row == Row::ResumeAgents && !self.settings.bienvenida)
+            || (matches!(row, Row::SandboxMemory | Row::SandboxCpu) && !self.sandbox_enabled())
             || (super::update_view::STORE_BUILD && matches!(row, Row::UpdatesAuto | Row::UpdatesNow))
     }
 
@@ -607,6 +622,17 @@ impl Workspace {
             }
             Row::Guard => {
                 self.settings.guard = crate::keynav::cycle(&GUARD_MODES, self.settings.guard, forward);
+                self.persist();
+            }
+            Row::Sandbox => self.toggle_sandbox(cx),
+            Row::SandboxMemory => {
+                let s = &mut self.settings.sandbox;
+                s.memory_mb = crate::keynav::cycle(&SANDBOX_MEMORY, s.memory_mb, forward);
+                self.persist();
+            }
+            Row::SandboxCpu => {
+                let s = &mut self.settings.sandbox;
+                s.cpu_percent = crate::keynav::cycle(&SANDBOX_CPU, s.cpu_percent, forward);
                 self.persist();
             }
             Row::PromptCtrlEnter => {
@@ -1099,6 +1125,23 @@ impl Workspace {
                     cx,
                 );
                 self.setting_row(row, None, control, cx)
+            }
+            Row::Sandbox => self.switch_row(row, self.settings.sandbox.enabled, cfg!(windows), cx),
+            Row::SandboxMemory => {
+                let current = self.settings.sandbox.memory_mb;
+                let labels = SANDBOX_MEMORY.iter().map(|&mb| match mb {
+                    0 => t(T::SandboxNoLimit).to_string(),
+                    mb => format!("{} GB", mb / 1024),
+                });
+                self.sandbox_segmented(row, &SANDBOX_MEMORY, current, labels.collect(), cx)
+            }
+            Row::SandboxCpu => {
+                let current = self.settings.sandbox.cpu_percent;
+                let labels = SANDBOX_CPU.iter().map(|&pct| match pct {
+                    0 => t(T::SandboxNoLimit).to_string(),
+                    pct => format!("{pct} %"),
+                });
+                self.sandbox_segmented(row, &SANDBOX_CPU, current, labels.collect(), cx)
             }
             Row::PromptCtrlEnter => self.switch_row(row, self.settings.prompt_ctrl_enter, true, cx),
             Row::Language => {
@@ -1616,6 +1659,55 @@ impl Workspace {
             .child(self.row_button("updates-now", Row::UpdatesNow, label, cx))
             .into_any_element();
         self.setting_row(Row::UpdatesNow, None, control, cx)
+    }
+}
+
+// ── Modo aislado (Fase 3) ───────────────────────────────────────────────────
+
+impl Workspace {
+    /// Límites del agente aislado (memoria o CPU) como botones de opción.
+    fn sandbox_segmented(
+        &self,
+        row: Row,
+        values: &[u32],
+        current: u32,
+        labels: Vec<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let options = labels
+            .into_iter()
+            .zip(values)
+            .map(|(label, &v)| (label.into(), v == current))
+            .collect();
+        let pick: fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>) = if row == Row::SandboxMemory {
+            |this, i, _window, _cx| {
+                if let Some(&mb) = SANDBOX_MEMORY.get(i) {
+                    this.settings.sandbox.memory_mb = mb;
+                    this.persist();
+                }
+            }
+        } else {
+            |this, i, _window, _cx| {
+                if let Some(&pct) = SANDBOX_CPU.get(i) {
+                    this.settings.sandbox.cpu_percent = pct;
+                    this.persist();
+                }
+            }
+        };
+        let control = self.segmented(row, options, pick, !self.row_disabled(row), cx);
+        self.setting_row(row, None, control, cx)
+    }
+
+    /// Enciende o apaga el modo aislado. Al apagarlo, si quedaron carpetas marcadas, ofrece quitar
+    /// las marcas.
+    fn toggle_sandbox(&mut self, cx: &mut Context<Self>) {
+        self.settings.sandbox.enabled = !self.settings.sandbox.enabled;
+        self.persist();
+        let marked =
+            kuntur_sandbox::record::record_path().is_some_and(|p| !kuntur_sandbox::record::load(&p).is_empty());
+        if !self.settings.sandbox.enabled && marked {
+            self.sandbox_offer_unmark(None, cx);
+        }
     }
 }
 

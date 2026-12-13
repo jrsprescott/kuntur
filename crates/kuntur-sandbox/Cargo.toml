@@ -1,0 +1,30 @@
+[package]
+name = "kuntur-sandbox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Modo aislado (experimental, Fase 3): el agente corre con integridad BAJA y solo puede escribir en
+# las carpetas marcadas (la del proyecto, la de configuración del agente y una temporal propia),
+# dentro de un Job Object con límites opcionales de memoria y CPU. Lógica pura (qué carpetas se
+# permiten, línea de comandos) + la parte de Windows (`win`). El binario es `kuntur-hook.exe aislar`.
+# Ver docs/sandbox.md.
+
+[dependencies]
+thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+[lints]
+workspace = true

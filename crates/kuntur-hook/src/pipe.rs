@@ -26,7 +26,12 @@ mod imp {
 
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+        LocalFree,
     };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
     use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND, ReadFile};
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
@@ -55,14 +60,56 @@ mod imp {
         }
     }
 
+    /// Atributos de seguridad con la etiqueta de integridad BAJA (`S:(ML;;NW;;;LW)`) y la DACL por
+    /// defecto: los ganchos de un agente en modo aislado (integridad baja, ver `kuntur-sandbox`)
+    /// también pueden escribir en el pipe. Solo cambia la etiqueta; quién puede abrirlo (el mismo
+    /// usuario, sin clientes remotos) sigue igual.
+    struct LowLabel {
+        attrs: SECURITY_ATTRIBUTES,
+    }
+
+    impl LowLabel {
+        fn new() -> Option<Self> {
+            let sddl = wide("S:(ML;;NW;;;LW)");
+            let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+            // SAFETY: `sddl` termina en 0; `sd` recibe memoria de `LocalAlloc` que se libera en `Drop`.
+            let ok = unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    sddl.as_ptr(),
+                    SDDL_REVISION_1,
+                    &raw mut sd,
+                    std::ptr::null_mut(),
+                )
+            };
+            (ok != 0).then(|| Self {
+                attrs: SECURITY_ATTRIBUTES {
+                    nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(u32::MAX),
+                    lpSecurityDescriptor: sd,
+                    bInheritHandle: 0,
+                },
+            })
+        }
+    }
+
+    impl Drop for LowLabel {
+        fn drop(&mut self) {
+            // SAFETY: el descriptor lo reservó `ConvertStringSecurityDescriptorToSecurityDescriptorW`
+            // con `LocalAlloc` y solo se libera aquí.
+            unsafe {
+                LocalFree(self.attrs.lpSecurityDescriptor);
+            }
+        }
+    }
+
     fn create(name: &[u16], first: bool) -> io::Result<Instance> {
         let mut open = PIPE_ACCESS_INBOUND;
         if first {
             open |= FILE_FLAG_FIRST_PIPE_INSTANCE;
         }
         let mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
-        // SAFETY: `name` es UTF-16 terminado en 0 (de `wide`) y vive durante la llamada; el
-        // descriptor de seguridad nulo es válido (seguridad por defecto).
+        let low = LowLabel::new();
+        // SAFETY: `name` es UTF-16 terminado en 0 (de `wide`) y vive durante la llamada; los
+        // atributos son nulos (seguridad por defecto) o apuntan a `low`, que vive hasta el final.
         let h = unsafe {
             CreateNamedPipeW(
                 name.as_ptr(),
@@ -72,7 +119,7 @@ mod imp {
                 0,
                 64 * 1024,
                 0,
-                std::ptr::null(),
+                low.as_ref().map_or(std::ptr::null(), |l| &raw const l.attrs),
             )
         };
         if h == INVALID_HANDLE_VALUE {

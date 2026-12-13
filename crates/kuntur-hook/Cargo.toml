@@ -19,11 +19,14 @@ path = "src/main.rs"
 serde = { workspace = true }
 # `preserve_order`: el instalador reescribe settings.json sin desordenar las claves del usuario.
 serde_json = { workspace = true, features = ["preserve_order"] }
+# `kuntur-hook.exe aislar …`: el envoltorio del modo aislado (Fase 3, ver docs/sandbox.md).
+kuntur-sandbox = { path = "../kuntur-sandbox" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_Pipes",

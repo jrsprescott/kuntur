@@ -29,6 +29,7 @@ mod num;
 mod palette_actions;
 mod prompt_editor;
 mod recent_tabs;
+mod sandbox;
 mod sessions;
 mod sidebar;
 mod system_theme;
@@ -93,7 +94,10 @@ gpui_kit::assets::icon_assets!(
         FolderHeart,
         // Pestañas: ícono de shell y de conexión remota (ver `workspace/title_bar.rs`).
         Terminal,
-        Monitor
+        Monitor,
+        // Modo aislado (Fase 3): candado de la pestaña y "quitar las marcas" en la paleta.
+        Lock,
+        LockOpen
     ]
 );
 
