@@ -392,7 +392,7 @@ texts! {
     WelcomeFiles => "Archivos", "Files";
     WelcomeSearch => "Buscar en la salida", "Find in output";
     WelcomeSpace => "Espacio", "Space";
-    WelcomeCdTip => "Ir a esta carpeta en esta sesión", "Go to this folder in this session";
+    WelcomeCdTip => "Clic: ir a esta carpeta en esta sesión · Ctrl+clic: abrirla en una pestaña nueva", "Click: go to this folder in this session · Ctrl+click: open it in a new tab";
 }
 
 #[cfg(test)]

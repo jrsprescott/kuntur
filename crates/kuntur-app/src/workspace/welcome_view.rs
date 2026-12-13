@@ -1,6 +1,7 @@
 //! Bienvenida en una sesión nueva (Ronda 2, propuesta 10): una tarjeta discreta sobre la terminal
 //! principal de una pestaña recién abierta con las carpetas favoritas y las recientes, cada grupo en
-//! su columna (clic = `cd` en esa sesión; la estrella la marca o desmarca como favorita), los agentes
+//! su columna (clic = `cd` en esa sesión, Ctrl+clic = pestaña nueva en esa carpeta, Alt+1…9 = las
+//! primeras nueve con el teclado; la estrella la marca o desmarca como favorita), los agentes
 //! instalados (clic = abrirlo, como desde el panel) y algunos atajos.
 //!
 //! No toma el teclado: la terminal lo sigue teniendo. Se va en cuanto el usuario escribe algo
@@ -87,7 +88,7 @@ impl Workspace {
     /// Tecla con la bienvenida de la sesión activa a la vista y su terminal (principal o acoplada)
     /// con el teclado: Esc la cierra (y no sigue al shell); escribir la cierra y la tecla sigue a la
     /// terminal; los atajos de Kuntur la dejan. `true` si la tecla ya se usó.
-    pub(super) fn welcome_key(&mut self, ev: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn welcome_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(id) = self
             .sessions
             .active_id()
@@ -117,6 +118,22 @@ impl Workspace {
                 false
             }
             KeyEffect::Keep => false,
+            KeyEffect::Open(n) => {
+                let path = self
+                    .welcome
+                    .cards
+                    .get(&id)
+                    .and_then(|card| self.welcome_folder_order(card).into_iter().nth(n))
+                    .map(|f| f.path.clone());
+                match path {
+                    Some(path) => {
+                        self.welcome_cd(id, &path, window, cx);
+                        true
+                    }
+                    // Sin carpeta con ese número: la tecla sigue al shell y la bienvenida se queda.
+                    None => false,
+                }
+            }
         }
     }
 
@@ -157,6 +174,44 @@ impl Workspace {
             .read(cx)
             .send_line(welcome::cd_line(path, shell), Duration::ZERO);
         self.focus_active(window, cx);
+    }
+
+    /// Ctrl+clic en una carpeta: sesión nueva en ella (la de la bienvenida queda como estaba).
+    fn welcome_open_new(&mut self, id: u64, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_welcome(id, cx);
+        let previous = self.exact.next_session_dir.replace(std::path::PathBuf::from(path));
+        self.new_session(window, cx);
+        self.exact.next_session_dir = previous;
+    }
+
+    /// Favoritas (en el orden de los ajustes; una recién marcada va al final) y recientes que no lo
+    /// son (como mucho [`welcome::MAX_FOLDERS`]).
+    fn welcome_folder_lists<'a>(&self, card: &'a Card) -> (Vec<&'a RecentFolder>, Vec<&'a RecentFolder>) {
+        let Some(folders) = &card.folders else {
+            return (Vec::new(), Vec::new());
+        };
+        let favorites = &self.settings.favorite_folders;
+        let favs = favorites
+            .iter()
+            .filter_map(|p| {
+                folders
+                    .iter()
+                    .find(|f| welcome::is_favorite(std::slice::from_ref(p), &f.path))
+            })
+            .collect();
+        let recents = folders
+            .iter()
+            .filter(|f| !welcome::is_favorite(favorites, &f.path))
+            .take(welcome::MAX_FOLDERS)
+            .collect();
+        (favs, recents)
+    }
+
+    /// Carpetas en el orden en que se numeran (Alt+1…9): primero las favoritas.
+    fn welcome_folder_order<'a>(&self, card: &'a Card) -> Vec<&'a RecentFolder> {
+        let (mut favs, recents) = self.welcome_folder_lists(card);
+        favs.extend(recents);
+        favs
     }
 
     /// Clic en un agente: se abre como desde el panel de agentes (en la terminal con el teclado).
@@ -244,24 +299,10 @@ impl Workspace {
     /// Columnas de carpetas: "Carpetas favoritas" (solo si hay) y "Carpetas recientes".
     fn welcome_folders(&self, id: u64, card: &Card, cx: &mut Context<Self>) -> Vec<Div> {
         let c = &self.colors;
-        let Some(folders) = &card.folders else {
+        if card.folders.is_none() {
             return vec![welcome_panel(c, t(T::WelcomeRecent))];
-        };
-        let favorites = &self.settings.favorite_folders;
-        // Las favoritas en el orden de los ajustes (una recién marcada va al final).
-        let favs: Vec<&RecentFolder> = favorites
-            .iter()
-            .filter_map(|p| {
-                folders
-                    .iter()
-                    .find(|f| welcome::is_favorite(std::slice::from_ref(p), &f.path))
-            })
-            .collect();
-        let recents: Vec<&RecentFolder> = folders
-            .iter()
-            .filter(|f| !welcome::is_favorite(favorites, &f.path))
-            .take(welcome::MAX_FOLDERS)
-            .collect();
+        }
+        let (favs, recents) = self.welcome_folder_lists(card);
         let mut out = Vec::new();
         if !favs.is_empty() {
             out.push(self.welcome_folder_panel(id, T::WelcomeFavorites, &favs, true, 0, cx));
@@ -296,7 +337,8 @@ impl Workspace {
             let n = first + i;
             let (path, star_path) = (f.path.clone(), f.path.clone());
             let group: SharedString = format!("welcome-folder-{n}").into();
-            let tip: SharedString = format!("{} · {}", f.path, t(T::WelcomeCdTip)).into();
+            let tip: SharedString = format!("{}\n{}", f.path, t(T::WelcomeCdTip)).into();
+            let number = (n < 9).then(|| format!("Alt+{}", n + 1));
             h_flex()
                 .id(("welcome-folder", n))
                 .group(group.clone())
@@ -308,19 +350,35 @@ impl Workspace {
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .on_click(cx.listener(move |this, _, window, cx| this.welcome_cd(id, &path, window, cx)))
+                .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                    if ev.modifiers().control {
+                        this.welcome_open_new(id, &path, window, cx);
+                    } else {
+                        this.welcome_cd(id, &path, window, cx);
+                    }
+                }))
                 .child(
                     Icon::new(IconName::Folder)
                         .size(px(16.))
                         .flex_shrink_0()
                         .text_color(accent),
                 )
-                .child(ellipsis(f.name.clone()).flex_1())
+                .child(ellipsis(f.name.clone()).flex_1().min_w(px(72.)))
                 .children(
                     f.branch
                         .clone()
-                        .map(|b| ellipsis(b).max_w(px(110.)).text_size(px(12.)).text_color(muted)),
+                        .map(|b| ellipsis(b).max_w(px(90.)).text_size(px(12.)).text_color(muted)),
                 )
+                // El atajo, tenue; se ve fuerte al pasar el mouse.
+                .children(number.map(|keys| {
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(10.5))
+                        .text_color(muted)
+                        .opacity(0.55)
+                        .group_hover(group.clone(), |s| s.opacity(1.))
+                        .child(keys)
+                }))
                 .child(
                     div()
                         .id(("welcome-folder-star", n))

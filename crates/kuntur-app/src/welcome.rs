@@ -149,6 +149,8 @@ pub enum KeyEffect {
     Dismiss,
     /// Atajo de Kuntur (Ctrl+Shift+…, Ctrl+Tab, Ctrl+1…9, la acoplada…): la bienvenida se queda.
     Keep,
+    /// Alt+1…9: ir a la carpeta n.º `n` de la tarjeta (desde 0) y no seguir al shell.
+    Open(usize),
 }
 
 /// Efecto de una tecla (nombre de GPUI: `a`, `enter`, `escape`, `tab`…) con sus modificadores.
@@ -159,6 +161,13 @@ pub fn key_effect(key: &str, mods: Mods) -> KeyEffect {
     }
     if ctrl && shift {
         return KeyEffect::Keep;
+    }
+    if alt
+        && !ctrl
+        && !shift
+        && let Some(n) = key.parse::<usize>().ok().filter(|n| (1..=9).contains(n))
+    {
+        return KeyEffect::Open(n - 1);
     }
     // Ctrl + letra va al programa (Ctrl+C, Ctrl+L…); Ctrl + otra cosa es de Kuntur (Ctrl+Tab,
     // Ctrl+1, Ctrl+`, Ctrl+, Ctrl+= …).
@@ -320,5 +329,11 @@ mod tests {
         assert_eq!(key_effect("`", m("c")), KeyEffect::Keep);
         assert_eq!(key_effect("1", m("c")), KeyEffect::Keep);
         assert_eq!(key_effect(",", m("c")), KeyEffect::Keep);
+        // Alt+1…9 abre una carpeta; Alt+0, Alt+letra o AltGr+número siguen al shell.
+        assert_eq!(key_effect("1", m("a")), KeyEffect::Open(0));
+        assert_eq!(key_effect("9", m("a")), KeyEffect::Open(8));
+        assert_eq!(key_effect("0", m("a")), KeyEffect::Dismiss);
+        assert_eq!(key_effect("b", m("a")), KeyEffect::Dismiss);
+        assert_eq!(key_effect("2", m("ca")), KeyEffect::Dismiss);
     }
 }
