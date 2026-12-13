@@ -127,8 +127,10 @@ mod imp {
     impl UserOnly {
         fn new() -> Option<Self> {
             let sid = current_user_sid()?;
-            // D:P = DACL protegida (no hereda); GA = acceso total; SY = SYSTEM.
-            let sddl = wide(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)"));
+            // D:P = DACL protegida (no hereda); GA = acceso total; SY = SYSTEM. S:(ML;;NW;;;LW) =
+            // etiqueta de integridad BAJA: los ganchos de un agente en modo aislado (`kuntur-sandbox`)
+            // también pueden escribir en el pipe; quién puede abrirlo lo sigue diciendo la DACL.
+            let sddl = wide(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)S:(ML;;NW;;;LW)"));
             let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
             // SAFETY: `sddl` es UTF-16 terminado en 0 y vive durante la llamada; `sd` recibe un
             // descriptor reservado con `LocalAlloc` (se libera en `Drop`); el largo de salida es opcional.

@@ -34,6 +34,7 @@ mod num;
 mod palette_actions;
 mod prompt_editor;
 mod recent_tabs;
+mod sandbox;
 mod sessions;
 mod sidebar;
 mod system_theme;
@@ -111,7 +112,10 @@ gpui_kit::assets::icon_assets!(
         MessageSquarePlus,
         TriangleAlert,
         // Fase 3: compañero de un equipo de agentes bajo su líder (barra lateral).
-        CornerDownRight
+        CornerDownRight,
+        // Modo aislado (Fase 3): candado de la pestaña y "quitar las marcas" en la paleta.
+        Lock,
+        LockOpen
     ]
 );
 

@@ -61,6 +61,8 @@ fn action_icon(action: PaletteAction) -> IconName {
         A::StopWebServers => IconName::Square,
         A::Inbox => IconName::Inbox,
         A::SaveTemplate | A::EditTemplates | A::OpenTemplate(_) => IconName::LayoutTemplate,
+        A::LaunchIsolated(_) => IconName::Lock,
+        A::UnmarkIsolated => IconName::LockOpen,
     }
 }
 

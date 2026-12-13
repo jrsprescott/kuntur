@@ -21,6 +21,8 @@ serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
 # Fase 3 (CLI): errores de los subcomandos (ya lo usa `kuntur-serve`).
 thiserror = "2"
+# `kuntur-hook.exe aislar …`: el envoltorio del modo aislado (Fase 3, ver docs/sandbox.md).
+kuntur-sandbox = { path = "../kuntur-sandbox" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

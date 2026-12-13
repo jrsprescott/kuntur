@@ -105,6 +105,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Fase 3: `aislada = true` abre la sesión en modo aislado en la carpeta de la plantilla.
+        self.sandbox_for_template(template.sandbox, dir.as_deref(), cx);
         let previous = std::mem::replace(&mut self.exact.next_session_dir, dir);
         self.new_session_with(template.shell.clone(), window, cx);
         self.exact.next_session_dir = previous;
@@ -175,7 +177,9 @@ impl Workspace {
         let worktree = self.session_worktree(id).is_some();
         let label = self.tab_label(id, cx);
         let existing: Vec<&str> = self.settings.plantillas.iter().map(|t| t.name.as_str()).collect();
-        let template = templates::from_session(&label, &existing, dir, shell, agent, profile, worktree);
+        let mut template = templates::from_session(&label, &existing, dir, shell, agent, profile, worktree);
+        // Fase 3: la plantilla de una sesión aislada también abre aislada.
+        template.sandbox = self.is_isolated(id);
         let name = template.name.clone();
         self.settings.plantillas.push(template);
         self.persist();

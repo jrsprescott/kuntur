@@ -11,7 +11,7 @@ pub mod theme;
 pub use mcp::{CommandTarget, McpProfileConfig, McpServerConfig, McpTransport, PermissionMode, ShortcutCommand};
 
 pub use settings::{
-    AgentConfig, AgentResumeConfig, GlobalHotkey, GuardMode, Language, NotificationSettings, SessionConfig,
-    SessionTemplate, Settings, SidebarMode, WindowEffect,
+    AgentConfig, AgentResumeConfig, GlobalHotkey, GuardMode, Language, NotificationSettings, SandboxSettings,
+    SessionConfig, SessionTemplate, Settings, SidebarMode, WindowEffect,
 };
 pub use theme::{Rgba8, SyntaxPalette, Theme, ThemeId, builtin};

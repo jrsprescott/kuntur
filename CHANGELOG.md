@@ -37,6 +37,18 @@ Spanish, are in [`docs/plans/`](docs/plans/).
   connection limits, IP blocking after failed attempts, long-poll updates (no polling), and it turns itself off
   after N idle hours (`control_movil_horas`, 2 by default). The switch is never saved. Risks in
   `docs/control-movil.md`.
+- **Isolated mode for agents (experimental, off by default):** Settings → Terminal → "Modo aislado para agentes"
+  (`[aislamiento] activo = true`) adds "Agentes: abrir … aislado" to the palette, and templates get
+  `aislada = true`. The session's shell runs through `kuntur-hook.exe aislar` at Windows **low integrity**: the
+  agent and every child (node, git, PowerShell, MCP servers) can only write to the project folder, the agents'
+  config folders (`~/.claude`, `~/.codex`, OpenCode's) and a temp folder in `LocalLow`; writes anywhere else in
+  the user's disk are denied by Windows. The tab shows a lock. The process tree runs in a Job Object that is
+  killed with the session, with optional memory (1/2/4 GB) and CPU (25/50/75 %) caps. Allowed folders get an
+  inheritable low-integrity label (never a drive root, the home folder itself or system folders); closing the
+  last isolated session of a folder, turning the mode off, or "Aislamiento: quitar las marcas de las carpetas"
+  offers to remove them. Claude Code and OpenCode were tested working isolated (Codex was not installed to
+  test). It does not restrict reading or network access. Details in `docs/sandbox.md`. Kuntur's hook pipe now
+  carries a low-integrity label so isolated agents' hooks still reach it.
 - **Dangerous command guardrail:** Claude Code's `PreToolUse` hook (`kuntur-hook`) now analyzes every Bash /
   PowerShell command before it runs: recursive deletes (`rm -rf`, `Remove-Item -Recurse -Force`, `del /s`, `rd /s`)
   of a drive root, the home or system folders, the whole session folder, paths outside the session folder or

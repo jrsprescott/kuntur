@@ -41,6 +41,8 @@ kuntur-complete = { path = "../kuntur-complete" }
 # Fase 3: tmux mínimo para los agent teams de Claude Code (protocolo y parseo) y control desde el celular.
 kuntur-tmux = { path = "../kuntur-tmux" }
 kuntur-remote = { path = "../kuntur-remote" }
+# Modo aislado para agentes (Fase 3, experimental): ver docs/sandbox.md.
+kuntur-sandbox = { path = "../kuntur-sandbox" }
 gpui-kit = { workspace = true }
 smol = { workspace = true }
 sysinfo = { workspace = true }

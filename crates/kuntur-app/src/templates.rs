@@ -89,6 +89,7 @@ pub fn clean(t: &SessionTemplate) -> SessionTemplate {
             .collect(),
         worktree: t.worktree,
         profile: opt(&t.profile),
+        sandbox: t.sandbox,
     }
 }
 
@@ -124,6 +125,7 @@ pub fn from_session(
         commands: Vec::new(),
         worktree,
         profile,
+        sandbox: false,
     });
     SessionTemplate {
         name: unique_name(&t.name, existing),
@@ -207,6 +209,7 @@ mod tests {
             commands: vec!["git pull".into(), "   ".into(), " npm install ".into()],
             worktree: true,
             profile: Some(String::new()),
+            sandbox: true,
         }
     }
 
@@ -256,6 +259,7 @@ mod tests {
         assert_eq!(t.shell, None);
         assert_eq!(t.profile, None);
         assert_eq!(t.commands, vec!["git pull", "npm install"]);
+        assert!(t.sandbox, "limpiar conserva el modo aislado");
         assert!(t.worktree);
         let sin_nombre = clean(&SessionTemplate::default());
         assert_eq!(sin_nombre.name, "Plantilla");

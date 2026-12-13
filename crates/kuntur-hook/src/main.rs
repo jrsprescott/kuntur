@@ -211,6 +211,11 @@ fn cli_main(args: &[String]) -> i32 {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // `kuntur-hook.exe aislar …`: el envoltorio del modo aislado (no es un gancho: sale con el código
+    // del programa aislado). Ver docs/sandbox.md.
+    if args.first().is_some_and(|a| a == kuntur_sandbox::SUBCOMMAND) {
+        std::process::exit(kuntur_sandbox::cli_main(&args[1..]));
+    }
     if args.first().is_some_and(|a| cli::is_cli(a)) {
         std::process::exit(cli_main(&args));
     }

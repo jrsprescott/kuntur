@@ -83,6 +83,8 @@
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 5 -Inbox -Panel full -Out target\smoke-bandeja.png
 .EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Sandbox -WaitSec 12 -Out target\smoke-aislado.png
+.EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -PaletteActions 0 -Out target\smoke-paleta-acciones.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -Cli -Commands 'cls','& $env:KUNTUR_CLI badge --text tests --color verde','& $env:KUNTUR_CLI notify --title Compilacion "Pruebas sinteticas terminadas"','& $env:KUNTUR_CLI list' -Out target\smoke-cli.png
@@ -217,6 +219,10 @@ param(
     # Fase 2: bandeja de atención abierta a los 3 s, con actividad SINTÉTICA en las 5 primeras sesiones
     # (una pide permiso, una sin leer, una trabajando, una "En revisión" y una "Hecho"). Usar -Sessions 5.
     [switch]$Inbox,
+    # Fase 3: modo aislado. A los 3 s abre una sesión aislada en una carpeta SINTÉTICA
+    # (%TEMP%\kuntur-smoke-aislado\tienda-web) que prueba escribir dentro y fuera; al terminar se
+    # quita la marca de la carpeta. Usar con -WaitSec 12 (la primera vez marca la carpeta).
+    [switch]$Sandbox,
     # Fase 2: paleta con el panel de acciones (Ctrl+K) abierto sobre la fila n (0 = la primera), después
     # de los comandos; con -PaletteQuery, sobre lo filtrado. Carpetas SINTÉTICAS en memoria.
     [string]$PaletteActions = '',
@@ -564,6 +570,14 @@ if ($PromptHover) {
 if ($CtrlTab) { $smokeEnv.KUNTUR_SMOKE_CTRL_TAB = '1' }
 if ($Templates) { $smokeEnv.KUNTUR_SMOKE_TEMPLATES = $Templates }
 if ($Inbox) { $smokeEnv.KUNTUR_SMOKE_INBOX = '1' }
+$sandboxDir = $null
+if ($Sandbox) {
+    $sandboxDir = Join-Path $env:TEMP 'kuntur-smoke-aislado\tienda-web'
+    New-Item -ItemType Directory -Force -Path (Join-Path $sandboxDir 'src') | Out-Null
+    Set-Content (Join-Path $sandboxDir 'package.json') '{ "name": "tienda-web", "private": true }'
+    Set-Content (Join-Path $sandboxDir 'src\index.js') 'console.log("hola")'
+    $smokeEnv.KUNTUR_SMOKE_SANDBOX = $sandboxDir
+}
 if ($PaletteActions) { $smokeEnv.KUNTUR_SMOKE_PALETTE_ACTIONS = $PaletteActions }
 if ($AgentTeam) { $smokeEnv.KUNTUR_SMOKE_TMUX = '1' }
 $mobileUrlFile = Join-Path $root 'target\smoke-movil-url.txt'
@@ -697,6 +711,12 @@ if ($Measure) {
 }
 $p.Refresh(); $ram = [Math]::Round($p.WorkingSet64 / 1MB)
 Stop-Process -Id $p.Id -Force
+if ($sandboxDir) {
+    # La carpeta sintética vuelve a la integridad de siempre y se borra (con su registro).
+    Start-Sleep -Milliseconds 500
+    & (Join-Path $release 'kuntur-hook.exe') aislar --quitar $sandboxDir
+    Remove-Item -Recurse -Force (Split-Path $sandboxDir) -ErrorAction SilentlyContinue
+}
 "Captura: $Out"
 "RAM de Kuntur: $ram MB (máximo $MaxRamMB MB)"
 if ($ram -gt $MaxRamMB) { throw "RAM por encima del objetivo: $ram MB" }

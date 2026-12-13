@@ -59,6 +59,8 @@ pub(super) enum ToastAction {
         session: u64,
         docked: bool,
     },
+    /// Quitar las marcas del modo aislado de las carpetas que ya no se usan (Fase 3).
+    UnmarkIsolated,
     Dismiss,
 }
 
@@ -492,6 +494,7 @@ impl Workspace {
                     self.send_output_to_agent(session, docked, &block, window, cx);
                 }
             }
+            Some(ToastAction::UnmarkIsolated) => self.unmark_isolated(cx),
             Some(ToastAction::Dismiss) | None => {}
         }
         self.schedule_toasts(cx);

@@ -266,3 +266,42 @@ fn encuentra_las_instancias_abiertas() {
     drop(server);
     assert!(!kuntur_hook::instances().contains(&fake));
 }
+
+/// Modo aislado (Fase 3): el gancho de un agente con integridad baja (`kuntur-hook.exe aislar`)
+/// también llega al pipe, que lleva la etiqueta de integridad baja.
+#[test]
+fn el_gancho_de_un_agente_aislado_llega() {
+    use std::process::Command;
+    let name = unique("aislado");
+    let (tx, rx) = mpsc::channel();
+    let _server = PipeServer::start(&name, move |m| tx.send(m).unwrap()).unwrap();
+    // Sin espacios en las rutas: `cmd /c` no entiende comillas escapadas.
+    let dir = std::env::temp_dir().join(format!("kuntur-gancho-aislado-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("in.json");
+    std::fs::write(&input, r#"{"hook_event_name":"Stop"}"#).unwrap();
+    let hook = env!("CARGO_BIN_EXE_kuntur-hook");
+    let script = format!("{hook} < {}", input.display());
+    let status = Command::new(hook)
+        .args([
+            "aislar",
+            "--escribir",
+            &dir.display().to_string(),
+            "--",
+            "cmd.exe",
+            "/d",
+            "/c",
+            &script,
+        ])
+        .env("KUNTUR_PIPE", &name)
+        .env("KUNTUR_SESSION", "k9")
+        .status()
+        .unwrap();
+    let _ = Command::new(hook)
+        .args(["aislar", "--quitar", &dir.display().to_string()])
+        .status();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success());
+    let e = &decode(&rx.recv_timeout(Duration::from_secs(5)).unwrap())[0];
+    assert_eq!((e.pane.as_str(), e.kind), ("k9", EventKind::Stop));
+}
