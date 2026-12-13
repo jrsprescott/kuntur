@@ -769,6 +769,11 @@ pub(super) enum TabItem {
     Rename,
     MoveLeft,
     MoveRight,
+    /// Fase 2: plantillas de sesión y bandeja de atención.
+    SaveTemplate,
+    MarkReview,
+    MarkDone,
+    MarkUnread,
     Close,
 }
 
@@ -780,6 +785,10 @@ impl TabItem {
             Self::Rename => (T::TabRename, IconName::Pencil, None),
             Self::MoveLeft => (T::TabMoveLeft, IconName::ArrowLeft, Some(t(T::TabMoveLeftKey))),
             Self::MoveRight => (T::TabMoveRight, IconName::ArrowRight, Some(t(T::TabMoveRightKey))),
+            Self::SaveTemplate => (T::TemplateSave, IconName::LayoutTemplate, None),
+            Self::MarkReview => (T::InboxMarkReview, IconName::Eye, None),
+            Self::MarkDone => (T::InboxMarkDone, IconName::CheckCheck, None),
+            Self::MarkUnread => (T::InboxMarkUnread, IconName::Mail, None),
             Self::Close => (T::TabClose, IconName::Close, Some("Ctrl+Shift+W")),
         }
     }
@@ -792,6 +801,13 @@ pub(super) struct TabMenu {
 }
 
 impl Workspace {
+    /// Abre el menú de la sesión `id` (clic derecho en su pestaña o en su fila de la barra lateral).
+    pub(super) fn open_tab_menu(&mut self, id: u64, position: Point<Pixels>, cx: &mut Context<Self>) {
+        self.tab_menu = Some(TabMenu { id, position });
+        self.menu_nav = crate::menu_nav::MenuNav::default();
+        cx.notify();
+    }
+
     /// Prueba de humo (`-TabMenu`): el menú de la pestaña activa, abierto bajo ella.
     pub(super) fn smoke_tab_menu(&mut self) {
         if let Some(id) = self.sessions.active_id() {
@@ -825,6 +841,10 @@ impl Workspace {
             items.push(Some(TabItem::MoveRight));
         }
         items.push(None);
+        items.push(Some(TabItem::SaveTemplate));
+        items.push(None);
+        items.extend([TabItem::MarkReview, TabItem::MarkDone, TabItem::MarkUnread].map(Some));
+        items.push(None);
         items.push(Some(TabItem::Close));
         items
     }
@@ -839,6 +859,10 @@ impl Workspace {
             TabItem::Rename => self.start_rename(id, window, cx),
             TabItem::MoveLeft => self.shift_session(id, -1, cx),
             TabItem::MoveRight => self.shift_session(id, 1, cx),
+            TabItem::SaveTemplate => self.save_session_as_template(id, cx),
+            TabItem::MarkReview => self.inbox_toggle_mark(id, crate::inbox::Mark::Review, cx),
+            TabItem::MarkDone => self.inbox_toggle_mark(id, crate::inbox::Mark::Done, cx),
+            TabItem::MarkUnread => self.inbox_mark_unread(id, cx),
             TabItem::Close => self.request_close_session(id, window, cx),
         }
         cx.notify();
@@ -860,6 +884,10 @@ impl Workspace {
                 let mut row = Row::new(("tab-menu-item", n), crate::i18n::t(label)).icon(icon);
                 if let Some(hint) = hint {
                     row = row.hint(hint);
+                }
+                // La marca de la bandeja que ya tiene la sesión (elegirla otra vez la quita).
+                if self.inbox_item_marked(menu.id, item) {
+                    row = row.hint("✓");
                 }
                 row.tracked(self.menu_nav.is_selected(n))
                     .render(c)

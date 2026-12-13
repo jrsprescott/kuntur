@@ -442,6 +442,13 @@ impl Workspace {
                     )
                 } else if attention {
                     Some(div().size(px(7.)).flex_shrink_0().rounded_full().bg(c.warn))
+                } else if self.inbox_unread(id) {
+                    // Fase 2: "Marcar como no leído".
+                    Some(div().size(px(7.)).flex_shrink_0().rounded_full().bg(if selected {
+                        white()
+                    } else {
+                        c.accent
+                    }))
                 } else {
                     None
                 };
@@ -459,6 +466,14 @@ impl Workspace {
                         selected,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| this.activate(id, window, cx)))
+                    // Fase 2: el mismo menú que la pestaña (plantilla, bandeja, cerrar…).
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.open_tab_menu(id, ev.position, cx);
+                        }),
+                    )
                     .when_some(tip, |this, tip| {
                         this.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     })
@@ -482,7 +497,7 @@ impl Workspace {
             .collect()
     }
 
-    /// "N esperando" junto al título de Agentes: clic muestra solo esos (otra vez, todos).
+    /// "N esperando" junto al título de Agentes: clic abre la bandeja de atención (Fase 2).
     fn waiting_chip(&self, rows: &[AgentRow], cx: &mut Context<Self>) -> Option<AnyElement> {
         let c = &self.colors;
         let n = counts(rows)[1];
@@ -506,10 +521,15 @@ impl Workspace {
                     let bg = c.warn.opacity(0.15);
                     move |s| s.bg(bg)
                 })
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .tooltip(|window, cx| Tooltip::new(t(T::InboxTip)).build(window, cx))
+                .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.agent_filter = if on { AgentFilter::All } else { AgentFilter::Waiting };
-                    cx.notify();
+                    if on {
+                        this.agent_filter = AgentFilter::All;
+                        cx.notify();
+                    } else {
+                        this.open_inbox(window, cx);
+                    }
                 }))
                 .child(format!("{n} {}", t(T::SideOnlyWaiting)))
                 .into_any_element(),
@@ -831,7 +851,7 @@ impl Workspace {
 
     /// Clic en una carpeta: la sesión local que ya está ahí (primero la activa) o una nueva en ella.
     /// Si la carpeta ya no existe, sale de las recientes.
-    fn open_folder(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_folder(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.sessions.active_id();
         let mut local: Vec<(u64, String)> = self
             .sessions
