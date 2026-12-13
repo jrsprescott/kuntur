@@ -466,7 +466,7 @@ impl Workspace {
                         selected,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| this.activate(id, window, cx)))
-                    // Fase 2: el mismo menú que la pestaña (plantilla, bandeja, cerrar…).
+                    // Fase 2: el mismo menú que la pestaña (plantilla, bandeja, worktree, PR, cerrar…).
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
@@ -480,6 +480,7 @@ impl Workspace {
                     .children(marks)
                     // Fase 2: prompts en cola de la sesión.
                     .children(self.prompt_queue_mark(id, selected))
+                    .children(self.pr_chip(id, selected, cx))
                     .children(trailing)
                     .into_any_element(),
                 )

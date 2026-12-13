@@ -85,6 +85,8 @@ enum DiffSource {
     Git,
     /// Contra la versión que se vio antes de la última recarga.
     Previous,
+    /// Todo el worktree contra su rama base (Fase 2, mejora 10).
+    Branch,
 }
 
 struct DiffView {
@@ -148,6 +150,8 @@ enum TabSource {
         url: String,
         title: Option<String>,
     },
+    /// Cambios de un worktree contra su rama base (Fase 2, mejora 10).
+    Changes(crate::worktree_flow::WtInfo),
 }
 
 struct PreviewTab {
@@ -174,6 +178,15 @@ impl PreviewTab {
     fn file(&self) -> Option<&Path> {
         match &self.source {
             TabSource::File(path) => Some(path),
+            TabSource::Page { .. } | TabSource::Changes(_) => None,
+        }
+    }
+
+    /// Carpeta o archivo al que pertenece el diff (para mandar sus comentarios al agente de ahí).
+    fn diff_place(&self) -> Option<PathBuf> {
+        match &self.source {
+            TabSource::File(path) => Some(path.clone()),
+            TabSource::Changes(wt) => Some(wt.path.clone()),
             TabSource::Page { .. } => None,
         }
     }
@@ -183,6 +196,7 @@ impl PreviewTab {
         match &self.source {
             TabSource::Page { url, .. } => Some(url.clone()),
             TabSource::File(_) => self.web_file.as_deref().map(kuntur_preview::file_url),
+            TabSource::Changes(_) => None,
         }
     }
 
@@ -201,6 +215,11 @@ impl PreviewTab {
                 .clone()
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| kuntur_preview::page_label(url)),
+            TabSource::Changes(wt) => format!(
+                "{} {}",
+                crate::i18n::t(crate::i18n::T::WtChangesTab),
+                wt.base.as_deref().unwrap_or("?")
+            ),
         }
     }
 
@@ -209,6 +228,7 @@ impl PreviewTab {
         match &self.source {
             TabSource::File(path) => path.display().to_string(),
             TabSource::Page { url, .. } => url.clone(),
+            TabSource::Changes(wt) => format!("{} · {}", wt.path.display(), wt.branch),
         }
     }
 }
@@ -656,6 +676,7 @@ impl Workspace {
             return;
         }
         let tab = self.preview.tabs.remove(i);
+        self.forget_notes(tab.id);
         if let (Some(w), Some(path)) = (self.preview.watcher.as_mut(), tab.file()) {
             w.unwatch(path);
         }
@@ -694,12 +715,120 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Abre (o recalcula) la pestaña con los cambios del worktree contra su rama base.
+    pub(super) fn open_changes(
+        &mut self,
+        wt: crate::worktree_flow::WtInfo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let existing = self
+            .preview
+            .tabs
+            .iter()
+            .position(|t| matches!(&t.source, TabSource::Changes(w) if w.path == wt.path));
+        let id = if let Some(i) = existing {
+            self.preview.active = i;
+            self.preview.tabs[i].source = TabSource::Changes(wt);
+            self.preview.tabs[i].id
+        } else {
+            self.preview.next_id += 1;
+            let id = self.preview.next_id;
+            self.preview.tabs.push(PreviewTab {
+                source: TabSource::Changes(wt),
+                kind: FileKind::Text,
+                state: TabState::Loading,
+                id,
+                version: 0,
+                line: None,
+                diff_mode: true,
+                diff: None,
+                previous: None,
+                web_file: None,
+                temp_pdf: None,
+            });
+            self.preview.active = self.preview.tabs.len() - 1;
+            id
+        };
+        self.compute_diff(id, window, cx);
+        self.sync_web(window, cx);
+        cx.notify();
+    }
+
+    /// `git diff` del worktree contra su base, en segundo plano.
+    fn compute_changes(id: u64, wt: crate::worktree_flow::WtInfo, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { crate::worktree_flow::branch_diff(&wt).map(|out| parse_unified(&out)) })
+                .await;
+            let _ = this.update_in(cx, |w, window, cx| {
+                let Some(i) = w.tab_index(id) else {
+                    return;
+                };
+                match result {
+                    Ok(lines) => {
+                        w.preview.tabs[i].state = TabState::Loading;
+                        w.set_diff(i, Some(DiffSource::Branch), lines, window, cx);
+                    }
+                    Err(e) => {
+                        w.preview.tabs[i].state =
+                            TabState::Error(format!("{}: {e}", crate::i18n::t(crate::i18n::T::WtDiffFailed)));
+                        w.preview.tabs[i].diff = None;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Guarda el diff calculado de la pestaña `i`; los comentarios buscan su línea en él.
+    fn set_diff(
+        &mut self,
+        i: usize,
+        source: Option<DiffSource>,
+        lines: Vec<DiffLine>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tab = &mut self.preview.tabs[i];
+        let (id, fallback) = (tab.id, tab.label());
+        tab.diff = Some(DiffView {
+            source: source.filter(|_| !lines.is_empty()),
+            stats: DiffStats::of(&lines),
+            lines: Rc::from(lines),
+        });
+        let lines = tab.diff.as_ref().map_or_else(|| Rc::from([]), |d| Rc::clone(&d.lines));
+        self.relocate_notes(id, &lines, &fallback);
+        self.smoke_notes(id, &lines, &fallback, window, cx);
+    }
+
+    /// Clic en la fila `row` del diff de la pestaña `id`: caja de comentario (si la fila es una
+    /// línea de código).
+    fn note_click(&mut self, id: u64, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab_index(id).map(|i| &self.preview.tabs[i]) else {
+            return;
+        };
+        let Some(d) = &tab.diff else {
+            return;
+        };
+        if let Some(anchor) = crate::diff_comments::anchor_at(&d.lines, row, &tab.label()) {
+            self.open_note(id, row, anchor, window, cx);
+        }
+    }
+
     /// `git diff` del archivo; si no hay cambios en git, contra la versión que se vio antes.
     fn compute_diff(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.tab_index(id) else {
             return;
         };
         let tab = &self.preview.tabs[i];
+        if let TabSource::Changes(wt) = &tab.source {
+            let wt = wt.clone();
+            Self::compute_changes(id, wt, window, cx);
+            return;
+        }
         let Some(path) = tab.file().map(Path::to_path_buf) else {
             return;
         };
@@ -721,14 +850,10 @@ impl Workspace {
                     }
                 })
                 .await;
-            let _ = this.update(cx, |w, cx| {
+            let _ = this.update_in(cx, |w, window, cx| {
                 if let Some(i) = w.tab_index(id) {
                     let (source, lines) = view;
-                    w.preview.tabs[i].diff = Some(DiffView {
-                        source: source.filter(|_| !lines.is_empty()),
-                        stats: DiffStats::of(&lines),
-                        lines: Rc::from(lines),
-                    });
+                    w.set_diff(i, source, lines, window, cx);
                     cx.notify();
                 }
             });
@@ -931,6 +1056,7 @@ impl Workspace {
             && !self.connections.open
             && !self.mcp.open
             && !self.exact.installer_open()
+            && !self.wt.confirm_open()
             && self.palette.is_none()
             && !self.inbox.open
             && self.preview.link_menu.is_none()
@@ -1002,7 +1128,7 @@ impl Workspace {
                             .min_h_0()
                             .w_full()
                             .overflow_hidden()
-                            .child(self.render_preview_body()),
+                            .child(self.render_preview_body(cx)),
                     ),
             )
             .into_any_element()
@@ -1086,6 +1212,7 @@ impl Workspace {
         let path = match &tab.source {
             TabSource::File(path) => path.clone(),
             TabSource::Page { url, .. } => return self.render_page_toolbar(url, cx),
+            TabSource::Changes(wt) => return self.render_changes_toolbar(wt, tab.id, cx),
         };
         let shown = kuntur_files::display_path(&path, self.home.as_deref());
         let textual = tab.kind.is_textual();
@@ -1146,6 +1273,53 @@ impl Workspace {
             .child(
                 icon_button("preview-reveal", IconName::FolderOpen, &c, "Mostrar en carpeta")
                     .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&p2))),
+            )
+            .child(
+                icon_button("preview-close-all", IconName::Close, &c, "Cerrar la vista previa")
+                    .on_click(cx.listener(|this, _, window, cx| this.close_all_tabs(window, cx))),
+            )
+            .into_any_element()
+    }
+
+    /// Barra de los cambios de un worktree: rama → base, recalcular, abrir la carpeta y cerrar.
+    fn render_changes_toolbar(&self, wt: &crate::worktree_flow::WtInfo, id: u64, cx: &mut Context<Self>) -> AnyElement {
+        let c = self.colors.clone();
+        let shown = format!(
+            "{} → {}  ·  {}",
+            wt.branch,
+            wt.base.as_deref().unwrap_or("?"),
+            kuntur_files::display_path(&wt.path, self.home.as_deref())
+        );
+        let folder = wt.path.clone();
+        h_flex()
+            .h(px(TOOLBAR))
+            .flex_shrink_0()
+            .w_full()
+            .pl(px(10.))
+            .pr(px(4.))
+            .gap(px(4.))
+            .items_center()
+            .border_b_1()
+            .border_color(c.border)
+            .text_size(px(11.5))
+            .text_color(c.muted)
+            .child(Icon::new(IconName::GitCompare).size(px(13.)).flex_shrink_0())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(shown),
+            )
+            .child(
+                icon_button("changes-reload", IconName::RefreshCw, &c, "Recalcular")
+                    .on_click(cx.listener(move |this, _, window, cx| this.compute_diff(id, window, cx))),
+            )
+            .child(
+                icon_button("changes-reveal", IconName::FolderOpen, &c, "Mostrar en carpeta")
+                    .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&folder))),
             )
             .child(
                 icon_button("preview-close-all", IconName::Close, &c, "Cerrar la vista previa")
@@ -1222,7 +1396,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn render_preview_body(&self) -> AnyElement {
+    fn render_preview_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = self.colors.clone();
         let Some(tab) = self.preview.active_tab() else {
             return div().into_any_element();
@@ -1239,6 +1413,17 @@ impl Workspace {
                 .child(text)
                 .into_any_element()
         };
+        if let TabSource::Changes(wt) = &tab.source {
+            return match (&tab.diff, &tab.state) {
+                (None, TabState::Error(e)) => message(e.clone(), &c),
+                (None, _) => message("Calculando cambios…".into(), &c),
+                (Some(d), _) if d.source.is_none() => message(
+                    format!("Sin cambios contra {}.", wt.base.as_deref().unwrap_or("la rama base")),
+                    &c,
+                ),
+                (Some(d), _) => self.render_diff(tab, d, &c, cx),
+            };
+        }
         if tab.diff_mode && tab.kind.is_textual() {
             return match &tab.diff {
                 None => message("Calculando cambios…".into(), &c),
@@ -1246,7 +1431,7 @@ impl Workspace {
                     "Sin cambios: el archivo no tiene cambios en git y no cambió desde que se abrió.".into(),
                     &c,
                 ),
-                Some(d) => self.render_diff(tab.id, d, &c),
+                Some(d) => self.render_diff(tab, d, &c, cx),
             };
         }
         match &tab.state {
@@ -1374,47 +1559,102 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// Diff a colores: verde las agregadas, rojo las quitadas, números de línea viejo | nuevo.
-    fn render_diff(&self, id: u64, d: &DiffView, c: &UiColors) -> AnyElement {
-        let lines = Rc::clone(&d.lines);
-        let (muted, text, accent) = (c.muted, c.text, c.accent);
+    /// Diff a colores: verde las agregadas, rojo las quitadas, números de línea viejo | nuevo. Clic
+    /// en una línea: comentarla (Fase 2, mejora 9); debajo, los comentarios y "Enviar al agente".
+    fn render_diff(&self, tab: &PreviewTab, d: &DiffView, c: &UiColors, cx: &mut Context<Self>) -> AnyElement {
+        let id = tab.id;
+        let source = match d.source {
+            Some(DiffSource::Git) => "git diff (contra HEAD)".to_string(),
+            Some(DiffSource::Branch) => match &tab.source {
+                TabSource::Changes(wt) => format!("git diff contra {}", wt.base.as_deref().unwrap_or("?")),
+                _ => "git diff".to_string(),
+            },
+            _ => "contra la versión anterior que se vio".to_string(),
+        };
+        let list = uniform_list(
+            ("preview-diff", id),
+            d.lines.len(),
+            cx.processor(move |this: &mut Self, range: std::ops::Range<usize>, _window, cx| {
+                this.diff_rows(id, range, cx)
+            }),
+        )
+        .flex_1()
+        .min_h_0();
+        v_flex()
+            .size_full()
+            .child(
+                div()
+                    .px(px(10.))
+                    .py(px(4.))
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child(format!("{source} · +{} −{}", d.stats.added, d.stats.removed)),
+            )
+            .child(list)
+            .child(self.render_notes_panel(id, tab.diff_place(), cx))
+            .into_any_element()
+    }
+
+    /// Filas visibles del diff de la pestaña `id` (lista virtual).
+    fn diff_rows(&self, id: u64, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(lines) = self
+            .tab_index(id)
+            .and_then(|i| self.preview.tabs[i].diff.as_ref())
+            .map(|d| Rc::clone(&d.lines))
+        else {
+            return Vec::new();
+        };
+        let c = &self.colors;
+        let (muted, text, accent, hover) = (c.muted, c.text, c.accent, c.hover);
         let added: Hsla = rgb(0x3fb950).into();
         let removed: Hsla = rgb(0xf85149).into();
-        let mono = self.mono_font.clone();
         let size = px((self.settings.font_size - 1.0).max(9.0));
         let row_h = (size * 1.45).round();
-        let source = match d.source {
-            Some(DiffSource::Git) => "git diff (contra HEAD)",
-            _ => "contra la versión anterior que se vio",
-        };
-        let count = lines.len();
-        let list = uniform_list(("preview-diff", id), count, move |range, _, _| {
-            range
-                .map(|i| {
-                    let l = &lines[i];
-                    let num = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
-                    let (bg, fg, sign) = match l.kind {
-                        DiffLineKind::Added => (Some(added.opacity(0.16)), text, "+"),
-                        DiffLineKind::Removed => (Some(removed.opacity(0.16)), text, "−"),
-                        DiffLineKind::Hunk => (Some(accent.opacity(0.10)), accent, ""),
-                        DiffLineKind::Meta | DiffLineKind::NoNewline => (None, muted, ""),
-                        DiffLineKind::Context => (None, text, " "),
-                    };
-                    let sign_color = match l.kind {
-                        DiffLineKind::Added => added,
-                        DiffLineKind::Removed => removed,
-                        _ => muted,
-                    };
+        let draft = self.note_draft_row(id);
+        range
+            .filter_map(|i| {
+                let l = lines.get(i)?;
+                let num = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
+                let (bg, fg, sign) = match l.kind {
+                    DiffLineKind::Added => (Some(added.opacity(0.16)), text, "+"),
+                    DiffLineKind::Removed => (Some(removed.opacity(0.16)), text, "−"),
+                    DiffLineKind::Hunk => (Some(accent.opacity(0.10)), accent, ""),
+                    DiffLineKind::Meta | DiffLineKind::NoNewline => (None, muted, ""),
+                    DiffLineKind::Context => (None, text, " "),
+                };
+                let sign_color = match l.kind {
+                    DiffLineKind::Added => added,
+                    DiffLineKind::Removed => removed,
+                    _ => muted,
+                };
+                let code = matches!(
+                    l.kind,
+                    DiffLineKind::Added | DiffLineKind::Removed | DiffLineKind::Context
+                );
+                let noted = self.note_at(id, i);
+                let editing = draft == Some(i);
+                Some(
                     h_flex()
+                        .id(("diff-row", i))
+                        .relative()
                         .h(row_h)
                         .w_full()
                         .overflow_hidden()
                         .px(px(6.))
                         .gap(px(6.))
-                        .font_family(mono.clone())
+                        .font_family(self.mono_font.clone())
                         .text_size(size)
                         .whitespace_nowrap()
                         .when_some(bg, gpui_kit::Styled::bg)
+                        .when(editing, |d| d.bg(accent.opacity(0.22)))
+                        .when(code && !editing, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
+                        .when(code, |d| {
+                            d.on_click(cx.listener(move |this, _, window, cx| this.note_click(id, i, window, cx)))
+                        })
+                        // Línea comentada: raya de acento a la izquierda y el globo en el margen.
+                        .when(noted || editing, |d| {
+                            d.child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(accent))
+                        })
                         .child(
                             div()
                                 .w(size * 2.6)
@@ -1431,25 +1671,26 @@ impl Workspace {
                                 .text_color(muted)
                                 .child(num(l.new_no)),
                         )
-                        .child(div().w(size * 0.8).flex_shrink_0().text_color(sign_color).child(sign))
+                        .child(
+                            div()
+                                .w(size * 0.9)
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .text_color(sign_color)
+                                .map(|d| {
+                                    if noted || editing {
+                                        d.child(Icon::new(IconName::MessageSquare).size(size * 0.85).text_color(accent))
+                                    } else {
+                                        d.child(sign)
+                                    }
+                                }),
+                        )
                         .child(div().text_color(fg).child(l.text.replace('\t', "    ")))
-                })
-                .collect()
-        })
-        .flex_1()
-        .min_h_0();
-        v_flex()
-            .size_full()
-            .child(
-                div()
-                    .px(px(10.))
-                    .py(px(4.))
-                    .text_size(px(11.))
-                    .text_color(muted)
-                    .child(format!("{source} · +{} −{}", d.stats.added, d.stats.removed)),
-            )
-            .child(list)
-            .into_any_element()
+                        .into_any_element(),
+                )
+            })
+            .collect()
     }
 
     pub(super) fn link_menu_open(&self) -> bool {

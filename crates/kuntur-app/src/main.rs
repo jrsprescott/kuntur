@@ -9,6 +9,7 @@ mod clipboard_image;
 mod close_guard;
 mod command_palette;
 mod connections;
+mod diff_comments;
 mod dock;
 mod file_icons;
 mod file_menu;
@@ -40,6 +41,7 @@ mod usage_format;
 mod welcome;
 mod window_effect;
 mod workspace;
+mod worktree_flow;
 
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -93,7 +95,17 @@ gpui_kit::assets::icon_assets!(
         FolderHeart,
         // Pestañas: ícono de shell y de conexión remota (ver `workspace/title_bar.rs`).
         Terminal,
-        Monitor
+        Monitor,
+        // Fase 2: comentarios en el diff, ciclo del worktree y PR (ver `workspace/worktree_view.rs`).
+        GitCompare,
+        GitMerge,
+        GitPullRequest,
+        GitPullRequestCreate,
+        Archive,
+        Wrench,
+        MessageSquare,
+        MessageSquarePlus,
+        TriangleAlert
     ]
 );
 

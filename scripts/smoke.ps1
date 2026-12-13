@@ -67,6 +67,10 @@
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 4 -Commands 'Start-Sleep 60' -CloseConfirm window -Out target\smoke-cerrar.png
 .EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Worktree -WtDiff -WaitSec 12 -Out target\smoke-diff-comentarios.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 5 -Panel full -Worktree -TabMenu -WaitSec 10 -Out target\smoke-worktree-menu.png
+.EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Welcome -GitStatus -Out target\smoke-git-bienvenida.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 3 -Panel full -GitStatus -Commands 'cls' -Out target\smoke-git-barra.png
@@ -207,6 +211,14 @@ param(
     # Fase 2: paleta con el panel de acciones (Ctrl+K) abierto sobre la fila n (0 = la primera), después
     # de los comandos; con -PaletteQuery, sobre lo filtrado. Carpetas SINTÉTICAS en memoria.
     [string]$PaletteActions = '',
+    # Fase 2 (mejoras 9-11): repos SINTÉTICOS en %TEMP% (un repo, su worktree kuntur/claude-1 y tres
+    # repos en ramas con PR) y estados de PR INVENTADOS (nunca se consulta GitHub). Las sesiones
+    # entran a: worktree, feat/pagos, fix/login, docs/guia y el repo principal.
+    [switch]$Worktree,
+    # Con -Worktree: abre "Ver cambios contra main" con dos comentarios sintéticos (y la caja abierta).
+    [switch]$WtDiff,
+    # Con -Worktree: abre el diálogo de esa acción (archive, merge o squash).
+    [ValidateSet('', 'archive', 'merge', 'squash')][string]$WtConfirm = '',
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Editor de prompt (Fase 2, Ctrl+G): a los 5 s se abre en la primera sesión con este texto (en ASCII:
@@ -471,6 +483,50 @@ if ($GitStatus) {
         $WelcomeFavorites = @($shop)
         $WelcomeFolders = @($api, $blog, $notes)
     }
+}
+if ($Worktree) {
+    $wtRoot = Join-Path $env:TEMP 'kuntur-smoke-wt'
+    if (Test-Path $wtRoot) {
+        # El worktree se registra en el repo: se borra todo junto.
+        Remove-Item $wtRoot -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $wtRoot | Out-Null
+    function Invoke-WtGit([string]$Dir, [string[]]$GitArgs) {
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        & git -C $Dir -c user.name=Kuntur -c user.email=prueba@kuntur.test -c init.defaultBranch=main -c core.autocrlf=false -c commit.gpgsign=false @GitArgs 2>&1 | Out-Null
+        $ErrorActionPreference = $prev
+        if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fallo en $Dir" }
+    }
+    function Set-WtFile([string]$File, [string[]]$Lines) {
+        [System.IO.File]::WriteAllText($File, ($Lines -join "`n") + "`n")
+    }
+    $shopMain = Join-Path $wtRoot 'tienda'
+    Invoke-WtGit $wtRoot @('init', '-q', $shopMain)
+    New-Item -ItemType Directory -Force -Path (Join-Path $shopMain 'src') | Out-Null
+    Set-WtFile (Join-Path $shopMain 'src\carrito.js') @('export function total(items) {', '  let suma = 0;', '  for (const i of items) {', '    suma += i.precio;', '  }', '  return suma;', '}')
+    Set-WtFile (Join-Path $shopMain 'LEEME.md') @('# Tienda', '', 'Demo de prueba de Kuntur.')
+    Invoke-WtGit $shopMain @('add', '.'); Invoke-WtGit $shopMain @('commit', '-q', '-m', 'inicio')
+    $shopWt = Join-Path $wtRoot 'tienda-claude-1'
+    Invoke-WtGit $shopMain @('worktree', 'add', '-q', '-b', 'kuntur/claude-1', $shopWt)
+    Set-WtFile (Join-Path $shopWt 'src\carrito.js') @('export function total(items, cupon) {', '  let suma = 0;', '  for (const i of items) {', '    suma += i.precio * i.cantidad;', '  }', '  if (cupon) {', '    suma = suma * (1 - cupon.descuento);', '  }', '  return Math.round(suma * 100) / 100;', '}')
+    Invoke-WtGit $shopWt @('add', '.'); Invoke-WtGit $shopWt @('commit', '-q', '-m', 'cupones en el carrito')
+    Set-WtFile (Join-Path $shopWt 'src\cupon.js') @('export const CUPONES = {', "  VERANO: { descuento: 0.1 },", '};')
+    $branchRepos = @()
+    foreach ($pair in @(@('pagos', 'feat/pagos'), @('login', 'fix/login'), @('docs', 'docs/guia'))) {
+        $dir = Join-Path $wtRoot $pair[0]
+        Invoke-WtGit $wtRoot @('init', '-q', $dir)
+        Set-WtFile (Join-Path $dir 'LEEME.md') @("# $($pair[0])")
+        Invoke-WtGit $dir @('add', '.'); Invoke-WtGit $dir @('commit', '-q', '-m', 'inicio')
+        Invoke-WtGit $dir @('checkout', '-q', '-b', $pair[1])
+        $branchRepos += $dir
+    }
+    $smokeEnv.KUNTUR_SMOKE_GIT = (@($shopWt) + $branchRepos + @($shopMain)) -join ';'
+    $smokeEnv.KUNTUR_SMOKE_PR = 'kuntur/claude-1=124:pending;feat/pagos=123:failing;fix/login=120:merged;docs/guia=125:ok'
+    if ($WtDiff) {
+        $smokeEnv.KUNTUR_SMOKE_WT_DIFF = '1'
+        $smokeEnv.KUNTUR_SMOKE_DIFF_NOTES = 'Multiplica por la cantidad: falta una prueba para cantidad 0|Redondear en este punto cambia el total: hazlo solo al mostrar el precio'
+    }
+    if ($WtConfirm) { $smokeEnv.KUNTUR_SMOKE_WT_CONFIRM = $WtConfirm }
 }
 if ($Welcome) {
     $smokeEnv.KUNTUR_SMOKE_WELCOME = '1'
