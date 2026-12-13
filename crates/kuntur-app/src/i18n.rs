@@ -538,6 +538,8 @@ texts! {
     PaletteSessions => "SESIONES", "SESSIONS";
     PaletteFolders => "CARPETAS", "FOLDERS";
     PaletteCopied => "Copiado", "Copied";
+    // ── CLI (Fase 3) ──
+    CliNotice => "Aviso de un script", "Script notice";
 }
 
 #[cfg(test)]

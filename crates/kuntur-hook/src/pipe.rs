@@ -3,7 +3,8 @@
 //! - **Servidor** (Kuntur): un hilo espera clientes; cada conexión es un mensaje (el cliente escribe y
 //!   cierra). Escuchan 4 instancias a la vez (ganchos de subagentes en paralelo). La primera
 //!   instancia es exclusiva (otro proceso no puede adueñarse del nombre) y se rechazan clientes
-//!   remotos.
+//!   remotos. Fase 3: el pipe solo admite al usuario actual (y a SYSTEM): la DACL por defecto daba
+//!   lectura a "Todos" y al usuario anónimo, que podían ocupar las instancias.
 //! - **Cliente** (el gancho): abre, escribe y cierra. Si el pipe no existe (Kuntur cerrado) vuelve en
 //!   el acto; si está ocupado reintenta ~1 s como mucho. Nunca se queda colgado.
 
@@ -26,12 +27,20 @@ mod imp {
 
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+        LocalFree,
+    };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
     };
     use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND, ReadFile};
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
         PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
     };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
     use super::MAX_MESSAGE_BYTES;
 
@@ -55,14 +64,112 @@ mod imp {
         }
     }
 
-    fn create(name: &[u16], first: bool) -> io::Result<Instance> {
+    /// Handle de un token (se cierra al soltarlo).
+    struct Token(HANDLE);
+
+    impl Drop for Token {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` es el token que abrió `OpenProcessToken` con éxito; solo se cierra aquí.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+
+    /// SID del usuario del proceso en texto (`S-1-5-21-…`).
+    fn current_user_sid() -> Option<String> {
+        let mut token: HANDLE = std::ptr::null_mut();
+        // SAFETY: pseudo-handle del proceso actual; no hay que cerrarlo y siempre es válido.
+        let process = unsafe { GetCurrentProcess() };
+        // SAFETY: `token` es un HANDLE válido para la salida; `process` es el pseudo-handle propio.
+        if unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) } == 0 {
+            return None;
+        }
+        let token = Token(token);
+        let mut len = 0u32;
+        // SAFETY: con búfer nulo y largo 0 solo devuelve en `len` el tamaño necesario.
+        unsafe { GetTokenInformation(token.0, TokenUser, std::ptr::null_mut(), 0, &raw mut len) };
+        if (len as usize) < std::mem::size_of::<TOKEN_USER>() {
+            return None;
+        }
+        // Búfer de u64: alineado de sobra para `TOKEN_USER` (punteros).
+        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+        // SAFETY: `buf` tiene al menos `len` bytes escribibles y vive durante la llamada.
+        let ok = unsafe { GetTokenInformation(token.0, TokenUser, buf.as_mut_ptr().cast(), len, &raw mut len) };
+        if ok == 0 {
+            return None;
+        }
+        // SAFETY: `GetTokenInformation(TokenUser)` escribió un `TOKEN_USER` al principio de `buf`,
+        // que está alineado (u64) y sigue vivo; el SID al que apunta está dentro del mismo búfer.
+        let sid = unsafe { (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+        let mut text: *mut u16 = std::ptr::null_mut();
+        // SAFETY: `sid` es el SID válido del token (vive en `buf`); `text` recibe un puntero que
+        // reserva el sistema con `LocalAlloc`.
+        if unsafe { ConvertSidToStringSidW(sid, &raw mut text) } == 0 || text.is_null() {
+            return None;
+        }
+        let mut n = 0usize;
+        // SAFETY: `text` es una cadena UTF-16 terminada en 0 (contrato de `ConvertSidToStringSidW`);
+        // se lee hasta el 0.
+        while unsafe { *text.wrapping_add(n) } != 0 {
+            n += 1;
+        }
+        // SAFETY: los `n` u16 anteriores al 0 son parte de la misma cadena, viva hasta `LocalFree`.
+        let sid_text = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, n) });
+        // SAFETY: `text` lo reservó `ConvertSidToStringSidW` con `LocalAlloc` y no se usa más.
+        unsafe { LocalFree(text.cast()) };
+        Some(sid_text)
+    }
+
+    /// Descriptor de seguridad "solo el usuario actual y SYSTEM" (se libera al soltarlo).
+    struct UserOnly(PSECURITY_DESCRIPTOR);
+
+    impl UserOnly {
+        fn new() -> Option<Self> {
+            let sid = current_user_sid()?;
+            // D:P = DACL protegida (no hereda); GA = acceso total; SY = SYSTEM.
+            let sddl = wide(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)"));
+            let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+            // SAFETY: `sddl` es UTF-16 terminado en 0 y vive durante la llamada; `sd` recibe un
+            // descriptor reservado con `LocalAlloc` (se libera en `Drop`); el largo de salida es opcional.
+            let ok = unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    sddl.as_ptr(),
+                    SDDL_REVISION_1,
+                    &raw mut sd,
+                    std::ptr::null_mut(),
+                )
+            };
+            (ok != 0 && !sd.is_null()).then_some(Self(sd))
+        }
+
+        fn attributes(&self) -> SECURITY_ATTRIBUTES {
+            SECURITY_ATTRIBUTES {
+                nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(u32::MAX),
+                lpSecurityDescriptor: self.0,
+                bInheritHandle: 0,
+            }
+        }
+    }
+
+    impl Drop for UserOnly {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` lo reservó `ConvertStringSecurityDescriptorToSecurityDescriptorW` con
+            // `LocalAlloc` y solo se libera aquí.
+            unsafe { LocalFree(self.0.cast()) };
+        }
+    }
+
+    fn create(name: &[u16], first: bool, security: Option<&UserOnly>) -> io::Result<Instance> {
         let mut open = PIPE_ACCESS_INBOUND;
         if first {
             open |= FILE_FLAG_FIRST_PIPE_INSTANCE;
         }
         let mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
-        // SAFETY: `name` es UTF-16 terminado en 0 (de `wide`) y vive durante la llamada; el
-        // descriptor de seguridad nulo es válido (seguridad por defecto).
+        let attrs = security.map(UserOnly::attributes);
+        let attrs_ptr = attrs.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
+        // SAFETY: `name` es UTF-16 terminado en 0 (de `wide`) y vive durante la llamada; `attrs_ptr`
+        // es nulo (seguridad por defecto) o apunta a `attrs`, cuyo descriptor (`security`) sigue vivo.
         let h = unsafe {
             CreateNamedPipeW(
                 name.as_ptr(),
@@ -72,7 +179,7 @@ mod imp {
                 0,
                 64 * 1024,
                 0,
-                std::ptr::null(),
+                attrs_ptr,
             )
         };
         if h == INVALID_HANDLE_VALUE {
@@ -152,10 +259,12 @@ mod imp {
             on_message: impl Fn(Vec<u8>) + Send + Sync + 'static,
         ) -> io::Result<Self> {
             let wname = wide(name);
+            // Solo el usuario actual; si no se pudo armar el descriptor, la seguridad por defecto.
+            let security = UserOnly::new();
             // La primera, exclusiva: si otro proceso ya tiene el nombre, falla aquí.
-            let mut instances = vec![create(&wname, true)?];
+            let mut instances = vec![create(&wname, true, security.as_ref())?];
             for _ in 1..listeners.max(1) {
-                instances.push(create(&wname, false)?);
+                instances.push(create(&wname, false, security.as_ref())?);
             }
             let stop = Arc::new(AtomicBool::new(false));
             let on_message: Arc<dyn Fn(Vec<u8>) + Send + Sync> = Arc::new(on_message);
@@ -234,6 +343,26 @@ mod imp {
 
 #[cfg(windows)]
 pub use imp::{PipeServer, send};
+
+/// PIDs de las instancias de Kuntur abiertas (sus pipes `kuntur-<pid>`), de menor a mayor.
+#[cfg(windows)]
+pub fn instances() -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir(r"\\.\pipe\") else {
+        return Vec::new();
+    };
+    let mut pids: Vec<u32> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| crate::cli::parse_instance(&e.file_name().to_string_lossy()))
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
+
+#[cfg(not(windows))]
+pub fn instances() -> Vec<u32> {
+    Vec::new()
+}
 
 #[cfg(not(windows))]
 pub fn send(_name: &str, _bytes: &[u8]) -> std::io::Result<()> {

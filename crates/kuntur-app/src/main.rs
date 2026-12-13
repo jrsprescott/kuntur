@@ -9,6 +9,7 @@ mod clipboard_image;
 mod close_guard;
 mod command_palette;
 mod connections;
+mod control;
 mod dock;
 mod file_icons;
 mod file_menu;

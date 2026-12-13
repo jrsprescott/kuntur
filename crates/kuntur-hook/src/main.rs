@@ -7,10 +7,16 @@
 //! (en `UserPromptSubmit` lo escrito se agregaría al contexto del agente). La única excepción es el
 //! guardarraíl: en `PreToolUse` de un comando peligroso que el usuario rechazó en Kuntur, escribe la
 //! decisión `deny` en JSON (ver `kuntur_hook::ask`).
+//!
+//! Fase 3: con un subcomando (`new-session`, `send`, `notify`, `badge`, `list`, `help`) es la CLI
+//! para controlar Kuntur desde scripts y agentes (`docs/cli.md`). Ahí sí escribe en stdout/stderr y
+//! sale con 0 (bien), 1 (Kuntur rechazó el pedido o no respondió) o 2 (argumentos inválidos).
 
 use std::io::{Read, Write};
 use std::time::Duration;
 
+use kuntur_hook::cli::{self, Cli};
+use kuntur_hook::ctl::{self, Op, Reply, Request};
 use kuntur_hook::event::{self, MAX_GUARD_COMMAND, clip};
 use kuntur_hook::{ENV_PIPE, ENV_SESSION, EventKind, GuardAsk, GuardReply, HookEvent, ask, guard, send};
 use serde_json::Value;
@@ -101,7 +107,113 @@ fn run() {
     let _ = send(&pipe, &ev.encode());
 }
 
+/// Escribe en la salida estándar (la CLI; el gancho nunca).
+fn say(text: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{text}");
+    let _ = out.flush();
+}
+
+/// Escribe un error de la CLI en stderr.
+fn complain(text: &str) {
+    let _ = writeln!(std::io::stderr().lock(), "kuntur-hook: {text}");
+}
+
+/// Lee el texto de `send` / `notify` de la entrada estándar (`-`), con el tope de `send`.
+fn stdin_text() -> String {
+    let mut buf = Vec::new();
+    let max = u64::try_from(ctl::MAX_SEND_TEXT).unwrap_or(u64::MAX) + 1;
+    let _ = std::io::stdin().lock().take(max).read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string()
+}
+
+/// La CLI: arma el pedido, lo manda a Kuntur y muestra la respuesta. Devuelve el código de salida.
+fn cli_main(args: &[String]) -> i32 {
+    let (mut op, instance, from_stdin) = match cli::parse(args) {
+        Ok(Cli::Help) => {
+            say(cli::USAGE.trim_end());
+            return 0;
+        }
+        Ok(Cli::Run {
+            op,
+            instance,
+            stdin_text,
+        }) => (op, instance, stdin_text),
+        Err(e) => {
+            complain(&format!("{e}\n(kuntur-hook help: ayuda)"));
+            return 2;
+        }
+    };
+    if from_stdin {
+        let text = stdin_text();
+        match &mut op {
+            Op::Send { text: t, .. } => *t = text,
+            Op::Notify { message, .. } => *message = text,
+            _ => {}
+        }
+    }
+    // La carpeta de `new-session`, relativa a donde se llama: Kuntur la recibe absoluta.
+    if let Op::NewSession { dir: Some(dir), .. } = &mut op {
+        let path = std::path::absolute(&*dir).unwrap_or_else(|_| std::path::PathBuf::from(&*dir));
+        if !path.is_dir() {
+            complain(&format!("la carpeta no existe: {}", path.display()));
+            return 2;
+        }
+        *dir = path.to_string_lossy().into_owned();
+    }
+    let env_pipe = env(ENV_PIPE);
+    let pipe = match cli::pick_pipe(instance, env_pipe.as_deref(), &kuntur_hook::instances()) {
+        Ok(p) => p,
+        Err(e) => {
+            complain(&e.to_string());
+            return 1;
+        }
+    };
+    // La terminal que llama solo cuenta en su propia instancia de Kuntur.
+    let caller = env(ENV_SESSION).filter(|_| env_pipe.as_deref() == Some(pipe.as_str()));
+    let reply = ctl::reply_pipe_name(std::process::id(), event::now_micros());
+    let list = matches!(op, Op::List);
+    let request = Request::new(op, Some(reply.clone()), caller);
+    if let Err(e) = request.validate() {
+        complain(&e.to_string());
+        return 2;
+    }
+    let wait = Duration::from_secs(ctl::WAIT_SECS);
+    let answer = match ask::roundtrip(&pipe, &request.encode(), &reply, wait) {
+        Ok(bytes) => Reply::decode(&bytes),
+        Err(e) => {
+            complain(&e.to_string());
+            return 1;
+        }
+    };
+    match answer {
+        Some(Reply { ok: true, data, .. }) => {
+            if let Some(data) = data {
+                let text = if list {
+                    serde_json::to_string_pretty(&data)
+                } else {
+                    serde_json::to_string(&data)
+                };
+                say(&text.unwrap_or_default());
+            }
+            0
+        }
+        Some(Reply { error, .. }) => {
+            complain(&error.unwrap_or_else(|| "Kuntur rechazó el pedido".into()));
+            1
+        }
+        None => {
+            complain("respuesta inválida de Kuntur");
+            1
+        }
+    }
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| cli::is_cli(a)) {
+        std::process::exit(cli_main(&args));
+    }
     // Ni un pánico debe llegar al agente (ni su mensaje a stderr).
     std::panic::set_hook(Box::new(|_| {}));
     let _ = std::panic::catch_unwind(run);

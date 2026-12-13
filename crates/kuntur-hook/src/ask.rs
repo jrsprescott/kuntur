@@ -18,25 +18,44 @@ pub fn reply_pipe_name(pid: u32, nonce: u64) -> String {
     format!(r"\\.\pipe\kuntur-guard-{pid}-{nonce}")
 }
 
-/// Manda `ev` (con `guard` ya puesto) a Kuntur por `pipe` y espera la respuesta en el pipe
-/// `ev.guard.reply` hasta `wait`. `None` si Kuntur no está, no respondió a tiempo o respondió algo
-/// inválido.
+/// Por qué no llegó la respuesta de una ida y vuelta.
+#[derive(Debug, thiserror::Error)]
+pub enum RoundtripError {
+    #[error("Kuntur no está abierto")]
+    Unreachable(#[source] std::io::Error),
+    #[error("Kuntur no respondió a tiempo")]
+    Timeout,
+    #[error("no se pudo abrir el pipe de respuesta")]
+    ReplyPipe(#[source] std::io::Error),
+}
+
+/// Abre el pipe de respuesta `reply`, manda `bytes` a Kuntur por `pipe` y espera lo que Kuntur
+/// escriba en `reply` hasta `wait`. Si Kuntur no está, vuelve enseguida.
 #[cfg(windows)]
-pub fn ask(pipe: &str, ev: &HookEvent, wait: Duration) -> Option<GuardReply> {
-    let reply = ev.guard.as_ref()?.reply.clone();
+pub fn roundtrip(pipe: &str, bytes: &[u8], reply: &str, wait: Duration) -> Result<Vec<u8>, RoundtripError> {
     let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
-    let server = crate::pipe::PipeServer::start_with(&reply, 1, move |m| {
+    let server = crate::pipe::PipeServer::start_with(reply, 1, move |m| {
         let _ = tx.send(m);
     })
-    .ok()?;
-    // Kuntur cerrado: vuelve enseguida.
-    crate::pipe::send(pipe, &ev.encode()).ok()?;
-    let answer = rx.recv_timeout(wait).ok().and_then(|m| GuardReply::decode(&m));
+    .map_err(RoundtripError::ReplyPipe)?;
+    crate::pipe::send(pipe, bytes).map_err(RoundtripError::Unreachable)?;
+    let answer = rx.recv_timeout(wait).map_err(|_| RoundtripError::Timeout);
     drop(server);
     answer
 }
 
 #[cfg(not(windows))]
-pub fn ask(_pipe: &str, _ev: &HookEvent, _wait: Duration) -> Option<GuardReply> {
-    None
+pub fn roundtrip(_pipe: &str, _bytes: &[u8], _reply: &str, _wait: Duration) -> Result<Vec<u8>, RoundtripError> {
+    Err(RoundtripError::Unreachable(std::io::Error::from(
+        std::io::ErrorKind::Unsupported,
+    )))
+}
+
+/// Manda `ev` (con `guard` ya puesto) a Kuntur por `pipe` y espera la respuesta en el pipe
+/// `ev.guard.reply` hasta `wait`. `None` si Kuntur no está, no respondió a tiempo o respondió algo
+/// inválido.
+pub fn ask(pipe: &str, ev: &HookEvent, wait: Duration) -> Option<GuardReply> {
+    let reply = ev.guard.as_ref()?.reply.clone();
+    let answer = roundtrip(pipe, &ev.encode(), &reply, wait).ok()?;
+    GuardReply::decode(&answer)
 }

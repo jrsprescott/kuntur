@@ -386,6 +386,8 @@ impl Workspace {
                     .text_color(rgb(icon.color)),
             )
             .child(self.render_tab_text(id, name, is_active, cx))
+            // Fase 3: insignia puesta por un script (`kuntur badge`).
+            .children(self.cli_badge_chip(id))
             .children(tab_status(c, state, alerts))
             .children(progress.map(|p| progress_bar(c, p)))
             .child(self.render_tab_close(id, is_active, group, cx))

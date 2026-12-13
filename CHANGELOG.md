@@ -7,6 +7,15 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 ## [Unreleased]
 
 ### Added
+- **Local CLI / API:** `kuntur-hook.exe` gains subcommands to drive Kuntur from scripts and agents over its
+  existing named pipe: `new-session [--dir] [--shell] [--agent]` (shell and agent only among the ones Kuntur
+  knows), `send --session N TEXT` (writes into that tab's terminal **without Enter** unless `--enter`; control
+  characters are stripped and, without bracketed paste, line breaks become spaces), `notify [--title] MESSAGE`
+  (in-app notice), `badge --text T --color C [--pid P]` (a chip on the calling tab that goes away when that
+  process exits; `--clear` removes it) and `list` (open sessions as JSON). Every terminal gets `KUNTUR_CLI` with
+  the path of `kuntur-hook.exe`. Requests are size-checked, replies only go to `kuntur-cli-*` pipes, and the pipe
+  now only admits the current user and SYSTEM (the default DACL also gave read access to Everyone). See
+  `docs/cli.md`.
 - **Dangerous command guardrail:** Claude Code's `PreToolUse` hook (`kuntur-hook`) now analyzes every Bash /
   PowerShell command before it runs: recursive deletes (`rm -rf`, `Remove-Item -Recurse -Force`, `del /s`, `rd /s`)
   of a drive root, the home or system folders, the whole session folder, paths outside the session folder or

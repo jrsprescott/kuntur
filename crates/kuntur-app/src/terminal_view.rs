@@ -369,6 +369,19 @@ impl TerminalView {
         });
     }
 
+    /// Fase 3 (`kuntur send`): pega `text` (ya sin caracteres de control) y solo con `enter` pulsa
+    /// Enter. Sin pegado entre corchetes, los saltos de línea se vuelven espacios: nunca ejecutan nada.
+    pub fn send_cli_text(&self, text: &str, enter: bool) {
+        let bracketed = self
+            .pane
+            .with_emulator(|e| e.mode().contains(TermMode::BRACKETED_PASTE));
+        let text = crate::control::flatten_lines(text, bracketed);
+        let _ = self.pane.paste(&text);
+        if enter {
+            let _ = self.pane.write(b"\r");
+        }
+    }
+
     /// Escribe bytes tal cual (respuesta a un pedido de permiso, por clic del usuario).
     pub fn write_bytes(&self, bytes: &[u8]) {
         let _ = self.pane.write(bytes);

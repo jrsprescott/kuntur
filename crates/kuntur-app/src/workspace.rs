@@ -10,6 +10,7 @@ mod audit_view;
 mod block_menu_view;
 mod close_confirm_view;
 mod connections_view;
+mod control_view;
 mod ctrl_tab_view;
 mod dock_view;
 mod files_panel;
@@ -210,6 +211,8 @@ pub struct Workspace {
     templates: templates_view::TemplatesState,
     /// Fase 2: bandeja de atención (ver `inbox_view.rs`).
     inbox: inbox_view::InboxState,
+    /// Fase 3: insignias que ponen los scripts (`kuntur badge`).
+    cli: control_view::CliState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -323,6 +326,7 @@ impl Workspace {
             prompt: prompt_editor_view::PromptState::default(),
             templates: templates_view::TemplatesState::default(),
             inbox: inbox_view::InboxState::default(),
+            cli: control_view::CliState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
@@ -670,6 +674,8 @@ impl Workspace {
         self.prune_welcome(cx);
         self.git_on_sample(cx);
         self.inbox_on_sample(cx);
+        // Fase 3: insignias de la CLI de pestañas cerradas o de procesos que terminaron.
+        self.prune_cli_badges(cx);
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);
