@@ -358,7 +358,8 @@ impl Workspace {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    // Un mínimo para que las marcas de la derecha (estado de git) no lo borren.
+                    .min_w(px(76.))
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .text_ellipsis()
@@ -382,18 +383,41 @@ impl Workspace {
     fn sidebar_sessions(&self, query: &str, rows: &[AgentRow], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let c = &self.colors;
         let active = self.sessions.active_id();
-        let ids: Vec<(u64, String, bool)> = self
+        // (sesión, nombre, remota, carpeta actual si es local).
+        let ids: Vec<(u64, String, bool, Option<String>)> = self
             .sessions
             .iter()
-            .map(|e| (e.id, e.name.clone(), e.value.remote.is_some()))
+            .map(|e| {
+                let remote = e.value.remote.is_some();
+                let cwd = (!remote)
+                    .then(|| e.value.view.read(cx).cwd())
+                    .flatten()
+                    .map(|p| p.to_string_lossy().into_owned());
+                (e.id, e.name.clone(), remote, cwd)
+            })
             .collect();
+        let labels: Vec<String> = ids.iter().map(|(id, ..)| self.tab_label(*id, cx)).collect();
         ids.into_iter()
-            .filter_map(|(id, name, remote)| {
-                let label = self.tab_label(id, cx);
+            .zip(&labels)
+            .filter_map(|((id, name, remote, cwd), label)| {
+                let label = label.clone();
                 if !matches(query, &format!("{label} {name}")) {
                     return None;
                 }
                 let selected = Some(id) == active;
+                // Estado de git de la carpeta de la sesión (la rama, solo si aporta).
+                let repeated = labels.iter().filter(|l| **l == label).count() > 1;
+                let git = cwd.as_deref().and_then(|p| self.git_of(p));
+                let marks = git.and_then(|s| {
+                    let branch = s
+                        .branch
+                        .as_deref()
+                        .is_some_and(|b| crate::git_status::show_branch(b, repeated));
+                    self.git_marks(s, super::git_view::MarksPlace::Sidebar { branch, selected })
+                });
+                let tip: Option<SharedString> = cwd
+                    .as_deref()
+                    .and_then(|p| self.git_tip(p).map(|g| format!("{p}\n{g}").into()));
                 let badge = self.badges.get(&id).copied().unwrap_or(0);
                 let attention = rows.iter().any(|r| r.session_id == id && r.needs_user());
                 let trailing = if badge > 0 {
@@ -435,6 +459,10 @@ impl Workspace {
                         selected,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| this.activate(id, window, cx)))
+                    .when_some(tip, |this, tip| {
+                        this.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    })
+                    .children(marks)
                     .children(trailing)
                     .into_any_element(),
                 )
@@ -632,12 +660,33 @@ impl Workspace {
     fn folder_items(&self, rows: Vec<crate::sidebar::FolderRow>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let c = &self.colors;
         let current = self.active_cwd(cx).map(|p| p.to_string_lossy().into_owned());
+        let labels: Vec<String> = rows.iter().map(|f| folder_label(&f.path)).collect();
         rows.into_iter()
             .enumerate()
             .map(|(i, f)| {
                 let here = current.as_deref().is_some_and(|cur| same_folder(cur, &f.path));
                 let group: SharedString = format!("side-folder-{i}").into();
-                let tip: SharedString = format!("{}\n{}", f.path, t(T::SideFolderTip)).into();
+                // Estado de git (la rama, solo si no es main/master o si otra fila se llama igual).
+                let label = folder_label(&f.path);
+                let repeated = labels.iter().filter(|l| **l == label).count() > 1;
+                let marks = self.git_of(&f.path).and_then(|s| {
+                    let branch = s
+                        .branch
+                        .as_deref()
+                        .is_some_and(|b| crate::git_status::show_branch(b, repeated));
+                    self.git_marks(
+                        s,
+                        super::git_view::MarksPlace::Sidebar {
+                            branch,
+                            selected: false,
+                        },
+                    )
+                });
+                let tip: SharedString = match self.git_tip(&f.path) {
+                    Some(summary) => format!("{}\n{summary}\n{}", f.path, t(T::SideFolderTip)),
+                    None => format!("{}\n{}", f.path, t(T::SideFolderTip)),
+                }
+                .into();
                 let star_tip = if f.favorite {
                     t(T::SideUnfavorite)
                 } else {
@@ -649,13 +698,14 @@ impl Workspace {
                     ("side-folder", i),
                     if here { IconName::FolderOpen } else { IconName::Folder },
                     c.accent,
-                    folder_label(&f.path),
+                    label,
                     false,
                 )
                 .group(group.clone())
                 .when(here, |this| this.font_weight(FontWeight::MEDIUM))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .on_click(cx.listener(move |this, _, window, cx| this.open_folder(&open_path, window, cx)))
+                .children(marks)
                 .child(
                     div()
                         .id(("side-folder-star", i))

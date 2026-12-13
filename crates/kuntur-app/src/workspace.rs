@@ -10,6 +10,7 @@ mod block_menu_view;
 mod connections_view;
 mod dock_view;
 mod files_panel;
+mod git_view;
 mod image_paste_view;
 mod local_ai_view;
 mod mcp_view;
@@ -183,6 +184,8 @@ pub struct Workspace {
     exact: ExactAgents,
     /// Bienvenida de las sesiones nuevas (Ronda 2, ver `welcome_view.rs`).
     welcome: welcome_view::WelcomeState,
+    /// Fase 1, mejora 1: estado de git por carpeta y por sesión (caché; ver `git_view.rs`).
+    git: git_view::GitState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -288,6 +291,7 @@ impl Workspace {
             record_folders: true,
             exact: ExactAgents::default(),
             welcome: welcome_view::WelcomeState::default(),
+            git: git_view::GitState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
@@ -464,6 +468,8 @@ impl Workspace {
                 this.settings.collapsed_sections = keys.split(',').map(str::to_string).collect();
             }
         }
+        // Prueba de humo: estado de git con repositorios SINTÉTICOS (`KUNTUR_SMOKE_GIT`).
+        this.smoke_git(cx);
 
         // Prueba de humo: vista de uso abierta con datos SINTÉTICOS (nunca el historial real) y el
         // período pedido ("hoy", "7", "30", "ano", "todo").
@@ -606,6 +612,7 @@ impl Workspace {
         self.check_long_commands(cx);
         self.note_recent_folder(cx);
         self.prune_welcome(cx);
+        self.git_on_sample(cx);
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);

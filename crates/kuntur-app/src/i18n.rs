@@ -393,6 +393,16 @@ texts! {
     WelcomeSearch => "Buscar en la salida", "Find in output";
     WelcomeSpace => "Espacio", "Space";
     WelcomeCdTip => "Clic: ir a esta carpeta en esta sesión · Ctrl+clic: abrirla en una pestaña nueva", "Click: go to this folder in this session · Ctrl+click: open it in a new tab";
+    // ── Estado de git (Fase 1, mejora 1) ──
+    GitBranch => "Rama", "Branch";
+    GitDetached => "HEAD desacoplado", "Detached HEAD";
+    GitChangedFiles => "archivos con cambios sin confirmar", "files with uncommitted changes";
+    GitClean => "Sin cambios sin confirmar", "No uncommitted changes";
+    GitToPush => "por subir", "to push";
+    GitToPull => "por bajar", "to pull";
+    GitUpToDate => "Al día con", "Up to date with";
+    GitNoUpstream => "Sin rama remota", "No upstream branch";
+    GitLines => "líneas cambiadas", "lines changed";
 }
 
 #[cfg(test)]
