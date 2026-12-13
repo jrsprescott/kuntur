@@ -932,6 +932,7 @@ impl Workspace {
             && !self.mcp.open
             && !self.exact.installer_open()
             && self.palette.is_none()
+            && !self.inbox.open
             && self.preview.link_menu.is_none()
             && self.block_menu.is_none()
             && !cx.has_active_drag()

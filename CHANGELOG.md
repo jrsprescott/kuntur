@@ -71,6 +71,25 @@ Spanish, are in [`docs/plans/`](docs/plans/).
   sends it, one at a time, when the agent's exact state (hooks / OSC 7501) becomes "waiting for you" or "finished",
   never while it asks for permission. A chip over the terminal shows "N queued · Send now · Remove" and the
   session's sidebar row shows the count. No new timers: it reacts to the hook events and the existing monitor.
+- **Session templates:** a template is a name + folder + shell + agent (with extra arguments) + startup commands +
+  "in a new worktree" + MCP profile, stored in `config.toml` (`[[plantillas]]`). Right-click a tab (or its sidebar
+  row) → "Guardar como plantilla" saves the session's folder, shell, running agent, MCP profile and worktree flag;
+  Settings → Plantillas edits each field (click to type; shell, agent and profile cycle on click) or deletes it.
+  Templates open from the "+" shell menu, the palette ("Plantilla: <name>") and a small "Plantillas" section in the
+  welcome card: a new session in the folder (or a fresh `git worktree` prepared with `.worktreeinclude`), with the
+  profile, then the commands and the agent typed a moment apart.
+- **Attention inbox:** clicking the sidebar's "N esperando" chip, Ctrl+Shift+I or the palette opens a panel with the
+  sessions in Needs you / Working / In review / Done. Actions per session: Handled (out of "Needs you" until its
+  activity changes), Snooze (out of the inbox until new activity), Mark as unread, In review and Done (keys A, P,
+  U, R, H). "In review" / "Done" and "Mark as unread" are also in the tab and sidebar menus; the review/done mark is
+  saved with the session (`bandeja`). Following VS Code's rule, an unread session that is still working counts as
+  Working, not as needing you. It reuses the existing 2 s monitor; no new polling.
+- **Palette footer and actions (Ctrl+K):** the palette's footer now says what Enter (and Ctrl+Enter) does on the
+  selected item plus "Ctrl+K Acciones"; Ctrl+K opens that item's actions, each with its shortcut (which also works
+  without opening the list): recent commands (run, paste, run in a new tab, copy), sessions (go, rename, copy path,
+  open in Explorer, save as template, mark unread, close), folders (open, open in a new tab, `cd` here, copy path,
+  open in Explorer, add to/remove from favorites), templates (open, edit, delete) and actions (run, copy name). While
+  searching, the palette also lists open sessions and favorite/recent folders.
 
 ### Changed
 - **Welcome card at startup:** the "Nueva sesión" card now also shows when Kuntur opens, on every restored local

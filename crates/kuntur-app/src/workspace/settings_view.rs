@@ -56,10 +56,12 @@ pub(super) enum Row {
     Background,
     UpdatesAuto,
     UpdatesNow,
+    /// Plantillas de sesión (Fase 2): la lista se dibuja en `templates_view.rs`.
+    Templates,
 }
 
 impl Row {
-    const ALL: [Row; 27] = [
+    const ALL: [Row; 28] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -89,6 +91,8 @@ impl Row {
         Row::Background,
         // Idioma
         Row::Language,
+        // Plantillas
+        Row::Templates,
         // Actualizaciones
         Row::UpdatesAuto,
         Row::UpdatesNow,
@@ -151,6 +155,7 @@ impl Row {
             Row::UpdatesAuto if super::update_view::STORE_BUILD => (T::UpdatesAuto, Some(T::UpdatesStore)),
             Row::UpdatesAuto => (T::UpdatesAuto, Some(T::UpdatesAutoHint)),
             Row::UpdatesNow => (T::UpdatesVersion, None),
+            Row::Templates => (T::Templates, Some(T::TemplatesHint)),
         }
     }
 }
@@ -162,15 +167,17 @@ pub(super) enum Section {
     Terminal,
     Notifications,
     Language,
+    Templates,
     Updates,
 }
 
 impl Section {
-    const ALL: [Section; 5] = [
+    const ALL: [Section; 6] = [
         Section::Appearance,
         Section::Terminal,
         Section::Notifications,
         Section::Language,
+        Section::Templates,
         Section::Updates,
     ];
 
@@ -202,6 +209,7 @@ impl Section {
                 &[Row::Interval, Row::Background],
             ],
             Section::Language => &[&[Row::Language]],
+            Section::Templates => &[&[Row::Templates]],
             Section::Updates => &[&[Row::UpdatesAuto, Row::UpdatesNow]],
         }
     }
@@ -233,6 +241,7 @@ impl Section {
             Section::Terminal => T::SectionTerminal,
             Section::Notifications => T::Notifications,
             Section::Language => T::Language,
+            Section::Templates => T::Templates,
             Section::Updates => T::Updates,
         }
     }
@@ -243,6 +252,7 @@ impl Section {
             Section::Terminal => IconName::SquareTerminal,
             Section::Notifications => IconName::Bell,
             Section::Language => IconName::Globe,
+            Section::Templates => IconName::LayoutTemplate,
             Section::Updates => IconName::RefreshCw,
         }
     }
@@ -251,12 +261,15 @@ impl Section {
     /// las demás, colores fijos de la paleta de íconos, oscurecidos para que el blanco se lea.
     fn tint(self, c: &UiColors) -> Hsla {
         use crate::file_icons::{EXCEL, GREY, PURPLE, RED, for_theme};
+        // Azul pizarra de las plantillas.
+        const TEMPLATES_TINT: u32 = 0x005B_7BD5;
         let fixed = |hex: u32| -> Hsla { rgb(for_theme(hex, true)).into() };
         match self {
             Section::Appearance => c.accent,
             Section::Terminal => fixed(GREY),
             Section::Notifications => fixed(RED),
             Section::Language => fixed(PURPLE),
+            Section::Templates => fixed(TEMPLATES_TINT),
             Section::Updates => fixed(EXCEL),
         }
     }
@@ -447,7 +460,7 @@ fn language_label(lang: Language) -> &'static str {
 
 /// Colores del control segmentado: (pista, opción elegida). En los temas claros la elegida es
 /// blanca sobre gris, como en macOS; en los oscuros, más clara que la pista.
-fn segmented_colors(c: &UiColors) -> (Hsla, Hsla) {
+pub(super) fn segmented_colors(c: &UiColors) -> (Hsla, Hsla) {
     if c.light {
         (c.surface, c.popover)
     } else {
@@ -504,6 +517,7 @@ impl Workspace {
 
     pub(super) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_panel.open = false;
+        self.templates.edit = None;
         self.focus_active(window, cx);
         cx.notify();
     }
@@ -619,6 +633,8 @@ impl Workspace {
                     self.check_updates(false, cx);
                 }
             }
+            // Cada plantilla tiene sus propios controles (clic); la fila no tiene un valor.
+            Row::Templates => {}
             Row::UpdatesNow => {
                 if self.update_available() {
                     self.start_update(cx);
@@ -651,6 +667,10 @@ impl Workspace {
     }
 
     pub(super) fn on_settings_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Fase 2: un campo de una plantilla se queda con el teclado mientras se escribe.
+        if self.template_edit_key(ev, cx) {
+            return;
+        }
         let ks = &ev.keystroke;
         let m = ks.modifiers;
         let key = ks.key.to_ascii_lowercase();
@@ -1116,6 +1136,7 @@ impl Workspace {
             Row::Background => self.switch_row(row, n.only_background, notify_on, cx),
             Row::UpdatesAuto => self.switch_row(row, self.settings.check_updates, true, cx),
             Row::UpdatesNow => self.updates_now_row(cx),
+            Row::Templates => self.templates_settings(cx),
         }
     }
 

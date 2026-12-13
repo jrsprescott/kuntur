@@ -44,11 +44,29 @@ impl Workspace {
         true
     }
 
-    /// Enter en el shell `n` del menú (con el teclado): sesión nueva con él.
+    /// Filas del menú para el teclado: los shells y, si hay plantillas (Fase 2), un separador y
+    /// cada plantilla.
+    pub(super) fn shell_menu_nav_items(&self) -> Vec<crate::menu_nav::NavItem> {
+        use crate::menu_nav::NavItem;
+        let mut items: Vec<NavItem> = self
+            .shells
+            .iter()
+            .map(|s| NavItem::new(s.label.clone(), true))
+            .collect();
+        if self.shell_menu_template_count() > 0 {
+            items.push(NavItem::separator());
+            items.extend(self.template_names().into_iter().map(|n| NavItem::new(n, true)));
+        }
+        items
+    }
+
+    /// Enter en la fila `n` del menú (con el teclado): sesión nueva con ese shell o con esa plantilla.
     pub(super) fn activate_shell_item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(command) = self.shells.get(n).map(|s| s.command.clone()) {
             self.shell_menu = None;
             self.new_session_with(Some(command), window, cx);
+        } else if let Some(t) = n.checked_sub(self.shells.len() + 1) {
+            self.open_template(t, window, cx);
         }
     }
 
@@ -81,7 +99,9 @@ impl Workspace {
                     .enabled(false)
                     .render(c),
                 )
-            });
+            })
+            // Fase 2: las plantillas de sesión, debajo de los shells.
+            .children(self.shell_menu_templates(self.shells.len() + 1, cx));
         Some(
             deferred(
                 div()

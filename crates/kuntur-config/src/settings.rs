@@ -127,6 +127,9 @@ pub struct SessionConfig {
     /// El usuario la renombró: su nombre gana sobre el título del agente (ajustes v0.2).
     #[serde(rename = "nombre_manual", default, skip_serializing_if = "std::ops::Not::not")]
     pub manual_name: bool,
+    /// Estado puesto a mano en la bandeja de atención (Fase 2): `"revision"` o `"hecho"`.
+    #[serde(rename = "bandeja", default, skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<String>,
     /// Agente que corría en la sesión al cerrar Kuntur (mejora 7, 2026-12): al volver a abrir, la
     /// bienvenida ofrece reanudarlo. Va al final: es una tabla en el TOML.
     #[serde(rename = "agente_abierto", default, skip_serializing_if = "Option::is_none")]
@@ -148,6 +151,35 @@ pub struct AgentResumeConfig {
     /// Última vez que se lo vio abierto (segundos Unix).
     #[serde(rename = "visto", default)]
     pub seen_at: u64,
+}
+
+/// Plantilla de sesión (Fase 2): todo lo que hace falta para abrir una sesión ya preparada desde
+/// "+", la paleta o la bienvenida.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionTemplate {
+    #[serde(rename = "nombre")]
+    pub name: String,
+    /// Carpeta donde arranca (`None` = la carpeta personal).
+    #[serde(rename = "carpeta", default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    /// Línea de comando del shell (`None` = el predeterminado).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
+    /// Id del agente que se abre al final (`claude`, `codex`, `opencode`, `extra:…`).
+    #[serde(rename = "agente", default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Argumentos extra para el agente (se agregan a los suyos).
+    #[serde(rename = "argumentos", default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_args: Vec<String>,
+    /// Comandos que se escriben antes de abrir el agente, en orden.
+    #[serde(rename = "comandos", default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+    /// Abrir en un `git worktree` nuevo de la carpeta.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree: bool,
+    /// Perfil MCP de la sesión (`None` = el perfil inicial de la configuración).
+    #[serde(rename = "perfil", default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 impl SessionConfig {
@@ -289,6 +321,9 @@ pub struct Settings {
     /// Comandos con atajo (F10).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub comandos: Vec<ShortcutCommand>,
+    /// Plantillas de sesión (Fase 2).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plantillas: Vec<SessionTemplate>,
 }
 
 impl Default for Settings {
@@ -330,6 +365,7 @@ impl Default for Settings {
             mcp: Vec::new(),
             mcp_perfiles: Vec::new(),
             comandos: Vec::new(),
+            plantillas: Vec::new(),
         }
     }
 }
@@ -652,6 +688,47 @@ letra = \"M\"
         let viejo = Settings::load(&path);
         assert!(viejo.resume_agents);
         assert_eq!(viejo.sessions[0].agent, None);
+    }
+
+    #[test]
+    fn plantillas_y_estado_de_la_bandeja_ida_y_vuelta() {
+        let path = tmp("plantillas");
+        let s = Settings {
+            plantillas: vec![
+                SessionTemplate {
+                    name: "API con Claude".into(),
+                    dir: Some(r"C:\proy\api".into()),
+                    shell: Some("pwsh.exe".into()),
+                    agent: Some("claude".into()),
+                    agent_args: vec!["--model".into(), "opus".into()],
+                    commands: vec!["git pull".into(), "npm install".into()],
+                    worktree: true,
+                    profile: Some("web".into()),
+                },
+                SessionTemplate {
+                    name: "Vacía".into(),
+                    ..SessionTemplate::default()
+                },
+            ],
+            sessions: vec![SessionConfig {
+                name: "web".into(),
+                inbox: Some("revision".into()),
+                agent: Some(AgentResumeConfig {
+                    agent: "claude".into(),
+                    ..AgentResumeConfig::default()
+                }),
+                ..SessionConfig::default()
+            }],
+            ..Settings::default()
+        };
+        s.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("[[plantillas]]"), "{text}");
+        assert!(text.contains("bandeja = \"revision\""), "{text}");
+        assert_eq!(Settings::load(&path), s);
+        // Un config.toml anterior (sin plantillas) se sigue leyendo.
+        std::fs::write(&path, "theme = \"blue\"\n").unwrap();
+        assert!(Settings::load(&path).plantillas.is_empty());
     }
 
     #[test]

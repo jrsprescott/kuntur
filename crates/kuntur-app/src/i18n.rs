@@ -479,6 +479,65 @@ texts! {
     PromptQueueFull => "La cola de esta sesión está llena", "This session's queue is full";
     PromptQueueWaits => "Se envía cuando el agente espere tu respuesta o termine", "Sent when the agent waits for you or finishes";
     PromptImageSaved => "Imagen guardada: se agregó su ruta al prompt", "Image saved: its path was added to the prompt";
+    // ── Plantillas de sesión (Fase 2, mejora 13) ──
+    Templates => "Plantillas", "Templates";
+    TemplatesHint => "Carpeta, shell, agente y comandos para abrir una sesión ya preparada desde «+», la paleta o la bienvenida", "Folder, shell, agent and commands to open a ready-made session from «+», the palette or the welcome card";
+    TemplatesNone => "Todavía no hay plantillas: clic derecho en una pestaña → «Guardar como plantilla»", "No templates yet: right-click a tab → «Save as template»";
+    TemplateSave => "Guardar como plantilla", "Save as template";
+    TemplateSaved => "Plantilla guardada; edítala en Configuración → Plantillas", "Template saved; edit it in Settings → Templates";
+    TemplateEdit => "Editar en Configuración", "Edit in Settings";
+    TemplateDelete => "Eliminar plantilla", "Delete template";
+    TemplateDeleted => "Plantilla eliminada", "Template deleted";
+    TemplateFolder => "Carpeta", "Folder";
+    TemplateHome => "Carpeta personal", "Home folder";
+    TemplateShell => "Shell", "Shell";
+    TemplateShellDefault => "Predeterminado", "Default";
+    TemplateAgent => "Agente", "Agent";
+    TemplateNoAgent => "Ninguno", "None";
+    TemplateArgs => "Argumentos del agente", "Agent arguments";
+    TemplateCommands => "Comandos de arranque", "Startup commands";
+    TemplateAddCommand => "Agregar comando", "Add command";
+    TemplateWorktree => "En un worktree nuevo", "In a new worktree";
+    TemplateProfile => "Perfil MCP", "MCP profile";
+    TemplateProfileDefault => "El inicial", "The initial one";
+    TemplateEditHint => "Enter guarda · Esc cancela", "Enter saves · Esc cancels";
+    TemplateEmpty => "(vacío)", "(empty)";
+    TemplateNoFolder => "La carpeta de la plantilla ya no existe", "The template's folder no longer exists";
+    TemplateMax => "Se llegó al máximo de plantillas", "Template limit reached";
+    TemplatePalette => "Plantilla", "Template";
+    TemplateCommandsN => "comandos", "commands";
+    TemplateAgentMissing => "El agente de la plantilla no se encontró", "The template's agent was not found";
+    TemplateOpenTip => "Clic: abrir una sesión con esta plantilla", "Click: open a session with this template";
+    // ── Bandeja de atención (Fase 2, mejora 14) ──
+    Inbox => "Bandeja", "Inbox";
+    InboxTip => "Bandeja de atención (Ctrl+Shift+I)", "Attention inbox (Ctrl+Shift+I)";
+    InboxNeedsYou => "Te necesita", "Needs you";
+    InboxWorking => "Trabajando", "Working";
+    InboxReview => "En revisión", "In review";
+    InboxDone => "Hecho", "Done";
+    InboxEmpty => "Nada pendiente: ningún agente te necesita", "Nothing pending: no agent needs you";
+    InboxAttend => "Atendido", "Handled";
+    InboxSnooze => "Posponer", "Snooze";
+    InboxSnoozeTip => "Fuera de la bandeja hasta que haya actividad nueva", "Out of the inbox until there is new activity";
+    InboxMarkUnread => "Marcar como no leído", "Mark as unread";
+    InboxUnread => "No leído", "Unread";
+    InboxMarkReview => "Marcar «En revisión»", "Mark «In review»";
+    InboxMarkDone => "Marcar «Hecho»", "Mark «Done»";
+    InboxKeys => "↑↓ elegir · ↵ ir · A atendido · P posponer · U no leído · R revisión · H hecho", "↑↓ select · ↵ go · A handled · P snooze · U unread · R review · H done";
+    InboxNoAgent => "sin agente", "no agent";
+    InboxSnoozedN => "pospuestas", "snoozed";
+    // ── Pie de la paleta y acciones (Fase 2, mejora 17) ──
+    PaletteRun => "Ejecutar", "Run";
+    PalettePaste => "Pegar sin ejecutar", "Paste without running";
+    PaletteRunInNewTab => "Ejecutar en una pestaña nueva", "Run in a new tab";
+    PaletteCopyName => "Copiar nombre", "Copy name";
+    PaletteGoTo => "Ir a la sesión", "Go to session";
+    PaletteOpenInNewTab => "Abrir en una pestaña nueva", "Open in a new tab";
+    PaletteCdHere => "Ir aquí en esta sesión (cd)", "Go here in this session (cd)";
+    PaletteActions => "Acciones", "Actions";
+    PaletteSessions => "SESIONES", "SESSIONS";
+    PaletteFolders => "CARPETAS", "FOLDERS";
+    PaletteCopied => "Copiado", "Copied";
 }
 
 #[cfg(test)]

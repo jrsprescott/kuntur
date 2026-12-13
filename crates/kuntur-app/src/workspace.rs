@@ -16,10 +16,12 @@ mod files_panel;
 mod git_view;
 mod guard_view;
 mod image_paste_view;
+mod inbox_view;
 mod local_ai_view;
 mod mcp_view;
 mod menu_keys;
 mod overview_view;
+mod palette_actions_view;
 mod palette_view;
 mod preview_view;
 mod prompt_editor_view;
@@ -29,6 +31,7 @@ mod sash;
 mod settings_view;
 mod shell_menu_view;
 mod side_panel;
+mod templates_view;
 mod title_bar;
 mod toast_view;
 mod transfers_view;
@@ -203,6 +206,10 @@ pub struct Workspace {
     guard: guard_view::GuardState,
     /// Fase 2: editor de prompt (Ctrl+G), su historial y la cola de prompts de cada sesión.
     prompt: prompt_editor_view::PromptState,
+    /// Fase 2: plantillas de sesión (campo en edición; ver `templates_view.rs`).
+    templates: templates_view::TemplatesState,
+    /// Fase 2: bandeja de atención (ver `inbox_view.rs`).
+    inbox: inbox_view::InboxState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -314,6 +321,8 @@ impl Workspace {
             git: git_view::GitState::default(),
             guard: guard_view::GuardState::default(),
             prompt: prompt_editor_view::PromptState::default(),
+            templates: templates_view::TemplatesState::default(),
+            inbox: inbox_view::InboxState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
@@ -370,6 +379,7 @@ impl Workspace {
                         e.value.manual_name = s.manual_name;
                     }
                     this.mcp_restore_last(&s);
+                    this.inbox_restore(&s);
                     continue;
                 }
                 this.add_session(Some(s.name.clone()), s.shell.clone(), s.dock_ratio, window, cx);
@@ -384,6 +394,7 @@ impl Workspace {
                     this.restore_resume(id, &s);
                 }
                 this.mcp_restore_last(&s);
+                this.inbox_restore(&s);
             }
             if this.sessions.is_empty() {
                 this.add_session(None, None, None, window, cx);
@@ -460,6 +471,10 @@ impl Workspace {
         // los comandos (así se ven los recientes y las miniaturas).
         let after_commands = Duration::from_millis(2_500 + 600 * smoke_commands + 1_500);
         Self::smoke_palette(after_commands, window, cx);
+        // Fase 2: paleta con su panel de acciones (Ctrl+K), plantillas y bandeja (datos sintéticos).
+        this.smoke_palette_actions(after_commands, window, cx);
+        this.smoke_templates(window, cx);
+        this.smoke_inbox(window, cx);
         Self::smoke_overview(after_commands, window, cx);
 
         // Prueba de humo: menú del clic derecho de la pestaña activa.
@@ -654,6 +669,7 @@ impl Workspace {
         self.note_recent_folder(cx);
         self.prune_welcome(cx);
         self.git_on_sample(cx);
+        self.inbox_on_sample(cx);
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);
@@ -958,6 +974,7 @@ impl Workspace {
         }
         self.forget_closed_tab(id, next);
         self.badges.remove(&id);
+        self.inbox_forget(id);
         self.mcp_close_session(id);
         self.persist();
         if self.sessions.is_empty() {
@@ -1330,6 +1347,7 @@ impl Workspace {
                     mcp,
                     profile,
                     manual_name: e.value.manual_name,
+                    inbox: self.inbox_saved(e.id),
                     agent: self.resume_saved(e.id),
                 }
             })
@@ -1351,12 +1369,12 @@ impl Workspace {
         self.mcp.open = false;
         self.settings_panel.open = false;
         self.overview = None;
+        self.inbox.open = false;
         let recent = self.palette_recent(cx);
-        self.palette = Some(
-            PaletteState::with_agents(agents)
-                .with_shells(self.shell_items())
-                .with_recent(recent),
-        );
+        let state = PaletteState::with_agents(agents)
+            .with_shells(self.shell_items())
+            .with_recent(recent);
+        self.palette = Some(self.with_palette_extras(state, cx));
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -1474,6 +1492,12 @@ impl Workspace {
             PaletteAction::Overview => self.open_overview(window, cx),
             PaletteAction::ServeFolder => self.serve_folder(window, cx),
             PaletteAction::StopWebServers => self.stop_web_servers(cx),
+            PaletteAction::Inbox => self.open_inbox(window, cx),
+            PaletteAction::SaveTemplate => self.save_active_as_template(cx),
+            PaletteAction::EditTemplates => {
+                self.open_settings(Some(settings_view::Row::Templates), window, cx);
+            }
+            PaletteAction::OpenTemplate(i) => self.open_template(i, window, cx),
             PaletteAction::RenameSession => {}
         }
     }
@@ -1495,6 +1519,12 @@ impl Workspace {
 
     /// Teclado con la paleta abierta: todo se queda en el campo (nada llega a la terminal).
     fn on_palette_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Fase 2: Ctrl+K, el panel de acciones y los atajos del elemento elegido.
+        if self.palette_item_key(ev, window, cx) {
+            self.scroll_palette_to_selection();
+            cx.notify();
+            return;
+        }
         let Some(p) = self.palette.as_mut() else {
             return;
         };
@@ -1563,6 +1593,10 @@ impl Workspace {
         }
         if self.overview.is_some() {
             self.on_overview_key(ev, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.inbox_key(ev, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -1660,6 +1694,7 @@ impl Workspace {
             (true, "e") => self.toggle_files(cx),
             (true, "p") => self.toggle_palette(window, cx),
             (true, "space") => self.toggle_overview(window, cx),
+            (true, "i") => self.toggle_inbox(window, cx),
             (true, "u") => self.toggle_usage(window, cx),
             (true, "a") => self.toggle_audit(window, cx),
             (true, "o") => self.toggle_connections(window, cx),
@@ -1798,6 +1833,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.note_recent_tab();
+        self.inbox_note_active();
         self.sync_taskbar(window, cx);
         let c = self.colors.clone();
         self.update_marquee(window, cx);
@@ -1816,6 +1852,7 @@ impl Render for Workspace {
         let toasts = self.render_toasts(cx);
         let ctrl_tab = self.render_ctrl_tab(cx);
         let close_confirm = self.render_close_confirm(cx);
+        let inbox = self.render_inbox(cx);
         self.sync_web_visibility(cx);
         // Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
         let keyboard_taken = self.palette.is_some()
@@ -1823,6 +1860,7 @@ impl Render for Workspace {
             || self.connections.open
             || self.mcp.open
             || self.settings_panel.open
+            || self.inbox.open
             || self.close_confirm.is_open();
         if let Some(kb) = cx.try_global::<crate::terminal_view::TerminalKeyboard>()
             && kb.blocked != keyboard_taken
@@ -1887,6 +1925,7 @@ impl Render for Workspace {
                     ),
             )
             .children(palette)
+            .children(inbox)
             .children(overview)
             .children(self.render_exact_overlay(cx))
             .children(connections)

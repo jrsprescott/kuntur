@@ -182,7 +182,7 @@ impl Workspace {
         self.mcp.dirs.remove(id);
     }
 
-    fn mcp_apply_profile_to(&mut self, id: u64, name: &str) {
+    pub(super) fn mcp_apply_profile_to(&mut self, id: u64, name: &str) {
         if let Some(list) = apply_profile(&self.settings.mcp_perfiles, name, &self.settings.mcp) {
             self.mcp.lists.insert(id, list);
             self.mcp.profiles.insert(id, name.to_string());

@@ -465,6 +465,11 @@ impl Workspace {
         self.show_notice(format!("Worktree en la rama {}", plan.branch), cx);
     }
 
+    /// Anota que la sesión `id` está en el worktree `path` (plantillas de sesión, Fase 2).
+    pub(super) fn note_worktree(&mut self, id: u64, path: PathBuf) {
+        self.exact.worktrees.insert(id, path);
+    }
+
     /// Carpeta del worktree de la sesión (la acoplada arranca ahí).
     pub(super) fn session_worktree(&self, id: u64) -> Option<PathBuf> {
         self.exact.worktrees.get(&id).cloned()
