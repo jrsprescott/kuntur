@@ -1,0 +1,23 @@
+{
+    "version": "0.3.2",
+    "description": "Lightweight Windows terminal for AI coding agents",
+    "homepage": "https://github.com/jrsprescott/kuntur",
+    "license": "MIT|Apache-2.0",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/jrsprescott/kuntur/releases/download/v0.3.2/kuntur-0.3.2-x86_64.msi",
+            "hash": "830d4469af58af077d93f86ba3c3d68368224c51f5480a8fc578807d2d463f8e"
+        }
+    },
+    "extract_dir": "PFiles\\Kuntur",
+    "bin": "kuntur.exe",
+    "shortcuts": [["kuntur.exe", "Kuntur"]],
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/jrsprescott/kuntur/releases/download/v$version/kuntur-$version-x86_64.msi"
+            }
+        }
+    }
+}

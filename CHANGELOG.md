@@ -6,6 +6,9 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+### Added
+- **winget and Scoop manifests** in `packaging/` (ready to submit; see `packaging/README.md`).
+
 ### Changed
 - **Welcome card at startup:** the "Nueva sesión" card now also shows when Kuntur opens, on every restored local
   session (before, only when there were no saved sessions).
