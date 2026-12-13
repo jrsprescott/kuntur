@@ -6,6 +6,15 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+### Changed
+- **Welcome card at startup:** the "Nueva sesión" card now also shows when Kuntur opens, on every restored local
+  session (before, only when there were no saved sessions).
+- **Favorite folders apart:** the welcome card shows "Carpetas favoritas" in its own column and the sidebar's
+  Folders section has "Favoritas" and "Recientes" subheadings. The star (on hover) marks or unmarks a folder from
+  the welcome card too.
+- **Up to 10 recent folders** remembered and shown (was 8 remembered, 5 shown in the sidebar and 4 in the welcome
+  card). The welcome card now uses the sidebar's list, filled from the `cd` memory when it has fewer than 10.
+
 ## [0.3.2] — Enlaces sin cierres y servidor web de prueba
 
 ### Added

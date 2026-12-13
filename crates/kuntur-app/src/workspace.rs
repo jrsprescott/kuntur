@@ -353,10 +353,12 @@ impl Workspace {
             }
             if this.sessions.is_empty() {
                 this.add_session(None, None, None, window, cx);
-                // Sin sesiones guardadas, la primera es nueva: con bienvenida.
-                if let Some(id) = this.sessions.active_id() {
-                    this.open_welcome(id, cx);
-                }
+            }
+            // Al arrancar, la bienvenida se ve en las sesiones locales (nuevas o restauradas: todas
+            // empiezan con un shell limpio); `open_welcome` deja fuera las remotas.
+            let ids: Vec<u64> = this.sessions.iter().map(|e| e.id).collect();
+            for id in ids {
+                this.open_welcome(id, cx);
             }
         }
         // Prueba de humo: bienvenida en la primera sesión (con carpetas recientes SINTÉTICAS, ver
@@ -364,6 +366,19 @@ impl Workspace {
         let smoke_welcome = std::env::var_os("KUNTUR_SMOKE_WELCOME").is_some();
         let first_id = this.sessions.iter().next().map(|e| e.id);
         if smoke_welcome && let Some(id) = first_id {
+            // Favoritas SINTÉTICAS (`KUNTUR_SMOKE_FAVORITES`) y sin las recientes guardadas: la
+            // captura nunca muestra las carpetas del usuario, y nada se guarda.
+            this.config_path = None;
+            this.record_folders = false;
+            this.settings.recent_folders.clear();
+            this.settings.favorite_folders = std::env::var("KUNTUR_SMOKE_FAVORITES")
+                .map(|v| {
+                    v.split(';')
+                        .filter(|p| !p.trim().is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
             this.open_welcome(id, cx);
         }
 

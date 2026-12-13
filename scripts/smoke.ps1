@@ -152,6 +152,8 @@ param(
     # absolutas o relativas a la raíz del repo; la primera es la más reciente).
     [switch]$Welcome,
     [string[]]$WelcomeFolders = @('C:\Windows', '.', 'crates\kuntur-app', 'docs'),
+    # Carpetas favoritas SINTÉTICAS de la bienvenida (las reales nunca se muestran ni se guardan).
+    [string[]]$WelcomeFavorites = @('crates\kuntur-preview'),
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
@@ -351,6 +353,9 @@ if ($Toast) { $smokeEnv.KUNTUR_SMOKE_TOAST = '1' }
 if ($Welcome) {
     $smokeEnv.KUNTUR_SMOKE_WELCOME = '1'
     $smokeEnv.KUNTUR_SMOKE_RECENT = (($WelcomeFolders | ForEach-Object {
+                if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { [System.IO.Path]::GetFullPath((Join-Path $root $_)).TrimEnd([char]92) }
+            }) -join ';')
+    $smokeEnv.KUNTUR_SMOKE_FAVORITES = (($WelcomeFavorites | ForEach-Object {
                 if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { [System.IO.Path]::GetFullPath((Join-Path $root $_)).TrimEnd([char]92) }
             }) -join ';')
 }

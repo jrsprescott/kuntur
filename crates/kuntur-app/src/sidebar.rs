@@ -63,9 +63,9 @@ pub fn toggle_collapsed(collapsed: &mut Vec<String>, s: Section) {
 // ── Carpetas ────────────────────────────────────────────────────────────────
 
 /// Carpetas recientes que se guardan como máximo.
-pub const MAX_RECENT: usize = 8;
-/// Recientes que se muestran (además de las favoritas).
-pub const SHOWN_RECENT: usize = 5;
+pub const MAX_RECENT: usize = 10;
+/// Recientes que se muestran (además de las favoritas): todas las que se recuerdan.
+pub const SHOWN_RECENT: usize = MAX_RECENT;
 
 /// Ruta comparable: separadores `/`, sin barra final (salvo la raíz). En Windows, sin mayúsculas.
 fn normalize(path: &str) -> String {

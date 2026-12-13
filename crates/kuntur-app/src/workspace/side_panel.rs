@@ -594,60 +594,87 @@ impl Workspace {
 
     // ── Carpetas ──
 
-    /// Favoritas y recientes; clic = ir a la sesión que ya está ahí o abrir una nueva. La estrella
-    /// (al pasar el mouse) la marca o desmarca como favorita.
+    /// Favoritas y recientes, cada grupo con su subtítulo (si hay favoritas); clic = ir a la sesión
+    /// que ya está ahí o abrir una nueva. La estrella (al pasar el mouse) la marca o desmarca como
+    /// favorita.
     fn sidebar_folders(&self, query: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let c = &self.colors;
-        let current = self.active_cwd(cx).map(|p| p.to_string_lossy().into_owned());
-        folder_rows(
+        let rows: Vec<_> = folder_rows(
             &self.settings.favorite_folders,
             &self.settings.recent_folders,
             SHOWN_RECENT,
         )
         .into_iter()
         .filter(|f| matches(query, &f.path))
-        .enumerate()
-        .map(|(i, f)| {
-            let here = current.as_deref().is_some_and(|cur| same_folder(cur, &f.path));
-            let group: SharedString = format!("side-folder-{i}").into();
-            let tip: SharedString = format!("{}\n{}", f.path, t(T::SideFolderTip)).into();
-            let star_tip = if f.favorite {
-                t(T::SideUnfavorite)
-            } else {
-                t(T::SideFavorite)
-            };
-            let (open_path, star_path) = (f.path.clone(), f.path.clone());
-            let accent = c.accent;
-            self.side_row(
-                ("side-folder", i),
-                if here { IconName::FolderOpen } else { IconName::Folder },
-                c.accent,
-                folder_label(&f.path),
-                false,
-            )
-            .group(group.clone())
-            .when(here, |this| this.font_weight(FontWeight::MEDIUM))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_folder(&open_path, window, cx)))
-            .child(
-                div()
-                    .id(("side-folder-star", i))
-                    .flex_shrink_0()
-                    .text_color(if f.favorite { accent } else { c.muted })
-                    .when(!f.favorite, |this| {
-                        this.opacity(0.).group_hover(group, |s| s.opacity(1.))
-                    })
-                    .hover(move |s| s.text_color(accent))
-                    .tooltip(move |window, cx| Tooltip::new(star_tip).build(window, cx))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.toggle_favorite_folder(&star_path, cx);
-                    }))
-                    .child(Icon::new(IconName::Star).size(px(12.))),
-            )
-            .into_any_element()
-        })
-        .collect()
+        .collect();
+        let favs = rows.iter().take_while(|f| f.favorite).count();
+        let mut items = self.folder_items(rows, cx);
+        if favs > 0 {
+            if items.len() > favs {
+                items.insert(favs, self.side_subtitle(t(T::SideRecent)).into_any_element());
+            }
+            items.insert(0, self.side_subtitle(t(T::SideFavorites)).into_any_element());
+        }
+        items
+    }
+
+    /// Subtítulo chico dentro de una sección (Favoritas, Recientes).
+    fn side_subtitle(&self, text: &'static str) -> Div {
+        div()
+            .px(px(10.))
+            .pt(px(6.))
+            .pb(px(2.))
+            .text_size(px(10.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(self.colors.muted)
+            .child(text)
+    }
+
+    fn folder_items(&self, rows: Vec<crate::sidebar::FolderRow>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let c = &self.colors;
+        let current = self.active_cwd(cx).map(|p| p.to_string_lossy().into_owned());
+        rows.into_iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let here = current.as_deref().is_some_and(|cur| same_folder(cur, &f.path));
+                let group: SharedString = format!("side-folder-{i}").into();
+                let tip: SharedString = format!("{}\n{}", f.path, t(T::SideFolderTip)).into();
+                let star_tip = if f.favorite {
+                    t(T::SideUnfavorite)
+                } else {
+                    t(T::SideFavorite)
+                };
+                let (open_path, star_path) = (f.path.clone(), f.path.clone());
+                let accent = c.accent;
+                self.side_row(
+                    ("side-folder", i),
+                    if here { IconName::FolderOpen } else { IconName::Folder },
+                    c.accent,
+                    folder_label(&f.path),
+                    false,
+                )
+                .group(group.clone())
+                .when(here, |this| this.font_weight(FontWeight::MEDIUM))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_folder(&open_path, window, cx)))
+                .child(
+                    div()
+                        .id(("side-folder-star", i))
+                        .flex_shrink_0()
+                        .text_color(if f.favorite { accent } else { c.muted })
+                        .when(!f.favorite, |this| {
+                            this.opacity(0.).group_hover(group, |s| s.opacity(1.))
+                        })
+                        .hover(move |s| s.text_color(accent))
+                        .tooltip(move |window, cx| Tooltip::new(star_tip).build(window, cx))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_favorite_folder(&star_path, cx);
+                        }))
+                        .child(Icon::new(IconName::Star).size(px(12.))),
+                )
+                .into_any_element()
+            })
+            .collect()
     }
 
     // ── Conexiones ──
@@ -746,7 +773,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn toggle_favorite_folder(&mut self, path: &str, cx: &mut Context<Self>) {
+    pub(super) fn toggle_favorite_folder(&mut self, path: &str, cx: &mut Context<Self>) {
         toggle_favorite(&mut self.settings.favorite_folders, path);
         self.persist();
         cx.notify();

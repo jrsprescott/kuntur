@@ -337,6 +337,8 @@ texts! {
     SideNoFolders => "Las carpetas donde trabajes aparecerán aquí", "Folders you work in will show up here";
     SideNoConnections => "Agregar una conexión SSH…", "Add an SSH connection…";
     SideOnlyWaiting => "esperando", "waiting";
+    SideFavorites => "Favoritas", "Favorites";
+    SideRecent => "Recientes", "Recent";
     SideFavorite => "Agregar a favoritas", "Add to favorites";
     SideUnfavorite => "Quitar de favoritas", "Remove from favorites";
     SideFolderTip => "Clic: ir a la sesión en esta carpeta o abrir una nueva", "Click: go to the session in this folder or open a new one";
@@ -372,11 +374,12 @@ texts! {
     UpdatesOpenPage => "Ver la versión", "View release";
     UpdatesTip => "Descarga el instalador, verifica su SHA-256 y su firma, y lo ejecuta", "Downloads the installer, checks its SHA-256 and signature, and runs it";
     // ── Bienvenida en una sesión nueva (Ronda 2) ──
-    Welcome => "Bienvenida en sesiones nuevas", "Welcome card in new sessions";
-    WelcomeHint => "Carpetas recientes, agentes y atajos al abrir una pestaña", "Recent folders, agents and shortcuts when a tab opens";
+    Welcome => "Bienvenida al abrir Kuntur y en sesiones nuevas", "Welcome card at startup and in new sessions";
+    WelcomeHint => "Carpetas favoritas y recientes, agentes y atajos al abrir Kuntur o una pestaña", "Favorite and recent folders, agents and shortcuts when Kuntur or a tab opens";
     WelcomeTitle => "Nueva sesión", "New session";
     WelcomeIn => "en", "in";
     WelcomeGoes => "empieza a escribir o pulsa Esc y esto se va", "start typing or press Esc and this goes away";
+    WelcomeFavorites => "Carpetas favoritas", "Favorite folders";
     WelcomeRecent => "Carpetas recientes", "Recent folders";
     WelcomeNoRecent => "Todavía no hay carpetas recientes", "No recent folders yet";
     WelcomeAgents => "Abrir un agente aquí", "Open an agent here";

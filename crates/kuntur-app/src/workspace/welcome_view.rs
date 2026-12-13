@@ -1,11 +1,12 @@
 //! Bienvenida en una sesión nueva (Ronda 2, propuesta 10): una tarjeta discreta sobre la terminal
-//! principal de una pestaña recién abierta con las carpetas recientes (clic = `cd` en esa sesión),
-//! los agentes instalados (clic = abrirlo, como desde el panel) y algunos atajos.
+//! principal de una pestaña recién abierta con las carpetas favoritas y las recientes, cada grupo en
+//! su columna (clic = `cd` en esa sesión; la estrella la marca o desmarca como favorita), los agentes
+//! instalados (clic = abrirlo, como desde el panel) y algunos atajos.
 //!
 //! No toma el teclado: la terminal lo sigue teniendo. Se va en cuanto el usuario escribe algo
 //! (cualquier tecla que no sea un atajo de Kuntur), con Esc, al correr un comando o un programa en la
-//! sesión, o al apagarla en Configuración (`bienvenida = false`). No se muestra en las sesiones
-//! restauradas al arrancar, en las remotas ni en la acoplada. La lógica pura está en `crate::welcome`.
+//! sesión, o al apagarla en Configuración (`bienvenida = false`). Se muestra también al arrancar, en
+//! las sesiones locales restauradas; no en las remotas ni en la acoplada. La lógica pura está en `crate::welcome`.
 
 use std::path::Path;
 
@@ -21,7 +22,9 @@ struct RecentFolder {
     branch: Option<String>,
 }
 
-/// Bienvenida de una sesión. `folders` es `None` mientras se leen en segundo plano.
+/// Bienvenida de una sesión. `folders` (las favoritas y las recientes que existen, ya ordenadas) es
+/// `None` mientras se leen en segundo plano; cuáles son favoritas se decide al dibujar, con los
+/// ajustes del momento (así la estrella se ve al instante).
 #[derive(Default)]
 struct Card {
     folders: Option<Vec<RecentFolder>>,
@@ -54,10 +57,12 @@ impl Workspace {
         }
         self.welcome.cards.insert(id, Card::default());
         let home = self.home.clone();
+        let favorites = self.settings.favorite_folders.clone();
+        let recents = self.settings.recent_folders.clone();
         cx.spawn(async move |this, cx| {
             let folders = cx
                 .background_executor()
-                .spawn(async move { recent_folders(home.as_deref()) })
+                .spawn(async move { recent_folders(&favorites, &recents, home.as_deref()) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(card) = w.welcome.cards.get_mut(&id) {
@@ -205,13 +210,13 @@ impl Workspace {
             .justify_center()
             .items_start()
             .gap(px(16.))
-            .child(self.welcome_folders(id, card, cx))
+            .children(self.welcome_folders(id, card, cx))
             .child(self.welcome_agents(id, cx))
             .child(self.welcome_shortcuts());
         let content = v_flex()
             .id(("welcome", id))
             .w_full()
-            .max_w(px(3. * PANEL_WIDTH + 2. * 16.))
+            .max_w(px(4. * PANEL_WIDTH + 3. * 16.))
             .items_center()
             .gap(px(22.))
             // Los clics en la tarjeta no empiezan una selección en la terminal de abajo.
@@ -236,21 +241,65 @@ impl Workspace {
         )
     }
 
-    fn welcome_folders(&self, id: u64, card: &Card, cx: &mut Context<Self>) -> Div {
+    /// Columnas de carpetas: "Carpetas favoritas" (solo si hay) y "Carpetas recientes".
+    fn welcome_folders(&self, id: u64, card: &Card, cx: &mut Context<Self>) -> Vec<Div> {
         let c = &self.colors;
-        let hover = c.hover;
-        let panel = welcome_panel(c, t(T::WelcomeRecent));
         let Some(folders) = &card.folders else {
-            return panel;
+            return vec![welcome_panel(c, t(T::WelcomeRecent))];
         };
-        if folders.is_empty() {
-            return panel.child(welcome_empty(c, t(T::WelcomeNoRecent)));
+        let favorites = &self.settings.favorite_folders;
+        // Las favoritas en el orden de los ajustes (una recién marcada va al final).
+        let favs: Vec<&RecentFolder> = favorites
+            .iter()
+            .filter_map(|p| {
+                folders
+                    .iter()
+                    .find(|f| welcome::is_favorite(std::slice::from_ref(p), &f.path))
+            })
+            .collect();
+        let recents: Vec<&RecentFolder> = folders
+            .iter()
+            .filter(|f| !welcome::is_favorite(favorites, &f.path))
+            .take(welcome::MAX_FOLDERS)
+            .collect();
+        let mut out = Vec::new();
+        if !favs.is_empty() {
+            out.push(self.welcome_folder_panel(id, T::WelcomeFavorites, &favs, true, 0, cx));
         }
-        panel.children(folders.iter().enumerate().map(|(n, f)| {
-            let path = f.path.clone();
+        let recent_panel = if recents.is_empty() {
+            welcome_panel(c, t(T::WelcomeRecent)).child(welcome_empty(c, t(T::WelcomeNoRecent)))
+        } else {
+            self.welcome_folder_panel(id, T::WelcomeRecent, &recents, false, favs.len(), cx)
+        };
+        out.push(recent_panel);
+        out
+    }
+
+    /// Una columna de carpetas. `first` numera las filas (ids únicos entre las dos columnas).
+    fn welcome_folder_panel(
+        &self,
+        id: u64,
+        title: T,
+        folders: &[&RecentFolder],
+        favorite: bool,
+        first: usize,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let c = &self.colors;
+        let (hover, accent, muted) = (c.hover, c.accent, c.muted);
+        let star_tip = if favorite {
+            t(T::SideUnfavorite)
+        } else {
+            t(T::SideFavorite)
+        };
+        welcome_panel(c, t(title)).children(folders.iter().enumerate().map(|(i, f)| {
+            let n = first + i;
+            let (path, star_path) = (f.path.clone(), f.path.clone());
+            let group: SharedString = format!("welcome-folder-{n}").into();
             let tip: SharedString = format!("{} · {}", f.path, t(T::WelcomeCdTip)).into();
             h_flex()
                 .id(("welcome-folder", n))
+                .group(group.clone())
                 .h(px(34.))
                 .gap(px(10.))
                 .px(px(8.))
@@ -264,13 +313,27 @@ impl Workspace {
                     Icon::new(IconName::Folder)
                         .size(px(16.))
                         .flex_shrink_0()
-                        .text_color(c.accent),
+                        .text_color(accent),
                 )
                 .child(ellipsis(f.name.clone()).flex_1())
                 .children(
                     f.branch
                         .clone()
-                        .map(|b| ellipsis(b).max_w(px(110.)).text_size(px(12.)).text_color(c.muted)),
+                        .map(|b| ellipsis(b).max_w(px(110.)).text_size(px(12.)).text_color(muted)),
+                )
+                .child(
+                    div()
+                        .id(("welcome-folder-star", n))
+                        .flex_shrink_0()
+                        .text_color(if favorite { accent } else { muted })
+                        .when(!favorite, |this| this.opacity(0.).group_hover(group, |s| s.opacity(1.)))
+                        .hover(move |s| s.text_color(accent))
+                        .tooltip(move |window, cx| Tooltip::new(star_tip).build(window, cx))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_favorite_folder(&star_path, cx);
+                        }))
+                        .child(Icon::new(IconName::Star).size(px(12.))),
                 )
         }))
     }
@@ -353,14 +416,20 @@ impl Workspace {
     }
 }
 
-/// Las carpetas recientes de la memoria de `cd`, ya con nombre y rama (lee el disco).
-fn recent_folders(home: Option<&Path>) -> Vec<RecentFolder> {
+/// Las favoritas y las recientes (las de la barra lateral y, si no alcanzan, las de la memoria de
+/// `cd`), ya con nombre y rama (lee el disco).
+fn recent_folders(favorites: &[String], recents: &[String], home: Option<&Path>) -> Vec<RecentFolder> {
     let remembered = crate::terminal_view::ghost::remembered_folders();
-    // La sesión nueva arranca en la carpeta personal: no tiene sentido ofrecerla.
+    // La sesión nueva arranca en la carpeta personal: no tiene sentido ofrecerla como reciente.
     let home = home.map(|h| h.to_string_lossy().into_owned());
-    welcome::pick_recent(&remembered, home.as_deref(), welcome::MAX_FOLDERS, |p| {
-        Path::new(p).is_dir()
-    })
+    welcome::welcome_folders(
+        favorites,
+        recents,
+        &remembered,
+        home.as_deref(),
+        welcome::MAX_FOLDERS,
+        |p| Path::new(p).is_dir(),
+    )
     .into_iter()
     .map(|path| RecentFolder {
         name: welcome::folder_name(&path),
