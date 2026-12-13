@@ -69,7 +69,7 @@ try {
     # Cargo respeta CARGO_TARGET_DIR: se usan los binarios de ahí.
     $release = Join-Path $meta.target_directory 'release'
     if (-not $NoBuild -and -not $Check) {
-        cargo build -p kuntur-app -p kuntur-hook --release --features kuntur-app/store
+        cargo build -p kuntur-app -p kuntur-hook -p kuntur-tmux --release --features kuntur-app/store
         if ($LASTEXITCODE -ne 0) { throw 'cargo build falló' }
     }
 
@@ -80,7 +80,7 @@ try {
 
     # Binarios (con -Check y sin compilación: archivos vacíos, solo para validar el manifiesto).
     $placeholders = $false
-    foreach ($exe in 'kuntur.exe', 'kuntur-hook.exe') {
+    foreach ($exe in 'kuntur.exe', 'kuntur-hook.exe', 'kuntur-tmux.exe') {
         $built = Join-Path $release $exe
         if (Test-Path $built) {
             Copy-Item $built (Join-Path $stage $exe)
@@ -91,6 +91,10 @@ try {
             throw "No está ${built}: compila primero (sin -NoBuild)."
         }
     }
+    # Fase 3: la misma copia como tmux\tmux.exe (compatibilidad tmux para los agent teams).
+    $tmuxDir = Join-Path $stage 'tmux'
+    New-Item -ItemType Directory -Force $tmuxDir | Out-Null
+    Copy-Item (Join-Path $stage 'kuntur-tmux.exe') (Join-Path $tmuxDir 'tmux.exe')
     if ($placeholders) { 'Sin compilación release: se validan el manifiesto y la carpeta con exes vacíos.' }
 
     # Lo mismo que lleva el MSI: ícono, licencias y fuentes (fonts\<familia>\*.ttf).

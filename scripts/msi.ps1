@@ -67,13 +67,13 @@ $remap = @(
 $savedFlags = $env:RUSTFLAGS
 $env:RUSTFLAGS = (@($savedFlags, $remap) | Where-Object { $_ }) -join ' '
 try {
-    cargo build -p kuntur-app -p kuntur-hook --release
+    cargo build -p kuntur-app -p kuntur-hook -p kuntur-tmux --release
     if ($LASTEXITCODE -ne 0) { throw 'cargo build falló' }
     # Carpeta donde compila Cargo: respeta CARGO_TARGET_DIR (si no, se revisaría el exe viejo de
     # target\release del repo y no el que va al MSI).
     $release = Join-Path (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory 'release'
     $leaks = @($env:USERNAME, $HOME, "$root") | Where-Object { $_ -and $_.Length -ge 3 } | Select-Object -Unique
-    foreach ($exe in 'kuntur.exe', 'kuntur-hook.exe') {
+    foreach ($exe in 'kuntur.exe', 'kuntur-hook.exe', 'kuntur-tmux.exe') {
         $bytes = [System.IO.File]::ReadAllBytes((Join-Path $release $exe))
         # 28591 = Latin-1; [Encoding]::Latin1 solo existe en PowerShell 7 (.NET 5+), no en Windows PowerShell 5.1.
         $text = [System.Text.Encoding]::GetEncoding(28591).GetString($bytes)
@@ -85,7 +85,7 @@ try {
     }
     'Binarios revisados: sin rutas ni nombre de usuario de esta PC.'
     if ($Sign) {
-        Invoke-Sign @((Join-Path $release 'kuntur.exe'), (Join-Path $release 'kuntur-hook.exe'))
+        Invoke-Sign @((Join-Path $release 'kuntur.exe'), (Join-Path $release 'kuntur-hook.exe'), (Join-Path $release 'kuntur-tmux.exe'))
     }
     $version = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages |
         Where-Object { $_.name -eq 'kuntur-app' } | ForEach-Object { $_.version }
