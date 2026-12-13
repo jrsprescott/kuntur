@@ -190,16 +190,17 @@ param(
     [switch]$GitStatus,
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
-    # Editor de prompt (Fase 2, Ctrl+G): a los 5 s se abre en la primera sesión con este texto
+    # Editor de prompt (Fase 2, Ctrl+G): a los 5 s se abre en la primera sesión con este texto (en ASCII:
+    # Windows PowerShell lee este archivo sin BOM como ANSI)
     # SINTÉTICO (`\n` = salto de línea); si termina en `@algo`, con el menú de archivos de la carpeta
     # de la sesión (usar -Commands "cd <carpeta del repo>").
     [switch]$PromptEditor,
-    [string]$PromptEditorText = 'Revisa la cola de prompts y agrega pruebas.\nNo toques la configuración real;\nmira también @cr',
+    [string]$PromptEditorText = 'Revisa la cola de prompts y agrega pruebas.\nUsa solo datos de prueba;\nmira tambien @cr',
     # Cola de prompts (Fase 2): a los 5 s encola estos prompts SINTÉTICOS (`|` los separa) en la
     # primera sesión. Con -AgentEvents scripts\smoke-agentes.jsonl su agente sigue trabajando y la cola
     # espera (chip sobre la terminal y marca en la barra lateral). Nunca escribe en un agente real.
     [switch]$PromptQueue,
-    [string]$PromptQueueText = 'Ahora corre las pruebas y resume los fallos|Después actualiza el CHANGELOG',
+    [string]$PromptQueueText = 'Ahora corre las pruebas y resume los fallos|Luego actualiza el CHANGELOG',
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
     # memoria y una cola de transferencias sintética; nunca un servidor real. 'local' = el árbol local.
     [ValidateSet('', 'local', 'remote')][string]$Files = '',
