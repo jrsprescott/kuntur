@@ -227,6 +227,11 @@ pub struct Settings {
     /// abierto (nunca lo relanza solo). Mejora 7, 2026-12.
     #[serde(rename = "ofrecer_reanudar")]
     pub resume_agents: bool,
+    /// Ctrl+Tab por uso reciente (Fase 1): ventanita con las sesiones de la más reciente a la más
+    /// vieja y, al cerrar la activa, volver a la usada antes. `false` = el orden de las pestañas.
+    pub ctrl_tab_reciente: bool,
+    /// Preguntar antes de cerrar una pestaña o la ventana con un agente o un programa en marcha.
+    pub confirmar_cierre: bool,
     /// Claude Code: además de `--mcp-config`, `--strict-mcp-config` (ignora los MCP del usuario y del
     /// proyecto; solo los de la sesión).
     pub mcp_exclusivo: bool,
@@ -284,6 +289,8 @@ impl Default for Settings {
             marquesina: true,
             bienvenida: true,
             resume_agents: true,
+            ctrl_tab_reciente: true,
+            confirmar_cierre: true,
             mcp_exclusivo: false,
             mcp_opencode_v2: false,
             mcp_perfil_inicial: None,
@@ -778,6 +785,23 @@ name = \"web\"
         assert_eq!(Settings::load(&path), s);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("nombre_manual = true") && text.contains("marquesina = false"));
+    }
+
+    /// Fase 1: Ctrl+Tab por uso reciente y avisar antes de cerrar, encendidos por defecto (también
+    /// en archivos viejos) y con su clave en español.
+    #[test]
+    fn ctrl_tab_reciente_y_confirmar_cierre() {
+        let path = tmp("ctrl-tab");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "marquesina = false\n").unwrap();
+        let mut s = Settings::load(&path);
+        assert!(s.ctrl_tab_reciente && s.confirmar_cierre);
+        s.ctrl_tab_reciente = false;
+        s.confirmar_cierre = false;
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("ctrl_tab_reciente = false") && text.contains("confirmar_cierre = false"));
     }
 
     /// `efecto_ventana`: Mica por defecto (también en archivos viejos); un valor desconocido no

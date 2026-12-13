@@ -43,6 +43,8 @@ pub(super) enum Row {
     Sidebar,
     WindowEffect,
     Marquee,
+    CtrlTabRecent,
+    ConfirmClose,
     Language,
     Notify,
     Waiting,
@@ -55,7 +57,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 23] = [
+    const ALL: [Row; 25] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -72,6 +74,8 @@ impl Row {
         Row::InstallFonts,
         Row::Welcome,
         Row::ResumeAgents,
+        Row::CtrlTabRecent,
+        Row::ConfirmClose,
         // Notificaciones
         Row::Notify,
         Row::Waiting,
@@ -128,6 +132,8 @@ impl Row {
             Row::InstallFonts => (T::FontsWindows, Some(T::FontsWindowsHint)),
             Row::Welcome => (T::Welcome, Some(T::WelcomeHint)),
             Row::ResumeAgents => (T::ResumeAgents, Some(T::ResumeAgentsHint)),
+            Row::CtrlTabRecent => (T::CtrlTabRecent, Some(T::CtrlTabRecentHint)),
+            Row::ConfirmClose => (T::ConfirmClose, Some(T::ConfirmCloseHint)),
             Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
@@ -178,6 +184,7 @@ impl Section {
                 &[Row::TerminalFont, Row::FontSize],
                 &[Row::InstallFonts],
                 &[Row::Welcome, Row::ResumeAgents],
+                &[Row::CtrlTabRecent, Row::ConfirmClose],
             ],
             Section::Notifications => &[
                 &[Row::Notify],
@@ -561,6 +568,14 @@ impl Workspace {
             }
             Row::ResumeAgents => {
                 self.settings.resume_agents = !self.settings.resume_agents;
+                self.persist();
+            }
+            Row::CtrlTabRecent => {
+                self.settings.ctrl_tab_reciente = !self.settings.ctrl_tab_reciente;
+                self.persist();
+            }
+            Row::ConfirmClose => {
+                self.settings.confirmar_cierre = !self.settings.confirmar_cierre;
                 self.persist();
             }
             Row::Language => {
@@ -1022,6 +1037,8 @@ impl Workspace {
             Row::Welcome => self.switch_row(row, self.settings.bienvenida, true, cx),
             // Las ofertas se ven en la bienvenida: sin ella, apagado.
             Row::ResumeAgents => self.switch_row(row, self.settings.resume_agents, self.settings.bienvenida, cx),
+            Row::CtrlTabRecent => self.switch_row(row, self.settings.ctrl_tab_reciente, true, cx),
+            Row::ConfirmClose => self.switch_row(row, self.settings.confirmar_cierre, true, cx),
             Row::Language => {
                 let options = LANGUAGES
                     .iter()

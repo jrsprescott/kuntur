@@ -417,6 +417,25 @@ texts! {
     WtTruncated => "se llegó al tope de archivos", "file limit reached";
     WtErrors => "errores al copiar", "copy errors";
     WtScript => "preparando con", "setting up with";
+    // ── Ctrl+Tab por uso reciente y avisar antes de cerrar (Fase 1) ──
+    CtrlTabRecent => "Ctrl+Tab por uso reciente", "Ctrl+Tab by recent use";
+    CtrlTabRecentHint => "Apagado: Ctrl+Tab sigue el orden de las pestañas", "Off: Ctrl+Tab follows the tab order";
+    ConfirmClose => "Avisar antes de cerrar", "Ask before closing";
+    ConfirmCloseHint => "Si un agente o un programa sigue en marcha en la pestaña o la ventana", "When an agent or a program is still running in the tab or window";
+    SwitcherTitle => "Sesiones recientes", "Recent sessions";
+    SwitcherHint => "Tab · Shift+Tab · suelta Ctrl para ir · Esc", "Tab · Shift+Tab · release Ctrl to go · Esc";
+    SwitcherCurrent => "actual", "current";
+    SwitcherWaiting => "te espera", "waiting for you";
+    SwitcherWorking => "trabajando", "working";
+    CloseTabTitle => "¿Cerrar", "Close";
+    CloseTabBody => "Tiene algo en marcha: al cerrar la pestaña se detiene.", "Something is still running: closing the tab stops it.";
+    CloseWindowTitle => "¿Cerrar Kuntur?", "Close Kuntur?";
+    CloseWindowBody => "Estas sesiones tienen algo en marcha: al cerrar la ventana se detienen.", "These sessions have something running: closing the window stops them.";
+    CloseAnyway => "Cerrar igual", "Close anyway";
+    CloseGoTo => "Ir", "Go";
+    CloseAgent => "Agente", "Agent";
+    CloseProcess => "programa en marcha", "program running";
+    CloseHint => "Enter · Esc", "Enter · Esc";
 }
 
 #[cfg(test)]

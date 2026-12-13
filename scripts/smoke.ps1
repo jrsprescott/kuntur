@@ -60,6 +60,10 @@
   .\scripts\smoke.ps1 -Sessions 2 -Welcome -Resume -Out target\smoke-reanudar.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls','1..8 | % { 1..9 | % { "salida $_" }; Start-Sleep -Milliseconds 800 }' -AgentEvents scripts\smoke-prompts.jsonl -PromptHover -Out target\smoke-marcas-prompt.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 4 -CtrlTab -Out target\smoke-ctrltab.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 4 -Commands 'Start-Sleep 60' -CloseConfirm window -Out target\smoke-cerrar.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -155,6 +159,13 @@ param(
     # carpetas recientes SINTÉTICAS en memoria (nunca las reales). -WelcomeFolders las cambia (rutas
     # absolutas o relativas a la raíz del repo; la primera es la más reciente).
     [switch]$Welcome,
+    # Ctrl+Tab por uso reciente (Fase 1): con 3 o más sesiones, las activa en otro orden que el de las
+    # pestañas, marca la tercera como "esperando" (SINTÉTICO) y deja la ventanita abierta.
+    [switch]$CtrlTab,
+    # Avisar antes de cerrar (Fase 1): 'tab' pregunta por la pestaña activa y 'window' por la ventana
+    # (a los 6 s; con -Commands 'Start-Sleep 60' la primera sesión tiene un programa en marcha y la
+    # tercera figura con un agente esperando, SINTÉTICO). Nunca cierra nada solo.
+    [ValidateSet('', 'tab', 'window')][string]$CloseConfirm = '',
     [string[]]$WelcomeFolders = @('C:\Windows', '.', 'crates\kuntur-app', 'docs'),
     # Carpetas favoritas SINTÉTICAS de la bienvenida (las reales nunca se muestran ni se guardan).
     [string[]]$WelcomeFavorites = @('crates\kuntur-preview'),
@@ -374,6 +385,8 @@ if ($PromptHover) {
     # Después de los comandos y de los eventos sintéticos (3 s + sus demoras).
     $smokeEnv.KUNTUR_SMOKE_PROMPT_HOVER = "$(2500 + 600 * $Commands.Count + 9000)"
 }
+if ($CtrlTab) { $smokeEnv.KUNTUR_SMOKE_CTRL_TAB = '1' }
+if ($CloseConfirm) { $smokeEnv.KUNTUR_SMOKE_CLOSE = $CloseConfirm }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
 if ($FileMenu) {

@@ -208,6 +208,13 @@ impl Workspace {
 
         TitleBar::new()
             .h(TITLE_BAR_HEIGHT)
+            // Fase 1: el × pregunta antes si hay algo en marcha (en Windows llega por
+            // `on_window_should_close`, ver `close_confirm_view.rs`).
+            .on_close_window(cx.listener(|this, _, window, cx| {
+                if this.window_may_close(window, cx) {
+                    window.remove_window();
+                }
+            }))
             .bg(c.titlebar)
             .border_color(c.border)
             .pl(px(TITLE_PAD_LEFT))
@@ -382,7 +389,9 @@ impl Workspace {
             .children(tab_status(c, state, alerts))
             .children(progress.map(|p| progress_bar(c, p)))
             .child(self.render_tab_close(id, is_active, group, cx))
-            .when(is_active, |this| this.child(accent_bar(c)));
+            .when(is_active, |this| this.child(accent_bar(c)))
+            // Fase 1: con Ctrl mantenido, el número de la pestaña (Ctrl+1…9).
+            .children(self.tab_number_chip(index));
         // La pestaña recién elegida enciende su fondo con un fundido corto.
         if is_active {
             crate::motion::highlight(tab, ("tab-highlight", id), c.terminal).into_any_element()
@@ -392,7 +401,7 @@ impl Workspace {
     }
 
     /// Ícono de la pestaña: el agente de su terminal principal, la conexión remota o su shell.
-    fn tab_icon_of(&self, id: u64, remote: bool) -> TabIcon {
+    pub(super) fn tab_icon_of(&self, id: u64, remote: bool) -> TabIcon {
         let shell = self.sessions.get(id).and_then(|e| e.value.shell.as_deref());
         let agent = self
             .running
@@ -448,7 +457,7 @@ impl Workspace {
                 MouseButton::Middle,
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.close_session(id, window, cx);
+                    this.request_close_session(id, window, cx);
                 }),
             )
             .on_mouse_down(
@@ -485,7 +494,7 @@ impl Workspace {
             .tooltip(|window, cx| Tooltip::new(crate::i18n::t(crate::i18n::T::TipCloseSession)).build(window, cx))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.close_session(id, window, cx);
+                this.request_close_session(id, window, cx);
             }))
             .child(Icon::new(IconName::Close).size(px(12.)))
     }
@@ -540,9 +549,9 @@ const REMOTE_GREEN: u32 = 0x4cc38a;
 
 /// Ícono de una pestaña y su color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct TabIcon {
-    icon: IconName,
-    color: u32,
+pub(super) struct TabIcon {
+    pub icon: IconName,
+    pub color: u32,
 }
 
 /// Ícono de la pestaña según lo que corre en ella: el agente de su terminal principal (con su color
@@ -830,7 +839,7 @@ impl Workspace {
             TabItem::Rename => self.start_rename(id, window, cx),
             TabItem::MoveLeft => self.shift_session(id, -1, cx),
             TabItem::MoveRight => self.shift_session(id, 1, cx),
-            TabItem::Close => self.close_session(id, window, cx),
+            TabItem::Close => self.request_close_session(id, window, cx),
         }
         cx.notify();
     }
