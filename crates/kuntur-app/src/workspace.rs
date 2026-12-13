@@ -10,12 +10,14 @@ mod audit_view;
 mod block_menu_view;
 mod close_confirm_view;
 mod connections_view;
+mod control_view;
 mod ctrl_tab_view;
 mod diff_notes_view;
 mod dock_view;
 mod files_panel;
 mod git_view;
 mod guard_view;
+mod hotkey_view;
 mod image_paste_view;
 mod inbox_view;
 mod local_ai_view;
@@ -216,6 +218,10 @@ pub struct Workspace {
     notes: diff_notes_view::NotesState,
     /// Fase 2, mejoras 10 y 11: ciclo del worktree y estado del PR (ver `worktree_view.rs`).
     wt: worktree_view::WtState,
+    /// Fase 3: insignias que ponen los scripts (`kuntur badge`).
+    cli: control_view::CliState,
+    /// Fase 3: atajo global del sistema (terminal desplegable).
+    hotkey: hotkey_view::HotkeyState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -331,6 +337,8 @@ impl Workspace {
             inbox: inbox_view::InboxState::default(),
             notes: diff_notes_view::NotesState::new(cx),
             wt: worktree_view::WtState::default(),
+            cli: control_view::CliState::default(),
+            hotkey: hotkey_view::HotkeyState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
@@ -596,6 +604,8 @@ impl Workspace {
         this.smoke_prompt_editor(window, cx);
         // Ajustes v0.2: buscar versiones nuevas (10 s después de abrir y cada 24 h).
         this.start_updates(cx);
+        // Fase 3: atajo global del sistema (apagado por defecto).
+        this.apply_global_hotkey(window, cx);
         // Punto 5: los shells instalados, para "+" y la paleta.
         Self::detect_shells(cx);
         this
@@ -683,6 +693,8 @@ impl Workspace {
         self.inbox_on_sample(cx);
         self.wt_on_sample(cx);
         self.wt_check_gh(cx);
+        // Fase 3: insignias de la CLI de pestañas cerradas o de procesos que terminaron.
+        self.prune_cli_badges(cx);
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);

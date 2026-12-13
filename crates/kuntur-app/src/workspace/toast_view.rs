@@ -42,6 +42,8 @@ pub(super) enum ToastIcon {
     Command { failed: bool },
     /// Confirmación corta (visto verde, sin acciones).
     Done,
+    /// Aviso de un script o agente (`kuntur notify`, Fase 3).
+    Bell,
 }
 
 /// Lo que hace un botón del aviso (todos lo cierran).
@@ -705,6 +707,7 @@ impl Workspace {
             ToastIcon::Agent(agent) => self.agent_badge(agent, TILE, 8.).into_any_element(),
             ToastIcon::Command { failed: true } => solid(c.error, IconName::Close),
             ToastIcon::Command { failed: false } => solid(c.accent, IconName::SquareTerminal),
+            ToastIcon::Bell => solid(c.accent, IconName::Bell),
             ToastIcon::Done => Icon::new(IconName::CircleCheck)
                 .size(px(18.))
                 .text_color(c.ok)

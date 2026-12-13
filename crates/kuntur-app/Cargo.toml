@@ -64,7 +64,8 @@ tauri-winrt-notification = "0.8.1"
 # compila GPUI en Windows (no agrega dependencias nuevas).
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_Graphics_Dwm", "Win32_System_SystemInformation", "Wdk_System_SystemServices"] }
 raw-window-handle = "0.6"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+# Fase 3: atajo global (RegisterHotKey) e insignias de la CLI que se borran al morir su proceso.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading"] }
 
 [build-dependencies]
 # F11: ícono de la app incrustado en kuntur.exe (recurso 1: GPUI lo usa para la ventana).

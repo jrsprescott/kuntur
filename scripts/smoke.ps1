@@ -84,6 +84,8 @@
   .\scripts\smoke.ps1 -Sessions 5 -Inbox -Panel full -Out target\smoke-bandeja.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -PaletteActions 0 -Out target\smoke-paleta-acciones.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -Cli -Commands 'cls','& $env:KUNTUR_CLI badge --text tests --color verde','& $env:KUNTUR_CLI notify --title Compilacion "Pruebas sinteticas terminadas"','& $env:KUNTUR_CLI list' -Out target\smoke-cli.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -177,6 +179,9 @@ param(
     # Avisos flotantes de ejemplo arriba a la derecha (agente que terminó, comando largo que falló y
     # "Salida copiada"), fijos para poder capturarlos. Datos SINTÉTICOS; nunca notificaciones de Windows.
     [switch]$Toast,
+    # Fase 3 (CLI): los avisos de `kuntur-hook notify` quedan fijos para capturarlos. Los pedidos los
+    # hace la CLI real desde -Commands (`& $env:KUNTUR_CLI badge …`), con textos SINTÉTICOS.
+    [switch]$Cli,
     # Bienvenida de una sesión nueva en la primera sesión (sin -Commands: un comando la cerraría), con
     # carpetas recientes SINTÉTICAS en memoria (nunca las reales). -WelcomeFolders las cambia (rutas
     # absolutas o relativas a la raíz del repo; la primera es la más reciente).
@@ -427,6 +432,7 @@ if ($MenuKeys) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS = $MenuKeys }
 if ($MenuKeysMs -gt 0) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS_MS = "$MenuKeysMs" }
 if ($BlockHover) { $smokeEnv.KUNTUR_SMOKE_BLOCK_HOVER = '1' }
 if ($Toast) { $smokeEnv.KUNTUR_SMOKE_TOAST = '1' }
+if ($Cli) { $smokeEnv.KUNTUR_SMOKE_CLI = '1' }
 if ($PromptEditor) { $smokeEnv.KUNTUR_SMOKE_PROMPT_EDITOR = $PromptEditorText }
 if ($PromptQueue) { $smokeEnv.KUNTUR_SMOKE_PROMPT_QUEUE = $PromptQueueText }
 if ($GitStatus) {

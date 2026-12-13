@@ -113,8 +113,18 @@ impl Workspace {
         }
         #[cfg(not(windows))]
         drop(tx);
-        self.exact._events = Some(cx.spawn(async move |this, cx| {
+        self.exact._events = Some(cx.spawn_in(window, async move |this, cx| {
             while let Ok(msg) = rx.recv().await {
+                // Fase 3: pedidos de la CLI (`kuntur-hook send…`) por el mismo pipe.
+                if let Some(request) = kuntur_hook::ctl::decode_request(&msg) {
+                    if this
+                        .update_in(cx, |w, window, cx| w.apply_control(request, window, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
                 let events = kuntur_hook::decode(&msg);
                 if this.update(cx, |w, cx| w.apply_hook_events(events, cx)).is_err() {
                     break;
@@ -156,6 +166,10 @@ impl Workspace {
         if !self.exact.pipe.is_empty() {
             opts.env.push((ENV_PIPE.into(), self.exact.pipe.clone()));
             opts.env.push((ENV_SESSION.into(), token.clone()));
+            // Fase 3: la CLI (`& $env:KUNTUR_CLI badge --text listo`).
+            if let Some(cli) = super::control_view::cli_path() {
+                opts.env.push((kuntur_hook::ENV_CLI.into(), cli));
+            }
         }
         token
     }
@@ -170,7 +184,7 @@ impl Workspace {
     }
 
     /// Terminales abiertas con su identificador: `token → (sesión, ¿acoplada?)`.
-    fn live_terminals(&self) -> HashMap<String, (u64, bool)> {
+    pub(super) fn live_terminals(&self) -> HashMap<String, (u64, bool)> {
         let mut live = HashMap::new();
         for e in self.sessions.iter() {
             for (docked, view) in [(false, Some(&e.value.view)), (true, e.value.dock.as_ref())] {

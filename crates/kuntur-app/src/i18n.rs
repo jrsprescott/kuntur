@@ -595,6 +595,15 @@ texts! {
     PrFixA => "El check", "The check";
     PrFixB => "falla en el PR", "is failing on PR";
     PrFixC => "Revisa su log (por ejemplo con `gh run view --log-failed`) y arréglalo.", "Read its log (for example with `gh run view --log-failed`) and fix it.";
+    // ── Atajo global y CLI (Fase 3) ──
+    GlobalHotkey => "Atajo global", "Global hotkey";
+    GlobalHotkeyHint => "Muestra u oculta Kuntur desde cualquier app, aunque esté minimizado (` es la tecla bajo Esc)", "Shows or hides Kuntur from any app, even when minimized (` is the key below Esc)";
+    HotkeyOff => "Desactivado", "Off";
+    HotkeyDropdown => "Desplegable desde arriba", "Drop down from the top";
+    HotkeyDropdownHint => "Con el atajo, aparece arriba de la pantalla del mouse, a lo ancho y con el 45 % del alto", "With the hotkey, it appears at the top of the mouse's screen, full width and 45 % tall";
+    HotkeyTaken => "Otra app ya usa ese atajo: elige otro", "Another app already uses that hotkey: pick another";
+    HotkeyFallback => "Win+` está ocupado: se usa Ctrl+Alt+`", "Win+` is taken: using Ctrl+Alt+`";
+    CliNotice => "Aviso de un script", "Script notice";
 }
 
 #[cfg(test)]

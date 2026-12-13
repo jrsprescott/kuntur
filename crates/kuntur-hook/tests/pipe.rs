@@ -194,3 +194,75 @@ fn guardarrail_sin_respuesta_se_rinde() {
     assert_eq!(ask::ask(&kuntur, &e, Duration::from_millis(600)), None);
     assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
 }
+
+/// Fase 3: la CLI manda el pedido por el pipe de Kuntur y muestra la respuesta de su pipe propio.
+#[test]
+fn la_cli_pide_y_muestra_la_respuesta() {
+    use std::process::{Command, Stdio};
+
+    use kuntur_hook::ctl::{self, Op, Reply};
+    let name = unique("cli");
+    // Un "Kuntur" de prueba: contesta cada pedido en el pipe de respuesta.
+    let (tx, rx) = mpsc::channel();
+    let _server = PipeServer::start(&name, move |m| {
+        let req = ctl::decode_request(&m).unwrap().unwrap();
+        let reply = match &req.op {
+            Op::List => Reply::ok(Some(serde_json::json!([{"number": 1, "name": "demo"}]))),
+            _ => Reply::err("sesión 9: no existe"),
+        };
+        send(req.reply.as_deref().unwrap(), &reply.encode()).unwrap();
+        tx.send(req).unwrap();
+    })
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_kuntur-hook"))
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .env("KUNTUR_PIPE", &name)
+            .env("KUNTUR_SESSION", "k3")
+            .output()
+            .unwrap()
+    };
+    let out = run(&["list"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let shown: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(shown[0]["name"], "demo");
+    let req = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(req.caller.as_deref(), Some("k3"));
+
+    // Kuntur rechaza: código 1 y el motivo en stderr.
+    let out = run(&["send", "--session", "9", "hola"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no existe"));
+
+    // Argumentos inválidos: código 2 sin hablar con Kuntur.
+    let out = run(&["badge"]);
+    assert_eq!(out.status.code(), Some(2));
+    let out = run(&["help"]);
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("new-session"));
+}
+
+/// Fase 3: sin Kuntur abierto la CLI falla enseguida (código 1), sin colgarse.
+#[test]
+fn la_cli_sin_kuntur_falla_enseguida() {
+    let start = Instant::now();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_kuntur-hook"))
+        .args(["list", "--kuntur", "4294967295"])
+        .env_remove("KUNTUR_PIPE")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(start.elapsed() < Duration::from_secs(3));
+}
+
+/// Fase 3: fuera de Kuntur, la CLI encuentra las instancias abiertas por el nombre de su pipe.
+#[test]
+fn encuentra_las_instancias_abiertas() {
+    let fake = 4_000_000_000 - std::process::id();
+    let server = PipeServer::start(&pipe_name(fake), |_| {}).unwrap();
+    assert!(kuntur_hook::instances().contains(&fake));
+    drop(server);
+    assert!(!kuntur_hook::instances().contains(&fake));
+}

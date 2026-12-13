@@ -19,11 +19,16 @@ path = "src/main.rs"
 serde = { workspace = true }
 # `preserve_order`: el instalador reescribe settings.json sin desordenar las claves del usuario.
 serde_json = { workspace = true, features = ["preserve_order"] }
+# Fase 3 (CLI): errores de los subcomandos (ya lo usa `kuntur-serve`).
+thiserror = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
+    # Fase 3: el pipe solo admite al usuario actual (DACL con su SID).
+    "Win32_Security_Authorization",
+    "Win32_System_Threading",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_Pipes",
