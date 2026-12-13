@@ -14,6 +14,7 @@ mod ctrl_tab_view;
 mod dock_view;
 mod files_panel;
 mod git_view;
+mod guard_view;
 mod image_paste_view;
 mod local_ai_view;
 mod mcp_view;
@@ -197,6 +198,8 @@ pub struct Workspace {
     close_confirm: close_confirm_view::CloseConfirmState,
     /// Fase 1, mejora 1: estado de git por carpeta y por sesión (caché; ver `git_view.rs`).
     git: git_view::GitState,
+    /// Guardarraíl de comandos peligrosos (Fase 2): pedidos pendientes y registro.
+    guard: guard_view::GuardState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -306,6 +309,7 @@ impl Workspace {
             ctrl_tab: ctrl_tab_view::CtrlTabState::default(),
             close_confirm: close_confirm_view::CloseConfirmState::default(),
             git: git_view::GitState::default(),
+            guard: guard_view::GuardState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();

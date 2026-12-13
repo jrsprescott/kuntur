@@ -7,7 +7,25 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 ## [Unreleased]
 
 ### Added
-- **winget and Scoop manifests** in `packaging/` (ready to submit; see `packaging/README.md`).
+- **Dangerous command guardrail:** Claude Code's `PreToolUse` hook (`kuntur-hook`) now analyzes every Bash /
+  PowerShell command before it runs: recursive deletes (`rm -rf`, `Remove-Item -Recurse -Force`, `del /s`, `rd /s`)
+  of a drive root, the home or system folders, the whole session folder, paths outside the session folder or
+  worktree, paths with unknown variables, and paths that go through a junction or symlink (or folders with one
+  inside pointing out); `format`, `Format-Volume`, `diskpart`, `mkfs`, `dd of=/dev/…`; `git push --force`/`-f`/`+ref`,
+  `git reset --hard`, `git clean -f`; `DROP TABLE/DATABASE/SCHEMA`, `TRUNCATE TABLE`. It understands quotes,
+  variables, `;`, `&&`, `||`, pipes and `bash -c` / `cmd /c` / `powershell -Command`; `rm -rf node_modules` inside
+  the repo is low risk and never asks. On risk, Kuntur asks in the agent's row and in a notice ("Permitir una vez" /
+  "Denegar", with the reason in Spanish); "Denegar" rejects the tool call and the agent gets the reason. Every
+  decision goes to the Audit view. Settings → Terminal → "Guardarraíl de comandos peligrosos" (`guardarrail`:
+  `preguntar` by default, `bloquear`, `desactivado`). **It never blocks on its own:** if Kuntur is closed or
+  nobody answers within 55 s, the hook steps aside and the agent decides with its usual permissions; "Permitir
+  una vez" does not grant extra permissions either. Installing the hooks raises Kuntur's `PreToolUse` hook timeout
+  to 65 s.
+- **Secret redaction:** the Audit view (list, search and CSV export) and "Copy output" / "Send output to agent" /
+  "Ask … for help" hide API keys and tokens (`sk-…`, `sk-ant-…`, `ghp_…`, `github_pat_…`, `AKIA…`, `xox…`, JWTs,
+  `-----BEGIN … PRIVATE KEY-----`, `password=…`, passwords in connection URLs, `Bearer …`) as `sk-ant-…[oculto]`;
+  git hashes and plain words are left alone. The Audit view also flags when an agent reads `.env`, `*.pem`,
+  `id_rsa` and similar files, and the CSV gains an `aviso` column.
 - **Worktree setup for agents:** when an agent opens "in a new worktree", Kuntur copies into it what the repo's
   `.worktreeinclude` lists (gitignore-style patterns: `.env`, certificates…) — only paths inside the repository,
   never following symlinks or junctions and never overwriting — and, if the repo has `kuntur-setup.ps1` (or

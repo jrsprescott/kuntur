@@ -11,7 +11,7 @@
 //! la sección la sigue), ←/→ cambian el valor, Enter (o Espacio sin búsqueda) alterna, Esc borra la
 //! búsqueda o cierra.
 
-use kuntur_config::{Language, NotificationSettings, WindowEffect};
+use kuntur_config::{GuardMode, Language, NotificationSettings, WindowEffect};
 
 use super::*;
 use crate::i18n::{self, Lang, T, t, tr};
@@ -45,6 +45,7 @@ pub(super) enum Row {
     Marquee,
     CtrlTabRecent,
     ConfirmClose,
+    Guard,
     Language,
     Notify,
     Waiting,
@@ -57,7 +58,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 25] = [
+    const ALL: [Row; 26] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -76,6 +77,7 @@ impl Row {
         Row::ResumeAgents,
         Row::CtrlTabRecent,
         Row::ConfirmClose,
+        Row::Guard,
         // Notificaciones
         Row::Notify,
         Row::Waiting,
@@ -134,6 +136,7 @@ impl Row {
             Row::ResumeAgents => (T::ResumeAgents, Some(T::ResumeAgentsHint)),
             Row::CtrlTabRecent => (T::CtrlTabRecent, Some(T::CtrlTabRecentHint)),
             Row::ConfirmClose => (T::ConfirmClose, Some(T::ConfirmCloseHint)),
+            Row::Guard => (T::Guard, Some(T::GuardHint)),
             Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
@@ -185,6 +188,7 @@ impl Section {
                 &[Row::InstallFonts],
                 &[Row::Welcome, Row::ResumeAgents],
                 &[Row::CtrlTabRecent, Row::ConfirmClose],
+                &[Row::Guard],
             ],
             Section::Notifications => &[
                 &[Row::Notify],
@@ -382,6 +386,8 @@ fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) ->
 
 /// Opciones de "Fondo de la ventana", en orden.
 const EFFECTS: [WindowEffect; 3] = [WindowEffect::Mica, WindowEffect::MicaAlt, WindowEffect::None];
+/// Modos del guardarraíl de comandos peligrosos (Fase 2), en el orden del control.
+const GUARD_MODES: [GuardMode; 3] = [GuardMode::Ask, GuardMode::Block, GuardMode::Off];
 
 /// Temas claros (`light`) u oscuros, para el tema automático.
 fn mode_themes(light: bool) -> Vec<ThemeId> {
@@ -576,6 +582,10 @@ impl Workspace {
             }
             Row::ConfirmClose => {
                 self.settings.confirmar_cierre = !self.settings.confirmar_cierre;
+                self.persist();
+            }
+            Row::Guard => {
+                self.settings.guard = crate::keynav::cycle(&GUARD_MODES, self.settings.guard, forward);
                 self.persist();
             }
             Row::Language => {
@@ -1039,6 +1049,26 @@ impl Workspace {
             Row::ResumeAgents => self.switch_row(row, self.settings.resume_agents, self.settings.bienvenida, cx),
             Row::CtrlTabRecent => self.switch_row(row, self.settings.ctrl_tab_reciente, true, cx),
             Row::ConfirmClose => self.switch_row(row, self.settings.confirmar_cierre, true, cx),
+            Row::Guard => {
+                let options = GUARD_MODES
+                    .iter()
+                    .zip([T::GuardModeAsk, T::GuardModeBlock, T::GuardModeOff])
+                    .map(|(&m, label)| (t(label).into(), self.settings.guard == m))
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, _window, _cx| {
+                        if let Some(&m) = GUARD_MODES.get(i) {
+                            this.settings.guard = m;
+                            this.persist();
+                        }
+                    },
+                    true,
+                    cx,
+                );
+                self.setting_row(row, None, control, cx)
+            }
             Row::Language => {
                 let options = LANGUAGES
                     .iter()

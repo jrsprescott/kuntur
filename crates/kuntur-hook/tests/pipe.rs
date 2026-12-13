@@ -139,3 +139,58 @@ fn el_binario_reenvia_y_calla() {
     // Nada más llegó al pipe (las ejecuciones sin Kuntur o con basura no mandan).
     assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
 }
+
+/// Guardarraíl: el gancho manda el pedido y espera; "Kuntur" responde en el pipe del gancho.
+#[test]
+fn guardarrail_ida_y_vuelta() {
+    use kuntur_hook::{GuardAsk, GuardReply, ask};
+    let kuntur = unique("guard-kuntur");
+    let reply = ask::reply_pipe_name(std::process::id(), kuntur_hook::event::now_micros());
+    let mut e = ev("k1", EventKind::PreTool);
+    e.guard = Some(GuardAsk {
+        reply,
+        reason: "Borra la raíz de la unidad C:\\".into(),
+        command: "rm -rf /".into(),
+        tool: "Bash".into(),
+        cwd: None,
+    });
+    // Kuntur: lee el pedido y responde "denegar" en el pipe que trae.
+    let _server = PipeServer::start(&kuntur, move |m| {
+        let got = decode(&m).remove(0);
+        let to = got.guard.unwrap().reply;
+        std::thread::spawn(move || send(&to, GuardReply::Deny.encode()).unwrap());
+    })
+    .unwrap();
+    let answer = ask::ask(&kuntur, &e, Duration::from_secs(10));
+    assert_eq!(answer, Some(GuardReply::Deny));
+}
+
+/// Sin Kuntur (pipe inexistente) el gancho vuelve enseguida, sin decisión.
+#[test]
+fn guardarrail_sin_kuntur_no_bloquea() {
+    use kuntur_hook::{GuardAsk, ask};
+    let mut e = ev("k1", EventKind::PreTool);
+    e.guard = Some(GuardAsk {
+        reply: ask::reply_pipe_name(std::process::id(), 7),
+        ..GuardAsk::default()
+    });
+    let t0 = Instant::now();
+    assert_eq!(ask::ask(&unique("nadie"), &e, Duration::from_secs(30)), None);
+    assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+}
+
+/// Kuntur abierto pero sin respuesta: se rinde al cumplirse la espera.
+#[test]
+fn guardarrail_sin_respuesta_se_rinde() {
+    use kuntur_hook::{GuardAsk, ask};
+    let kuntur = unique("guard-mudo");
+    let _server = PipeServer::start(&kuntur, |_| {}).unwrap();
+    let mut e = ev("k1", EventKind::PreTool);
+    e.guard = Some(GuardAsk {
+        reply: ask::reply_pipe_name(std::process::id(), 8),
+        ..GuardAsk::default()
+    });
+    let t0 = Instant::now();
+    assert_eq!(ask::ask(&kuntur, &e, Duration::from_millis(600)), None);
+    assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+}

@@ -189,6 +189,8 @@ impl Workspace {
             // Mejoras 6 y 7 (2026-12): marcas de prompts y chat para reanudar.
             self.note_prompt_event(&ev, cx);
             self.note_resume_event(&ev);
+            // Fase 2: guardarraíl de comandos peligrosos y lecturas de archivos con secretos.
+            self.note_guard_event(&ev, cx);
             if ev.kind == EventKind::StatusLine {
                 if let Some(l) = &ev.limits {
                     let limits = limits_from(l);
@@ -574,6 +576,10 @@ impl Workspace {
                     .into_any_element(),
             );
         }
+        // Fase 2: pedido del guardarraíl (va antes del permiso: lo pide el gancho, antes que el agente).
+        if let Some(bar) = self.render_guard_bar(r, cx) {
+            out.push(bar);
+        }
         if e.state == ExactState::Permission {
             out.push(self.render_permission_bar(r, e.permission.clone(), cx));
         }
@@ -721,6 +727,7 @@ impl Workspace {
         if let Some(inst) = &self.exact.installer {
             out.push(self.render_installer(inst, cx));
         }
+        out.extend(self.render_guard_overlay(cx));
         if let Some((text, at)) = &self.exact.notice
             && at.elapsed() < Duration::from_secs(NOTICE_SECS)
         {
@@ -812,6 +819,13 @@ impl Workspace {
                         ),
                         c.muted,
                     ))
+                    .when(!plan.updated_events.is_empty(), |this| {
+                        this.child(note(
+                            crate::i18n::t(crate::i18n::T::GuardHooksUpdate)
+                                .replace("{s}", &install::GUARD_HOOK_TIMEOUT.to_string()),
+                            c.muted,
+                        ))
+                    })
                     .child(note(
                         match &plan.statusline {
                             StatusLineChange::Added => {

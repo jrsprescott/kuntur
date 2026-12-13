@@ -43,6 +43,24 @@ pub enum Language {
     Auto,
 }
 
+/// Guardarraíl de comandos peligrosos (Fase 2): qué hace Kuntur cuando el gancho de Claude Code le
+/// avisa que un agente va a ejecutar un comando destructivo (`rm -rf` fuera de la carpeta, `git push
+/// --force`…).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GuardMode {
+    /// Lo rechaza sin preguntar.
+    #[serde(rename = "bloquear")]
+    Block,
+    /// No hace nada (decide el agente, con sus permisos).
+    #[serde(rename = "desactivado")]
+    Off,
+    /// Pregunta en la fila del agente y en un aviso: "Permitir una vez" o "Denegar". Va al final:
+    /// serde exige que `#[serde(other)]` sea la última variante.
+    #[default]
+    #[serde(rename = "preguntar", other)]
+    Ask,
+}
+
 /// Notificaciones del sistema de las alertas (§12). La insignia de la pestaña sale siempre; esto
 /// solo decide cuándo además aparece la notificación.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -247,6 +265,9 @@ pub struct Settings {
     pub check_updates: bool,
     #[serde(rename = "idioma")]
     pub language: Language,
+    /// Guardarraíl de comandos peligrosos de los agentes (Fase 2): preguntar, bloquear o desactivado.
+    #[serde(rename = "guardarrail")]
+    pub guard: GuardMode,
     /// Cuándo se muestran las notificaciones (con `alertas = true`).
     #[serde(rename = "notificaciones")]
     pub notifications: NotificationSettings,
@@ -296,6 +317,7 @@ impl Default for Settings {
             mcp_perfil_inicial: None,
             check_updates: true,
             language: Language::Auto,
+            guard: GuardMode::Ask,
             notifications: NotificationSettings::default(),
             sessions: Vec::new(),
             agents: Vec::new(),
@@ -823,6 +845,23 @@ name = \"web\"
         })
         .unwrap();
         assert!(text.contains("efecto_ventana = \"mica_alt\""), "{text}");
+    }
+
+    /// `guardarrail` (Fase 2): "preguntar" por defecto (también en archivos viejos y con un valor
+    /// desconocido).
+    #[test]
+    fn guardarrail_preguntar_por_defecto() {
+        assert_eq!(Settings::default().guard, GuardMode::Ask);
+        let s: Settings = toml::from_str("theme = \"dark\"").unwrap();
+        assert_eq!(s.guard, GuardMode::Ask);
+        let s: Settings = toml::from_str("guardarrail = \"bloquear\"").unwrap();
+        assert_eq!(s.guard, GuardMode::Block);
+        let s: Settings = toml::from_str("guardarrail = \"desactivado\"").unwrap();
+        assert_eq!(s.guard, GuardMode::Off);
+        let s: Settings = toml::from_str("guardarrail = \"otro\"").unwrap();
+        assert_eq!(s.guard, GuardMode::Ask);
+        let text = toml::to_string_pretty(&Settings::default()).unwrap();
+        assert!(text.contains("guardarrail = \"preguntar\""), "{text}");
     }
 
     /// Barra lateral (ronda 2): sin las claves nuevas, listas vacías; con ellas, ida y vuelta.

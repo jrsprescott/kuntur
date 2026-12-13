@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Prueba de humo de Kuntur: compila, abre la app, escribe comandos DESDE DENTRO (variable
   KUNTUR_SMOKE_INPUT, nunca teclado simulado del sistema), captura solo su ventana y mide RAM.
@@ -18,6 +18,8 @@
   .\scripts\smoke.ps1 -Sessions 1 -Usage 30 -Theme dark -Out target\smoke-usage.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -Audit -AuditQuery 'cargo' -Badges -Out target\smoke-audit.png
+  .\scripts\smoke.ps1 -Sessions 1 -Audit -Secrets -Out target\smoke-secretos.png
+  .\scripts\smoke.ps1 -Sessions 2 -Panel full -AgentEvents scripts\smoke-guardarrail.jsonl -Out target\smoke-guardarrail.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -Commands 'cd C:\Windows' -Dock reopen -DockCommands 'Get-Location' -Out target\smoke-dock.png
 .EXAMPLE
@@ -107,6 +109,8 @@ param(
     # Abre "Auditoría" con datos SINTÉTICOS (nunca los registros reales), con búsqueda inicial opcional.
     [switch]$Audit,
     [string]$AuditQuery = '',
+    # Fase 2: con -Audit, agrega comandos con secretos FALSOS (se ven ocultos) y avisos del guardarraíl.
+    [switch]$Secrets,
     # Insignias de alerta de prueba en las pestañas no activas (nunca muestra notificaciones de Windows).
     [switch]$Badges,
     # "Clic" en el agente instalado con ese id (p. ej. 'extra:ping' definido en -Config) a los 4 s.
@@ -317,6 +321,7 @@ if ($Panel) { $smokeEnv.KUNTUR_SMOKE_PANEL = $Panel }
 if ($Collapsed) { $smokeEnv.KUNTUR_SMOKE_COLLAPSED = $Collapsed }
 if ($Usage) { $smokeEnv.KUNTUR_SMOKE_USAGE = $Usage }
 if ($Audit -or $AuditQuery) { $smokeEnv.KUNTUR_SMOKE_AUDIT = $(if ($AuditQuery) { $AuditQuery } else { ' ' }) }
+if ($Secrets) { $smokeEnv.KUNTUR_SMOKE_SECRETS = '1' }
 if ($Badges) { $smokeEnv.KUNTUR_SMOKE_BADGES = '1' }
 if ($Launch) { $smokeEnv.KUNTUR_SMOKE_LAUNCH = $Launch }
 if ($Config) { $smokeEnv.KUNTUR_CONFIG = (Resolve-Path $Config).Path }

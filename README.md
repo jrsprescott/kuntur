@@ -32,6 +32,10 @@ valley from above, you see every session at a glance and what each agent is doin
 - **Agents panel:** running agents and sub-agents in a compact tree with their current action and exact state
   (working / asking for permission / waiting for you / done) through Claude Code hooks (`kuntur-hook.exe`, a named
   pipe and OSC 7501). Allow or deny from the row, a git worktree per agent, "Send to terminal" for suggested commands.
+- **Dangerous command guardrail:** before Claude Code runs `rm -rf` outside the session folder, through a junction or
+  symlink, `git push --force`, `git reset --hard`, `DROP TABLE`…, Kuntur asks "Permitir una vez" / "Denegar" with
+  the reason, and logs it in the Audit view. It never blocks on its own: if Kuntur is closed or you don't answer in
+  55 s, the agent decides with its usual permissions. Settings → Terminal → "Guardarraíl de comandos peligrosos".
 - **Docked terminal** (Ctrl+`) under each session, in the session's folder or the agent's worktree.
 - **Alerts:** a badge on the tab and a Windows notification when an agent in a hidden tab finishes or needs you.
 - **Agent usage:** tokens per day, hour heat map, models, top tasks and an **estimated cost**
@@ -138,6 +142,8 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
   sessions you open and whatever the programs you run inside the terminal do (an HTML file you preview may load
   what it references, as in any browser; links open in your default browser).
 - Usage, costs and audit are computed **locally** from the agents' log files on your disk; nothing leaves your PC.
+  API keys, tokens and passwords in commands are hidden (`…[oculto]`) in the Audit view, its CSV and when you copy
+  or send a command's output to an agent.
 - SSH passwords are stored only in the Windows Credential Manager, and only if you tick "remember".
 - Claude Code hooks are installed only after you confirm, and only add entries pointing to `kuntur-hook.exe`.
 

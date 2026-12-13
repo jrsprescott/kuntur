@@ -141,10 +141,20 @@ mod imp {
         /// Empieza a escuchar en `name`; `on_message` recibe cada mensaje (desde los hilos del
         /// servidor). Falla si el nombre ya está en uso.
         pub fn start(name: &str, on_message: impl Fn(Vec<u8>) + Send + Sync + 'static) -> io::Result<Self> {
+            Self::start_with(name, LISTENERS, on_message)
+        }
+
+        /// Como [`PipeServer::start`] con `listeners` instancias (mínimo 1): el gancho espera la
+        /// respuesta del guardarraíl con una sola.
+        pub fn start_with(
+            name: &str,
+            listeners: usize,
+            on_message: impl Fn(Vec<u8>) + Send + Sync + 'static,
+        ) -> io::Result<Self> {
             let wname = wide(name);
             // La primera, exclusiva: si otro proceso ya tiene el nombre, falla aquí.
             let mut instances = vec![create(&wname, true)?];
-            for _ in 1..LISTENERS {
+            for _ in 1..listeners.max(1) {
                 instances.push(create(&wname, false)?);
             }
             let stop = Arc::new(AtomicBool::new(false));
