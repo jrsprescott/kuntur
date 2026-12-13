@@ -43,7 +43,12 @@ impl Workspace {
             OpenMenu::Tab => self
                 .tab_menu_items()
                 .into_iter()
-                .map(|i| i.map_or_else(NavItem::separator, |i| NavItem::new(crate::i18n::t(i.look().0), true)))
+                .map(|i| {
+                    i.map_or_else(NavItem::separator, |i| {
+                        let (label, _, _, enabled) = self.tab_item_look(i);
+                        NavItem::new(label, enabled)
+                    })
+                })
                 .collect(),
             OpenMenu::Shell => self
                 .shells

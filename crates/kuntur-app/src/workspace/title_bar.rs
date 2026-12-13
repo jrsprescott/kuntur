@@ -464,12 +464,7 @@ impl Workspace {
                 MouseButton::Right,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    this.tab_menu = Some(TabMenu {
-                        id,
-                        position: ev.position,
-                    });
-                    this.menu_nav = crate::menu_nav::MenuNav::default();
-                    cx.notify();
+                    this.open_tab_menu(id, ev.position, cx);
                 }),
             )
     }
@@ -770,17 +765,19 @@ pub(super) enum TabItem {
     MoveLeft,
     MoveRight,
     Close,
+    /// Fase 2: ciclo del worktree y PR (ver `worktree_view.rs`).
+    Wt(crate::worktree_flow::WtAction),
 }
 
 impl TabItem {
-    /// Texto, ícono y atajo.
+    /// Texto, ícono y atajo de las opciones fijas.
     pub(super) fn look(self) -> (crate::i18n::T, IconName, Option<&'static str>) {
         use crate::i18n::{T, t};
         match self {
             Self::Rename => (T::TabRename, IconName::Pencil, None),
             Self::MoveLeft => (T::TabMoveLeft, IconName::ArrowLeft, Some(t(T::TabMoveLeftKey))),
             Self::MoveRight => (T::TabMoveRight, IconName::ArrowRight, Some(t(T::TabMoveRightKey))),
-            Self::Close => (T::TabClose, IconName::Close, Some("Ctrl+Shift+W")),
+            Self::Close | Self::Wt(_) => (T::TabClose, IconName::Close, Some("Ctrl+Shift+W")),
         }
     }
 }
@@ -792,6 +789,23 @@ pub(super) struct TabMenu {
 }
 
 impl Workspace {
+    /// Abre el menú de la pestaña `id` en `position` (clic derecho en la pestaña o en su fila de
+    /// Sesiones).
+    pub(super) fn open_tab_menu(&mut self, id: u64, position: Point<Pixels>, cx: &mut Context<Self>) {
+        self.tab_menu = Some(TabMenu { id, position });
+        self.menu_nav = crate::menu_nav::MenuNav::default();
+        cx.notify();
+    }
+
+    /// Texto, ícono, dato a la derecha y si se puede usar una opción del menú de la pestaña.
+    pub(super) fn tab_item_look(&self, item: TabItem) -> (String, IconName, Option<String>, bool) {
+        if let (TabItem::Wt(action), Some(menu)) = (item, self.tab_menu.as_ref()) {
+            return self.wt_item_look(menu.id, action);
+        }
+        let (label, icon, hint) = item.look();
+        (crate::i18n::t(label).to_string(), icon, hint.map(str::to_string), true)
+    }
+
     /// Prueba de humo (`-TabMenu`): el menú de la pestaña activa, abierto bajo ella.
     pub(super) fn smoke_tab_menu(&mut self) {
         if let Some(id) = self.sessions.active_id() {
@@ -826,6 +840,8 @@ impl Workspace {
         }
         items.push(None);
         items.push(Some(TabItem::Close));
+        // Fase 2: worktree (ver cambios, fusionar, PR, archivar) y PR (abrirlo, arreglar el CI).
+        items.extend(self.wt_menu_items(menu.id).into_iter().map(|a| a.map(TabItem::Wt)));
         items
     }
 
@@ -840,6 +856,7 @@ impl Workspace {
             TabItem::MoveLeft => self.shift_session(id, -1, cx),
             TabItem::MoveRight => self.shift_session(id, 1, cx),
             TabItem::Close => self.request_close_session(id, window, cx),
+            TabItem::Wt(action) => self.run_wt_action(id, action, window, cx),
         }
         cx.notify();
     }
@@ -856,12 +873,13 @@ impl Workspace {
                 let Some(item) = item else {
                     return menu::separator(c).into_any_element();
                 };
-                let (label, icon, hint) = item.look();
-                let mut row = Row::new(("tab-menu-item", n), crate::i18n::t(label)).icon(icon);
+                let (label, icon, hint, enabled) = self.tab_item_look(item);
+                let mut row = Row::new(("tab-menu-item", n), label).icon(icon);
                 if let Some(hint) = hint {
                     row = row.hint(hint);
                 }
                 row.tracked(self.menu_nav.is_selected(n))
+                    .enabled(enabled)
                     .render(c)
                     .on_hover(cx.listener(move |this, inside: &bool, _, cx| this.hover_menu_row(n, *inside, cx)))
                     .on_click(cx.listener(move |this, _, window, cx| this.run_tab_item(item, window, cx)))

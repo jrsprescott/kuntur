@@ -446,6 +446,63 @@ texts! {
     GitUpToDate => "Al día con", "Up to date with";
     GitNoUpstream => "Sin rama remota", "No upstream branch";
     GitLines => "líneas cambiadas", "lines changed";
+    // ── Comentarios en el diff (Fase 2, mejora 9) ──
+    NotesIntro => "Comentarios de revisión sobre los cambios:", "Review comments on the changes:";
+    NotesRemovedLine => "línea quitada", "removed line";
+    NotesHint => "Clic en una línea para comentarla", "Click a line to comment on it";
+    NotesOn => "Comentario en", "Comment on";
+    NotesPlaceholder => "Escribe el comentario · Enter guarda · Shift+Enter: otra línea · Esc cancela", "Type the comment · Enter saves · Shift+Enter: new line · Esc cancels";
+    NotesSave => "Guardar", "Save";
+    NotesCancel => "Cancelar", "Cancel";
+    NotesEdit => "Editar", "Edit";
+    NotesDelete => "Borrar", "Delete";
+    NotesCount => "comentarios", "comments";
+    NotesCountOne => "comentario", "comment";
+    NotesSendA => "Enviar", "Send";
+    NotesSendB => "al agente", "to the agent";
+    NotesSendTip => "Los pega en el agente de esa carpeta, sin Enter", "Pastes them into that folder's agent, without Enter";
+    NotesFull => "Llegaste al máximo de comentarios: envía o borra alguno", "Comment limit reached: send or delete some";
+    NotesSent => "Comentarios escritos en el agente (sin Enter)", "Comments typed into the agent (no Enter)";
+    NotesNoAgent => "No hay un agente abierto en esa carpeta", "No agent is open in that folder";
+    // ── Ciclo del worktree (Fase 2, mejora 10) ──
+    WtViewChanges => "Ver cambios contra", "View changes against";
+    WtMergeInto => "Fusionar en", "Merge into";
+    WtCreatePr => "Crear PR", "Create PR";
+    WtNeedsGh => "requiere gh", "needs gh";
+    WtArchive => "Archivar worktree…", "Archive worktree…";
+    WtSquashMessage => "Squash de", "Squash of";
+    WtWarnDirtyLost => "archivos con cambios sin commit: se pierden", "files with uncommitted changes: they will be lost";
+    WtWarnUnmergedA => "commits que no están en", "commits not in";
+    WtWarnUnmergedLost => ": se pierden", ": they will be lost";
+    WtWarnDirtyOut => "archivos con cambios sin commit: no entran en la fusión", "files with uncommitted changes: not part of the merge";
+    WtWarnNothing => "No hay commits nuevos para fusionar en", "No new commits to merge into";
+    WtMergeTitle => "¿Fusionar la rama", "Merge branch";
+    WtArchiveTitle => "¿Archivar el worktree", "Archive worktree";
+    WtRunsInDock => "Se ejecuta en la terminal acoplada, a la vista:", "Runs in the docked terminal, in plain sight:";
+    WtArchiveRuns => "Se cierra la pestaña y se ejecuta:", "The tab is closed and this runs:";
+    WtChecking => "Comprobando cambios…", "Checking for changes…";
+    WtCheckFailed => "No se pudo comprobar el worktree", "Couldn't check the worktree";
+    WtExtraConfirm => "Entiendo que se pierde lo de arriba", "I understand the above will be lost";
+    WtDoMerge => "Fusionar", "Merge";
+    WtDoArchive => "Archivar", "Archive";
+    WtNoBase => "La carpeta principal no está en una rama: no se puede fusionar", "The main folder isn't on a branch: can't merge";
+    WtArchived => "Worktree archivado", "Worktree archived";
+    WtArchiveFailed => "No se pudo archivar el worktree", "Couldn't archive the worktree";
+    WtDiffFailed => "No se pudo calcular el diff", "Couldn't compute the diff";
+    WtChangesTab => "Cambios vs", "Changes vs";
+    // ── PR y CI (Fase 2, mejora 11) ──
+    PrOpen => "Abrir el PR", "Open the PR";
+    PrOpenTip => "Clic: abrir el PR en el navegador", "Click: open the PR in the browser";
+    PrFixCi => "Pedir al agente que arregle el CI", "Ask the agent to fix the CI";
+    PrMerged => "fusionado", "merged";
+    PrClosed => "cerrado sin fusionar", "closed without merging";
+    PrCiPending => "CI en curso", "CI running";
+    PrCiOk => "CI en verde", "CI passing";
+    PrNoChecks => "abierto, sin checks", "open, no checks";
+    PrCiFailing => "CI con fallas", "CI failing";
+    PrFixA => "El check", "The check";
+    PrFixB => "falla en el PR", "is failing on PR";
+    PrFixC => "Revisa su log (por ejemplo con `gh run view --log-failed`) y arréglalo.", "Read its log (for example with `gh run view --log-failed`) and fix it.";
 }
 
 #[cfg(test)]

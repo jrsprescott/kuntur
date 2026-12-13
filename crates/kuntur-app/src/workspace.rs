@@ -11,6 +11,7 @@ mod block_menu_view;
 mod close_confirm_view;
 mod connections_view;
 mod ctrl_tab_view;
+mod diff_notes_view;
 mod dock_view;
 mod files_panel;
 mod git_view;
@@ -35,6 +36,7 @@ mod usage_card;
 mod usage_view;
 mod welcome_view;
 mod worktree_setup;
+mod worktree_view;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -197,6 +199,10 @@ pub struct Workspace {
     close_confirm: close_confirm_view::CloseConfirmState,
     /// Fase 1, mejora 1: estado de git por carpeta y por sesión (caché; ver `git_view.rs`).
     git: git_view::GitState,
+    /// Fase 2, mejora 9: comentarios en el diff (ver `diff_notes_view.rs`).
+    notes: diff_notes_view::NotesState,
+    /// Fase 2, mejoras 10 y 11: ciclo del worktree y estado del PR (ver `worktree_view.rs`).
+    wt: worktree_view::WtState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -306,6 +312,8 @@ impl Workspace {
             ctrl_tab: ctrl_tab_view::CtrlTabState::default(),
             close_confirm: close_confirm_view::CloseConfirmState::default(),
             git: git_view::GitState::default(),
+            notes: diff_notes_view::NotesState::new(cx),
+            wt: worktree_view::WtState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
@@ -492,6 +500,9 @@ impl Workspace {
         }
         // Prueba de humo: estado de git con repositorios SINTÉTICOS (`KUNTUR_SMOKE_GIT`).
         this.smoke_git(cx);
+        // Fase 2: PR inventados y acciones del worktree para las capturas.
+        this.smoke_worktree();
+        Self::smoke_wt_actions(window, cx);
 
         // Prueba de humo: vista de uso abierta con datos SINTÉTICOS (nunca el historial real) y el
         // período pedido ("hoy", "7", "30", "ano", "todo").
@@ -642,6 +653,8 @@ impl Workspace {
         self.note_recent_folder(cx);
         self.prune_welcome(cx);
         self.git_on_sample(cx);
+        self.wt_on_sample(cx);
+        self.wt_check_gh(cx);
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);
@@ -1540,7 +1553,11 @@ impl Workspace {
     /// Atajos de Kuntur. Se capturan antes que la terminal: con Ctrl+Shift no chocan con el shell.
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // Fase 1: diálogo de cierre y ventanita de Ctrl+Tab (y los números de las pestañas).
-        if self.close_confirm_key(ev, window, cx) || self.ctrl_tab_key(ev, window, cx) {
+        if self.close_confirm_key(ev, window, cx)
+            || self.ctrl_tab_key(ev, window, cx)
+            || self.wt_confirm_key(ev, window, cx)
+            || self.notes_key(ev, window, cx)
+        {
             cx.stop_propagation();
             return;
         }
@@ -1798,6 +1815,7 @@ impl Render for Workspace {
         let toasts = self.render_toasts(cx);
         let ctrl_tab = self.render_ctrl_tab(cx);
         let close_confirm = self.render_close_confirm(cx);
+        let wt_confirm = self.render_wt_confirm(cx);
         self.sync_web_visibility(cx);
         // Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
         let keyboard_taken = self.palette.is_some()
@@ -1805,7 +1823,9 @@ impl Render for Workspace {
             || self.connections.open
             || self.mcp.open
             || self.settings_panel.open
-            || self.close_confirm.is_open();
+            || self.close_confirm.is_open()
+            || self.wt.confirm_open()
+            || self.notes.editing();
         if let Some(kb) = cx.try_global::<crate::terminal_view::TerminalKeyboard>()
             && kb.blocked != keyboard_taken
         {
@@ -1884,6 +1904,7 @@ impl Render for Workspace {
             .children(toasts)
             .children(ctrl_tab)
             .children(close_confirm)
+            .children(wt_confirm)
     }
 }
 
