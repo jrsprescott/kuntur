@@ -11,7 +11,7 @@
 //! la sección la sigue), ←/→ cambian el valor, Enter (o Espacio sin búsqueda) alterna, Esc borra la
 //! búsqueda o cierra.
 
-use kuntur_config::{GuardMode, Language, NotificationSettings, WindowEffect};
+use kuntur_config::{CloseAction, Density, GuardMode, Language, NotificationSettings, WindowEffect};
 
 use super::*;
 use crate::i18n::{self, Lang, T, t, tr};
@@ -41,10 +41,14 @@ pub(super) enum Row {
     Welcome,
     ResumeAgents,
     Sidebar,
+    /// Fase 3: densidad cómoda o compacta.
+    Density,
     WindowEffect,
     Marquee,
     CtrlTabRecent,
     ConfirmClose,
+    /// Fase 3: al cerrar la ventana, salir o seguir en la bandeja.
+    CloseAction,
     Guard,
     PromptCtrlEnter,
     Language,
@@ -61,7 +65,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 28] = [
+    const ALL: [Row; 30] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -71,6 +75,7 @@ impl Row {
         Row::WindowEffect,
         Row::UiFont,
         Row::Sidebar,
+        Row::Density,
         Row::Marquee,
         // Terminal
         Row::TerminalFont,
@@ -80,6 +85,7 @@ impl Row {
         Row::ResumeAgents,
         Row::CtrlTabRecent,
         Row::ConfirmClose,
+        Row::CloseAction,
         Row::Guard,
         Row::PromptCtrlEnter,
         // Notificaciones
@@ -134,6 +140,8 @@ impl Row {
             Row::WindowEffect => (T::WindowEffect, Some(T::WindowEffectHint)),
             Row::UiFont => (T::UiFont, None),
             Row::Sidebar => (T::SidePanel, None),
+            Row::Density => (T::Density, Some(T::DensityHint)),
+            Row::CloseAction => (T::CloseAction, Some(T::CloseActionHint)),
             Row::Marquee => (T::Marquee, Some(T::MarqueeHint)),
             Row::TerminalFont => (T::TerminalFont, None),
             Row::FontSize => (T::FontSize, None),
@@ -193,13 +201,13 @@ impl Section {
                     Row::WindowsAccent,
                 ],
                 &[Row::WindowEffect, Row::UiFont],
-                &[Row::Sidebar, Row::Marquee],
+                &[Row::Sidebar, Row::Density, Row::Marquee],
             ],
             Section::Terminal => &[
                 &[Row::TerminalFont, Row::FontSize],
                 &[Row::InstallFonts],
                 &[Row::Welcome, Row::ResumeAgents],
-                &[Row::CtrlTabRecent, Row::ConfirmClose],
+                &[Row::CtrlTabRecent, Row::ConfirmClose, Row::CloseAction],
                 &[Row::Guard],
                 &[Row::PromptCtrlEnter],
             ],
@@ -407,6 +415,9 @@ fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) ->
 const EFFECTS: [WindowEffect; 3] = [WindowEffect::Mica, WindowEffect::MicaAlt, WindowEffect::None];
 /// Modos del guardarraíl de comandos peligrosos (Fase 2), en el orden del control.
 const GUARD_MODES: [GuardMode; 3] = [GuardMode::Ask, GuardMode::Block, GuardMode::Off];
+/// Fase 3: densidad y "Al cerrar la ventana", en el orden de sus botones.
+const DENSITIES: [Density; 2] = [Density::Comfortable, Density::Compact];
+const CLOSE_ACTIONS: [CloseAction; 2] = [CloseAction::Quit, CloseAction::Tray];
 
 /// Temas claros (`light`) u oscuros, para el tema automático.
 fn mode_themes(light: bool) -> Vec<ThemeId> {
@@ -579,6 +590,14 @@ impl Workspace {
             }
             Row::InstallFonts => self.install_fonts(cx),
             Row::Sidebar => self.toggle_sidebar(cx),
+            Row::Density => {
+                let next = crate::keynav::cycle(&DENSITIES, self.settings.density, forward);
+                self.set_density(next, cx);
+            }
+            Row::CloseAction => {
+                let next = crate::keynav::cycle(&CLOSE_ACTIONS, self.settings.close_action, forward);
+                self.set_close_action(next, window, cx);
+            }
             Row::WindowEffect => {
                 if window_effect_available() {
                     let next = crate::keynav::cycle(&EFFECTS, self.settings.window_effect, forward);
@@ -649,6 +668,15 @@ impl Workspace {
     pub(super) fn set_language(&mut self, lang: Language, cx: &mut Context<Self>) {
         self.settings.language = lang;
         i18n::set(i18n::resolve(lang, i18n::system_locale().as_deref()));
+        self.refresh_tray_texts();
+        self.persist();
+        cx.notify();
+    }
+
+    /// Fase 3: densidad cómoda o compacta (barra lateral y menús), en vivo.
+    pub(super) fn set_density(&mut self, density: Density, cx: &mut Context<Self>) {
+        self.settings.density = density;
+        crate::density::set(density);
         self.persist();
         cx.notify();
     }
@@ -1073,6 +1101,45 @@ impl Workspace {
                     cx,
                 );
                 self.setting_row(row, None, control, cx)
+            }
+            Row::Density => {
+                let options = DENSITIES
+                    .iter()
+                    .zip([T::DensityComfortable, T::DensityCompact])
+                    .map(|(&d, label)| (t(label).into(), self.settings.density == d))
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, _window, cx| {
+                        if let Some(&d) = DENSITIES.get(i) {
+                            this.set_density(d, cx);
+                        }
+                    },
+                    true,
+                    cx,
+                );
+                self.setting_row(row, None, control, cx)
+            }
+            Row::CloseAction => {
+                let options = CLOSE_ACTIONS
+                    .iter()
+                    .zip([T::CloseActionQuit, T::CloseActionTray])
+                    .map(|(&a, label)| (t(label).into(), self.settings.close_action == a))
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, window, cx| {
+                        if let Some(&a) = CLOSE_ACTIONS.get(i) {
+                            this.set_close_action(a, window, cx);
+                        }
+                    },
+                    cfg!(windows),
+                    cx,
+                );
+                let hint = (!cfg!(windows)).then(|| t(T::WindowsOnly));
+                self.setting_row(row, hint, control, cx)
             }
             Row::Marquee => self.switch_row(row, self.settings.marquesina, true, cx),
             Row::Welcome => self.switch_row(row, self.settings.bienvenida, true, cx),

@@ -790,8 +790,11 @@ impl Workspace {
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.accept_wt_confirm(window, cx))),
             );
+        // Fase 3: en una ventana baja, sube y el contenido se desplaza por dentro.
+        let top = crate::fit::dialog_top(self.viewport_h, 40.);
         let panel = v_flex()
             .id("wt-confirm")
+            .max_h(px(crate::fit::dialog_max(self.viewport_h, top)))
             .w(px(600.))
             .max_w(relative(0.94))
             .bg(c.popover)
@@ -810,8 +813,8 @@ impl Workspace {
                     .text_color(c.text)
                     .child(title),
             )
-            .child(body)
-            .child(footer);
+            .child(div().id("wt-confirm-body").min_h_0().overflow_y_scroll().child(body))
+            .child(footer.flex_shrink_0());
         Some(
             deferred(
                 div()
@@ -824,7 +827,7 @@ impl Workspace {
                     .flex()
                     .items_start()
                     .justify_center()
-                    .pt(px(40.))
+                    .pt(px(top))
                     .bg(hsla(0., 0., 0., 0.25))
                     .occlude()
                     .child(crate::motion::appear(panel, "wt-confirm-appear")),

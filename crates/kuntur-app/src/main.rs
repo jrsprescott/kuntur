@@ -7,12 +7,16 @@ mod agent_resume;
 mod agents_panel;
 mod clipboard_image;
 mod close_guard;
+mod closed_tabs;
 mod command_palette;
 mod connections;
+mod density;
 mod diff_comments;
 mod dock;
 mod file_icons;
 mod file_menu;
+mod fit;
+mod folder_color;
 mod fonts;
 mod git_status;
 mod i18n;
@@ -30,13 +34,16 @@ mod num;
 mod palette_actions;
 mod prompt_editor;
 mod recent_tabs;
+mod session_note;
 mod sessions;
+mod shortcut_sheet;
 mod sidebar;
 mod system_theme;
 mod taskbar;
 mod templates;
 mod terminal_view;
 mod theme_bridge;
+mod tray;
 mod usage_format;
 mod welcome;
 mod window_effect;
@@ -105,7 +112,12 @@ gpui_kit::assets::icon_assets!(
         Wrench,
         MessageSquare,
         MessageSquarePlus,
-        TriangleAlert
+        TriangleAlert,
+        // Fase 3: color de la carpeta, hoja de atajos, notas y reabrir la pestaña cerrada.
+        Palette,
+        Keyboard,
+        StickyNote,
+        RotateCcw
     ]
 );
 
@@ -160,12 +172,17 @@ fn smoke_window(options: &mut WindowOptions, cx: &App) {
             .partial_cmp(&b.bounds().origin.x)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
+    // Fase 3: `KUNTUR_SMOKE_HEIGHT` (px) prueba ventanas bajas (paneles que se desplazan por dentro).
+    let height = std::env::var("KUNTUR_SMOKE_HEIGHT")
+        .ok()
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .map_or(1000., |h| h.clamp(320., 1400.));
     if let Some(display) = displays.get(index) {
         let id = display.id();
         options.display_id = Some(id);
         options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(
             Some(id),
-            size(px(1536.), px(1000.)),
+            size(px(1536.), px(height)),
             cx,
         )));
     }

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,31 @@ pub enum Language {
     #[default]
     #[serde(other)]
     Auto,
+}
+
+/// Qué hace el × de la ventana (y Alt+F4) (Fase 3): salir, como siempre, o seguir en la bandeja del
+/// sistema con las sesiones vivas (los shells y los agentes siguen corriendo).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CloseAction {
+    /// La ventana se oculta y queda un ícono en el área de notificación.
+    #[serde(rename = "bandeja")]
+    Tray,
+    /// Cierra Kuntur. Va al final: serde exige que `#[serde(other)]` sea la última variante.
+    #[default]
+    #[serde(rename = "salir", other)]
+    Quit,
+}
+
+/// Densidad de la interfaz (Fase 3): filas de 28-30 px (cómoda) o de 22 px y márgenes menores
+/// (compacta) en la barra lateral y los menús.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Density {
+    #[serde(rename = "compacta")]
+    Compact,
+    /// Va al final: serde exige que `#[serde(other)]` sea la última variante.
+    #[default]
+    #[serde(rename = "comoda", other)]
+    Comfortable,
 }
 
 /// Guardarraíl de comandos peligrosos (Fase 2): qué hace Kuntur cuando el gancho de Claude Code le
@@ -127,6 +153,9 @@ pub struct SessionConfig {
     /// El usuario la renombró: su nombre gana sobre el título del agente (ajustes v0.2).
     #[serde(rename = "nombre_manual", default, skip_serializing_if = "std::ops::Not::not")]
     pub manual_name: bool,
+    /// Nota de la sesión (Fase 3): se ve plegada sobre la terminal y en la vista general.
+    #[serde(rename = "nota", default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// Estado puesto a mano en la bandeja de atención (Fase 2): `"revision"` o `"hecho"`.
     #[serde(rename = "bandeja", default, skip_serializing_if = "Option::is_none")]
     pub inbox: Option<String>,
@@ -286,6 +315,12 @@ pub struct Settings {
     /// al revés (Enter envía y Ctrl+Enter o Shift+Enter, línea nueva).
     #[serde(rename = "prompt_ctrl_enter_envia")]
     pub prompt_ctrl_enter: bool,
+    /// Qué hace el × de la ventana (Fase 3): salir (por defecto) o seguir en la bandeja del sistema.
+    #[serde(rename = "al_cerrar_ventana")]
+    pub close_action: CloseAction,
+    /// Densidad de la barra lateral y los menús (Fase 3): cómoda o compacta.
+    #[serde(rename = "densidad")]
+    pub density: Density,
     /// Claude Code: además de `--mcp-config`, `--strict-mcp-config` (ignora los MCP del usuario y del
     /// proyecto; solo los de la sesión).
     pub mcp_exclusivo: bool,
@@ -307,6 +342,10 @@ pub struct Settings {
     /// Cuándo se muestran las notificaciones (con `alertas = true`).
     #[serde(rename = "notificaciones")]
     pub notifications: NotificationSettings,
+    /// Color elegido a mano por carpeta (o por sesión sin carpeta) (Fase 3): clave = la carpeta en
+    /// minúsculas (o `sesion:<nombre>`), valor = `#rrggbb`. Sin entrada, el color sale del nombre.
+    #[serde(rename = "colores_carpetas", skip_serializing_if = "BTreeMap::is_empty")]
+    pub folder_colors: BTreeMap<String, String>,
     pub sessions: Vec<SessionConfig>,
     /// Agentes extra (§5).
     #[serde(rename = "agentes", skip_serializing_if = "Vec::is_empty")]
@@ -352,6 +391,8 @@ impl Default for Settings {
             ctrl_tab_reciente: true,
             confirmar_cierre: true,
             prompt_ctrl_enter: true,
+            close_action: CloseAction::Quit,
+            density: Density::Comfortable,
             mcp_exclusivo: false,
             mcp_opencode_v2: false,
             mcp_perfil_inicial: None,
@@ -359,6 +400,7 @@ impl Default for Settings {
             language: Language::Auto,
             guard: GuardMode::Ask,
             notifications: NotificationSettings::default(),
+            folder_colors: BTreeMap::new(),
             sessions: Vec::new(),
             agents: Vec::new(),
             connections: Vec::new(),
@@ -906,6 +948,35 @@ name = \"web\"
         assert_eq!(Settings::load(&path), s);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("ctrl_tab_reciente = false") && text.contains("confirmar_cierre = false"));
+    }
+
+    /// Fase 3: bandeja, densidad, colores y notas, con su valor por defecto (también en archivos
+    /// viejos) y su clave en español.
+    #[test]
+    fn bandeja_densidad_colores_y_notas() {
+        let path = tmp("fase3");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "marquesina = false\n").unwrap();
+        let mut s = Settings::load(&path);
+        assert_eq!(s.close_action, CloseAction::Quit, "por defecto, el × sale como siempre");
+        assert_eq!(s.density, Density::Comfortable);
+        s.close_action = CloseAction::Tray;
+        s.density = Density::Compact;
+        s.folder_colors.insert(r"c:\demo\api".into(), "#2f9e44".into());
+        s.sessions.push(SessionConfig {
+            name: "api".into(),
+            note: Some("revisar el login\ny los tests".into()),
+            ..SessionConfig::default()
+        });
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("al_cerrar_ventana = \"bandeja\""), "{text}");
+        assert!(text.contains("densidad = \"compacta\""), "{text}");
+        assert!(text.contains("colores_carpetas") && text.contains("nota = "), "{text}");
+        std::fs::write(&path, "al_cerrar_ventana = \"otra\"\ndensidad = \"rara\"\n").unwrap();
+        let s = Settings::load(&path);
+        assert_eq!((s.close_action, s.density), (CloseAction::Quit, Density::Comfortable));
     }
 
     /// Fase 2: en el editor de prompt, Ctrl+Enter envía por defecto (también en archivos viejos).

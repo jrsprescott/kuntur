@@ -297,6 +297,8 @@ impl Workspace {
                     .into_any_element(),
             );
         }
+        // Fase 3: en una ventana baja, menos aire arriba y la lista se desplaza (nada se corta).
+        let fit = crate::fit::fit(self.viewport_h, 48., 48. + 34. + 16., LIST_MAX);
         let header = h_flex()
             .h(px(48.))
             .flex_shrink_0()
@@ -354,7 +356,7 @@ impl Workspace {
             .child(
                 v_flex()
                     .id("inbox-list")
-                    .max_h(px(LIST_MAX))
+                    .max_h(px(fit.list_max))
                     .overflow_y_scroll()
                     .p(px(8.))
                     .children(body),
@@ -373,7 +375,7 @@ impl Workspace {
                     .flex()
                     .items_start()
                     .justify_center()
-                    .pt(px(48.))
+                    .pt(px(fit.top))
                     .bg(dim)
                     .occlude()
                     .on_mouse_down(

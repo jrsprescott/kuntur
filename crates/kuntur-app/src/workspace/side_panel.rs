@@ -281,7 +281,7 @@ impl Workspace {
         h_flex()
             .id(SharedString::from(format!("side-head-{}", section.key())))
             .group(group.clone())
-            .h(px(24.))
+            .h(px(crate::density::metrics().side_head))
             .mt(px(top))
             .px(px(10.))
             .gap(px(6.))
@@ -335,7 +335,8 @@ impl Workspace {
         let hover = c.hover;
         h_flex()
             .id(id)
-            .h(px(28.))
+            // Fase 3: 22 px con la densidad compacta.
+            .h(px(crate::density::metrics().side_row))
             .flex_shrink_0()
             .px(px(10.))
             .gap(px(9.))
@@ -461,7 +462,8 @@ impl Workspace {
                     self.side_row(
                         ("side-session", usize::try_from(id).unwrap_or(usize::MAX)),
                         icon,
-                        c.accent,
+                        // Fase 3: el color de su carpeta.
+                        self.session_color(id, cx),
                         label,
                         selected,
                     )
@@ -720,7 +722,7 @@ impl Workspace {
                 self.side_row(
                     ("side-folder", i),
                     if here { IconName::FolderOpen } else { IconName::Folder },
-                    c.accent,
+                    self.folder_color(&f.path),
                     label,
                     false,
                 )
