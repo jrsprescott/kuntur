@@ -13,6 +13,7 @@ mod dock;
 mod file_icons;
 mod file_menu;
 mod fonts;
+mod git_status;
 mod i18n;
 mod idle;
 mod image_paste;

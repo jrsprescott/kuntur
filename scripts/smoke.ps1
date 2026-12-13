@@ -64,6 +64,10 @@
   .\scripts\smoke.ps1 -Sessions 4 -CtrlTab -Out target\smoke-ctrltab.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 4 -Commands 'Start-Sleep 60' -CloseConfirm window -Out target\smoke-cerrar.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Welcome -GitStatus -Out target\smoke-git-bienvenida.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 3 -Panel full -GitStatus -Commands 'cls' -Out target\smoke-git-barra.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -175,6 +179,11 @@ param(
     # Mejora 6: con -AgentEvents (eventos "prompt" con texto), la vista previa del último prompt de
     # la primera sesión como si el mouse estuviera sobre su marca en la barra de desplazamiento.
     [switch]$PromptHover,
+    # Estado de git (Fase 1, mejora 1): crea en %TEMP%\kuntur-smoke-git repositorios SINTÉTICOS
+    # (tienda-web: rama feat/pagos con 2 commits por subir, 1 por bajar y cambios sin confirmar;
+    # api-pagos: main con cambios y sin rama remota; blog: main limpia; notas: no es repositorio). Son las carpetas de la barra
+    # lateral (con -Panel), las de la bienvenida (con -Welcome) y, sin -Welcome, cada sesión entra a una.
+    [switch]$GitStatus,
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
@@ -371,6 +380,61 @@ if ($MenuKeys) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS = $MenuKeys }
 if ($MenuKeysMs -gt 0) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS_MS = "$MenuKeysMs" }
 if ($BlockHover) { $smokeEnv.KUNTUR_SMOKE_BLOCK_HOVER = '1' }
 if ($Toast) { $smokeEnv.KUNTUR_SMOKE_TOAST = '1' }
+if ($GitStatus) {
+    $gitRoot = Join-Path $env:TEMP 'kuntur-smoke-git'
+    if (Test-Path $gitRoot) { Remove-Item $gitRoot -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $gitRoot | Out-Null
+    # git sin la configuración del usuario; su salida (y stderr) no interesa.
+    function Invoke-SmokeGit([string]$Dir, [string[]]$GitArgs) {
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        & git -C $Dir -c user.name=Kuntur -c user.email=prueba@kuntur.test -c init.defaultBranch=main -c core.autocrlf=false @GitArgs 2>&1 | Out-Null
+        $ErrorActionPreference = $prev
+        if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fallo en $Dir" }
+    }
+    function Set-SmokeLines([string]$File, [int]$Count, [string]$Word) {
+        [System.IO.File]::WriteAllText($File, ((1..$Count | ForEach-Object { "$Word $_" }) -join "`n") + "`n")
+    }
+    $origin = Join-Path $gitRoot 'origen.git'
+    $shop = Join-Path $gitRoot 'tienda-web'
+    $other = Join-Path $gitRoot 'otra-copia'
+    Invoke-SmokeGit $gitRoot @('init', '-q', '--bare', $origin)
+    Invoke-SmokeGit $gitRoot @('clone', '-q', $origin, $shop)
+    Invoke-SmokeGit $shop @('checkout', '-q', '-b', 'feat/pagos')
+    Set-SmokeLines (Join-Path $shop 'pagos.js') 20 'linea'
+    Invoke-SmokeGit $shop @('add', '.'); Invoke-SmokeGit $shop @('commit', '-q', '-m', 'pagos')
+    Invoke-SmokeGit $shop @('push', '-q', '-u', 'origin', 'feat/pagos')
+    # Otra copia sube un commit: tienda-web queda 1 por bajar.
+    Invoke-SmokeGit $gitRoot @('clone', '-q', '-b', 'feat/pagos', $origin, $other)
+    Set-SmokeLines (Join-Path $other 'LEEME.md') 3 'nota'
+    Invoke-SmokeGit $other @('add', '.'); Invoke-SmokeGit $other @('commit', '-q', '-m', 'leeme')
+    Invoke-SmokeGit $other @('push', '-q')
+    Invoke-SmokeGit $shop @('fetch', '-q')
+    # Dos commits sin subir y cambios sin confirmar (+12 -3).
+    foreach ($n in 1, 2) {
+        Set-SmokeLines (Join-Path $shop "modulo$n.js") 5 'codigo'
+        Invoke-SmokeGit $shop @('add', '.'); Invoke-SmokeGit $shop @('commit', '-q', '-m', "modulo $n")
+    }
+    $text = (1..17 | ForEach-Object { "linea $_" }) + (1..9 | ForEach-Object { "nueva $_" })
+    [System.IO.File]::WriteAllText((Join-Path $shop 'pagos.js'), ($text -join "`n") + "`n")
+    Set-SmokeLines (Join-Path $shop 'carrito.js') 3 'nuevo'
+    Invoke-SmokeGit $shop @('add', 'carrito.js')
+    $api = Join-Path $gitRoot 'api-pagos'
+    Invoke-SmokeGit $gitRoot @('init', '-q', $api)
+    Set-SmokeLines (Join-Path $api 'servidor.rs') 10 'fn'
+    Invoke-SmokeGit $api @('add', '.'); Invoke-SmokeGit $api @('commit', '-q', '-m', 'inicio')
+    Set-SmokeLines (Join-Path $api 'servidor.rs') 14 'fn'
+    $blog = Join-Path $gitRoot 'blog'
+    Invoke-SmokeGit $gitRoot @('init', '-q', $blog)
+    Set-SmokeLines (Join-Path $blog 'index.md') 4 'entrada'
+    Invoke-SmokeGit $blog @('add', '.'); Invoke-SmokeGit $blog @('commit', '-q', '-m', 'inicio')
+    $notes = Join-Path $gitRoot 'notas'
+    New-Item -ItemType Directory -Force -Path $notes | Out-Null
+    $smokeEnv.KUNTUR_SMOKE_GIT = (@($shop, $api, $blog, $notes) -join ';')
+    if ($Welcome) {
+        $WelcomeFavorites = @($shop)
+        $WelcomeFolders = @($api, $blog, $notes)
+    }
+}
 if ($Welcome) {
     $smokeEnv.KUNTUR_SMOKE_WELCOME = '1'
     $smokeEnv.KUNTUR_SMOKE_RECENT = (($WelcomeFolders | ForEach-Object {

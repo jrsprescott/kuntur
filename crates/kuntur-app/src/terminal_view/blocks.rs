@@ -607,6 +607,11 @@ impl TerminalView {
         }
     }
 
+    /// Dónde empieza el último comando terminado (OSC 133): cambia cada vez que termina uno.
+    pub fn last_block_start(&self) -> Option<i64> {
+        self.pane.last_block().map(|b| b.start)
+    }
+
     /// Comando y salida del último comando terminado (para la paleta).
     pub fn last_block_text(&self) -> Option<BlockText> {
         let block = self.pane.last_block()?;

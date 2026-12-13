@@ -67,7 +67,10 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(card) = w.welcome.cards.get_mut(&id) {
+                    // Estado de git de cada carpeta (en segundo plano; se ve cuando llega).
+                    let paths: Vec<String> = folders.iter().map(|f| f.path.clone()).collect();
                     card.folders = Some(folders);
+                    w.git_request(paths, cx);
                     cx.notify();
                 }
             });
@@ -344,12 +347,30 @@ impl Workspace {
             let n = first + i;
             let (path, star_path) = (f.path.clone(), f.path.clone());
             let group: SharedString = format!("welcome-folder-{n}").into();
-            let tip: SharedString = format!("{}\n{}", f.path, t(T::WelcomeCdTip)).into();
+            // Rama, ● cambios sin confirmar, ↑↓ y +/− líneas (si ya se leyó; ver `git_view.rs`).
+            let git = self.git_of(&f.path);
+            let branch = git.map_or_else(|| f.branch.clone(), |s| s.branch.clone());
+            let tip: SharedString = match self.git_tip(&f.path) {
+                Some(summary) => format!("{}\n{summary}\n{}", f.path, t(T::WelcomeCdTip)),
+                None => format!("{}\n{}", f.path, t(T::WelcomeCdTip)),
+            }
+            .into();
             let number = (n < 9).then(|| format!("Alt+{}", n + 1));
+            // Debajo del nombre, en chico: la rama y las marcas de git (así el nombre no se corta).
+            let marks = git.and_then(|s| self.git_marks(s, super::git_view::MarksPlace::Welcome));
+            let subline = (branch.is_some() || marks.is_some()).then(|| {
+                h_flex()
+                    .min_w_0()
+                    .gap(px(6.))
+                    .items_center()
+                    .children(branch.map(|b| ellipsis(b).text_size(px(11.)).text_color(muted)))
+                    .children(marks)
+            });
+            let tall = subline.is_some();
             h_flex()
                 .id(("welcome-folder", n))
                 .group(group.clone())
-                .h(px(34.))
+                .h(px(if tall { 42. } else { 34. }))
                 .gap(px(10.))
                 .px(px(8.))
                 .items_center()
@@ -370,11 +391,12 @@ impl Workspace {
                         .flex_shrink_0()
                         .text_color(accent),
                 )
-                .child(ellipsis(f.name.clone()).flex_1().min_w(px(72.)))
-                .children(
-                    f.branch
-                        .clone()
-                        .map(|b| ellipsis(b).max_w(px(90.)).text_size(px(12.)).text_color(muted)),
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w(px(72.))
+                        .child(ellipsis(f.name.clone()))
+                        .children(subline),
                 )
                 // El atajo, tenue; se ve fuerte al pasar el mouse.
                 .children(number.map(|keys| {

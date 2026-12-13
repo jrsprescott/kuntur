@@ -30,6 +30,14 @@ Spanish, are in [`docs/plans/`](docs/plans/).
   or a program is running there asks first with Kuntur's own dialog ("Close anyway" / "Cancel"); when closing the
   window it lists the busy sessions with a button to go to each one. Settings → Terminal → "Avisar antes de
   cerrar" (`confirmar_cierre`, on by default) turns it off.
+- **Git status per folder and session:** the welcome card's folders, the sidebar's Folders and the local Sessions
+  rows now show a dot (●) for uncommitted changes and ↑N ↓M against the upstream branch; the welcome card also shows
+  +A −B changed lines, and every tooltip has the full summary (branch, changed files, ahead/behind, lines). The
+  sidebar shows the branch only when it is not `main`/`master` or two rows share a name. Read in the background
+  with `git status --porcelain=v2` and `git diff --numstat` (no console window, 2 s limit), cached for up to 32
+  folders and refreshed only when the welcome card opens, a session changes folder or finishes a command, at most
+  once every 5 s per folder; folders outside a repository never start `git`, and without `git` in the PATH nothing
+  is shown or retried.
 
 ### Changed
 - **Welcome card at startup:** the "Nueva sesión" card now also shows when Kuntur opens, on every restored local

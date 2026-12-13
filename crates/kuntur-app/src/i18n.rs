@@ -436,6 +436,16 @@ texts! {
     CloseAgent => "Agente", "Agent";
     CloseProcess => "programa en marcha", "program running";
     CloseHint => "Enter · Esc", "Enter · Esc";
+    // ── Estado de git (Fase 1, mejora 1) ──
+    GitBranch => "Rama", "Branch";
+    GitDetached => "HEAD desacoplado", "Detached HEAD";
+    GitChangedFiles => "archivos con cambios sin confirmar", "files with uncommitted changes";
+    GitClean => "Sin cambios sin confirmar", "No uncommitted changes";
+    GitToPush => "por subir", "to push";
+    GitToPull => "por bajar", "to pull";
+    GitUpToDate => "Al día con", "Up to date with";
+    GitNoUpstream => "Sin rama remota", "No upstream branch";
+    GitLines => "líneas cambiadas", "lines changed";
 }
 
 #[cfg(test)]
