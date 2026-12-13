@@ -45,11 +45,7 @@ impl Workspace {
                 .into_iter()
                 .map(|i| i.map_or_else(NavItem::separator, |i| NavItem::new(crate::i18n::t(i.look().0), true)))
                 .collect(),
-            OpenMenu::Shell => self
-                .shells
-                .iter()
-                .map(|s| NavItem::new(s.label.clone(), true))
-                .collect(),
+            OpenMenu::Shell => self.shell_menu_nav_items(),
             OpenMenu::Block => self
                 .block_menu_items()
                 .into_iter()

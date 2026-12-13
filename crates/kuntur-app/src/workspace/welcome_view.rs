@@ -274,7 +274,7 @@ impl Workspace {
             .items_start()
             .gap(px(16.))
             .children(self.welcome_folders(id, card, cx))
-            .child(self.welcome_agents(id, cx))
+            .child(self.welcome_agents(id, cx).children(self.welcome_templates(id, cx)))
             .child(self.welcome_shortcuts());
         let content = v_flex()
             .id(("welcome", id))
