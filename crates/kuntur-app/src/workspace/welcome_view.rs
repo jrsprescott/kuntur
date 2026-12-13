@@ -76,6 +76,11 @@ impl Workspace {
         cx.notify();
     }
 
+    /// ¿La sesión tiene la bienvenida a la vista?
+    pub(super) fn welcome_visible(&self, id: u64) -> bool {
+        self.settings.bienvenida && self.welcome.cards.contains_key(&id)
+    }
+
     /// Cierra la bienvenida de la sesión. `true` si estaba a la vista.
     pub(super) fn dismiss_welcome(&mut self, id: u64, cx: &mut Context<Self>) -> bool {
         let had = self.welcome.cards.remove(&id).is_some();
@@ -277,6 +282,8 @@ impl Workspace {
             // Los clics en la tarjeta no empiezan una selección en la terminal de abajo.
             .occlude()
             .child(header)
+            // Mejora 7 (2026-12): "Reanudar Claude Code (chat de hace 2 h)".
+            .children(self.render_resume_offers(id, cx))
             .child(panels);
         Some(
             div()

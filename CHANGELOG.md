@@ -15,6 +15,11 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 - **Prompt marks in the scrollbar:** every prompt sent to an agent (Claude Code's `UserPromptSubmit` hook, or an
   OSC 7501 with `prompt=`) gets an accent-colored mark next to the command marks; hovering it previews the start
   of the prompt and a click jumps there. Up to 200 per terminal.
+- **Resume agents on reopen:** Kuntur remembers which agent (Claude Code, Codex, OpenCode) was running in each
+  session and its chat id (from the hooks). On the next start nothing is relaunched on its own: that session's
+  welcome card offers "Reanudar Claude Code · chat de hace 2 h" (`claude --resume <id>` in its folder; without an
+  id, the folder's last chat) and "Reanudar N agentes" when there are several. Settings → Terminal → "Ofrecer
+  reanudar los agentes al abrir Kuntur" (`ofrecer_reanudar`).
 
 ### Changed
 - **Welcome card at startup:** the "Nueva sesión" card now also shows when Kuntur opens, on every restored local

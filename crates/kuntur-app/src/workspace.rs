@@ -4,6 +4,7 @@
 //! arriba, jerarquía por peso y color de texto, íconos de un solo color, color solo para estado y lo
 //! secundario al pasar el mouse.
 
+mod agent_resume_view;
 mod agents_exact;
 mod audit_view;
 mod block_menu_view;
@@ -185,6 +186,8 @@ pub struct Workspace {
     exact: ExactAgents,
     /// Bienvenida de las sesiones nuevas (Ronda 2, ver `welcome_view.rs`).
     welcome: welcome_view::WelcomeState,
+    /// Mejora 7 (2026-12): agentes para reanudar al volver a abrir (ver `agent_resume_view.rs`).
+    resume: agent_resume_view::ResumeState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -290,6 +293,7 @@ impl Workspace {
             record_folders: true,
             exact: ExactAgents::default(),
             welcome: welcome_view::WelcomeState::default(),
+            resume: agent_resume_view::ResumeState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
@@ -350,6 +354,9 @@ impl Workspace {
                     && let Some(e) = this.sessions.get_mut(id)
                 {
                     e.value.manual_name = manual;
+                }
+                if let Some(id) = this.sessions.active_id() {
+                    this.restore_resume(id, &s);
                 }
                 this.mcp_restore_last(&s);
             }
@@ -526,7 +533,8 @@ impl Workspace {
         this.smoke_local_ai(cx);
         // Avisos flotantes de ejemplo para las capturas.
         this.smoke_toasts(cx);
-        // Mejora 6 (2026-12): vista previa de un prompt (sintético).
+        // Mejoras 6 y 7 (2026-12): ofertas de reanudar y vista previa de un prompt (sintéticas).
+        this.smoke_resume(cx);
         Self::smoke_prompt_hover(window, cx);
         // Ajustes v0.2: buscar versiones nuevas (10 s después de abrir y cada 24 h).
         this.start_updates(cx);
@@ -601,6 +609,7 @@ impl Workspace {
         self.busy = sample.busy;
         self.ram = sample.ram;
         self.poll_exact(cx);
+        self.sync_resume(cx);
         if let Some(slow) = slow {
             self.installed = slow.installed;
             self.apply_local_ai(slow.local);
@@ -1284,6 +1293,7 @@ impl Workspace {
                     mcp,
                     profile,
                     manual_name: e.value.manual_name,
+                    agent: self.resume_saved(e.id),
                 }
             })
             .collect();

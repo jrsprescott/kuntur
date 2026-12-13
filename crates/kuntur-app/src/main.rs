@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agent_icons;
+mod agent_resume;
 mod agents_panel;
 mod clipboard_image;
 mod command_palette;

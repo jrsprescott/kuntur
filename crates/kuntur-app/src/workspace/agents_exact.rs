@@ -186,8 +186,9 @@ impl Workspace {
         let now = now_secs();
         let mut changed = false;
         for ev in events {
-            // Mejora 6 (2026-12): marcas de prompts.
+            // Mejoras 6 y 7 (2026-12): marcas de prompts y chat para reanudar.
             self.note_prompt_event(&ev, cx);
+            self.note_resume_event(&ev);
             if ev.kind == EventKind::StatusLine {
                 if let Some(l) = &ev.limits {
                     let limits = limits_from(l);

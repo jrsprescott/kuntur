@@ -39,6 +39,7 @@ pub(super) enum Row {
     UiFont,
     InstallFonts,
     Welcome,
+    ResumeAgents,
     Sidebar,
     WindowEffect,
     Marquee,
@@ -54,7 +55,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 22] = [
+    const ALL: [Row; 23] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -70,6 +71,7 @@ impl Row {
         Row::FontSize,
         Row::InstallFonts,
         Row::Welcome,
+        Row::ResumeAgents,
         // Notificaciones
         Row::Notify,
         Row::Waiting,
@@ -125,6 +127,7 @@ impl Row {
             Row::FontSize => (T::FontSize, None),
             Row::InstallFonts => (T::FontsWindows, Some(T::FontsWindowsHint)),
             Row::Welcome => (T::Welcome, Some(T::WelcomeHint)),
+            Row::ResumeAgents => (T::ResumeAgents, Some(T::ResumeAgentsHint)),
             Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
@@ -174,7 +177,7 @@ impl Section {
             Section::Terminal => &[
                 &[Row::TerminalFont, Row::FontSize],
                 &[Row::InstallFonts],
-                &[Row::Welcome],
+                &[Row::Welcome, Row::ResumeAgents],
             ],
             Section::Notifications => &[
                 &[Row::Notify],
@@ -491,6 +494,7 @@ impl Workspace {
         (row.needs_notify() && !self.settings.alerts)
             || (row.needs_auto() && !self.settings.auto_theme)
             || (row.windows_only() && !cfg!(windows))
+            || (row == Row::ResumeAgents && !self.settings.bienvenida)
     }
 
     /// Tema elegido para el modo claro (`light`) u oscuro de Windows.
@@ -553,6 +557,10 @@ impl Workspace {
             }
             Row::Welcome => {
                 self.settings.bienvenida = !self.settings.bienvenida;
+                self.persist();
+            }
+            Row::ResumeAgents => {
+                self.settings.resume_agents = !self.settings.resume_agents;
                 self.persist();
             }
             Row::Language => {
@@ -1012,6 +1020,8 @@ impl Workspace {
             }
             Row::Marquee => self.switch_row(row, self.settings.marquesina, true, cx),
             Row::Welcome => self.switch_row(row, self.settings.bienvenida, true, cx),
+            // Las ofertas se ven en la bienvenida: sin ella, apagado.
+            Row::ResumeAgents => self.switch_row(row, self.settings.resume_agents, self.settings.bienvenida, cx),
             Row::Language => {
                 let options = LANGUAGES
                     .iter()

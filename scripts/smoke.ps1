@@ -57,6 +57,8 @@
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Welcome -Out target\smoke-bienvenida.png
 .EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -Welcome -Resume -Out target\smoke-reanudar.png
+.EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls','1..8 | % { 1..9 | % { "salida $_" }; Start-Sleep -Milliseconds 800 }' -AgentEvents scripts\smoke-prompts.jsonl -PromptHover -Out target\smoke-marcas-prompt.png
 #>
 param(
@@ -156,6 +158,9 @@ param(
     [string[]]$WelcomeFolders = @('C:\Windows', '.', 'crates\kuntur-app', 'docs'),
     # Carpetas favoritas SINTÉTICAS de la bienvenida (las reales nunca se muestran ni se guardan).
     [string[]]$WelcomeFavorites = @('crates\kuntur-preview'),
+    # Mejora 7: ofertas SINTÉTICAS de "Reanudar" (Claude Code con chat de hace 2 h en la sesión 1,
+    # Codex de ayer en la 2) en la bienvenida de cada sesión. Nunca lee ni guarda agentes reales.
+    [switch]$Resume,
     # Mejora 6: con -AgentEvents (eventos "prompt" con texto), la vista previa del último prompt de
     # la primera sesión como si el mouse estuviera sobre su marca en la barra de desplazamiento.
     [switch]$PromptHover,
@@ -364,6 +369,7 @@ if ($Welcome) {
                 if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { [System.IO.Path]::GetFullPath((Join-Path $root $_)).TrimEnd([char]92) }
             }) -join ';')
 }
+if ($Resume) { $smokeEnv.KUNTUR_SMOKE_RESUME = 'C:\demo\web' }
 if ($PromptHover) {
     # Después de los comandos y de los eventos sintéticos (3 s + sus demoras).
     $smokeEnv.KUNTUR_SMOKE_PROMPT_HOVER = "$(2500 + 600 * $Commands.Count + 9000)"

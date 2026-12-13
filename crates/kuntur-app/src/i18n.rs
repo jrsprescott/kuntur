@@ -393,6 +393,19 @@ texts! {
     WelcomeSearch => "Buscar en la salida", "Find in output";
     WelcomeSpace => "Espacio", "Space";
     WelcomeCdTip => "Clic: ir a esta carpeta en esta sesión · Ctrl+clic: abrirla en una pestaña nueva", "Click: go to this folder in this session · Ctrl+click: open it in a new tab";
+    // ── Reanudar los agentes al reabrir (mejora 7, 2026-12) ──
+    ResumeAgents => "Ofrecer reanudar los agentes al abrir Kuntur", "Offer to resume agents when Kuntur opens";
+    ResumeAgentsHint => "En la bienvenida de cada sesión, el agente que tenía abierto al cerrar (nunca se relanza solo)", "In each session's welcome card, the agent it had open when Kuntur closed (never relaunched on its own)";
+    ResumeAction => "Reanudar", "Resume";
+    ResumeChatFrom => "chat de", "chat from";
+    ResumeLastChat => "último chat de la carpeta", "last chat in the folder";
+    ResumeWereOpen => "agentes estaban abiertos al cerrar Kuntur", "agents were open when Kuntur closed";
+    ResumeInOthers => "en otras pestañas", "in other tabs";
+    ResumeAllPrefix => "Reanudar", "Resume";
+    ResumeAllAgents => "agentes", "agents";
+    ResumeTip => "Clic: relanzar el agente con ese chat en su carpeta", "Click: relaunch the agent with that chat in its folder";
+    ResumeDiscard => "No reanudar", "Don't resume";
+    ResumeNotInstalled => "no está instalado: no se puede reanudar", "is not installed: it can't be resumed";
     // ── Marcas de prompts en la barra de desplazamiento (mejora 6, 2026-12) ──
     PromptMarkTitle => "Prompt al agente · clic: ir ahí", "Prompt to the agent · click: go there";
     PromptMarkNoText => "(sin texto)", "(no text)";

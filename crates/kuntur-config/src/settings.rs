@@ -109,6 +109,27 @@ pub struct SessionConfig {
     /// El usuario la renombró: su nombre gana sobre el título del agente (ajustes v0.2).
     #[serde(rename = "nombre_manual", default, skip_serializing_if = "std::ops::Not::not")]
     pub manual_name: bool,
+    /// Agente que corría en la sesión al cerrar Kuntur (mejora 7, 2026-12): al volver a abrir, la
+    /// bienvenida ofrece reanudarlo. Va al final: es una tabla en el TOML.
+    #[serde(rename = "agente_abierto", default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentResumeConfig>,
+}
+
+/// Agente abierto en una sesión, para reanudarlo al volver a abrir Kuntur.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentResumeConfig {
+    /// Id del agente en el catálogo (`claude`, `codex`, `opencode`).
+    #[serde(rename = "agente")]
+    pub agent: String,
+    /// Id del chat (sesión del agente) si se conoce (Claude Code lo informa por sus hooks).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// Carpeta donde corría.
+    #[serde(rename = "carpeta", default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    /// Última vez que se lo vio abierto (segundos Unix).
+    #[serde(rename = "visto", default)]
+    pub seen_at: u64,
 }
 
 impl SessionConfig {
@@ -202,6 +223,10 @@ pub struct Settings {
     pub marquesina: bool,
     /// Tarjeta de bienvenida en las sesiones nuevas: carpetas recientes, agentes y atajos (Ronda 2).
     pub bienvenida: bool,
+    /// Al volver a abrir Kuntur, la bienvenida de cada sesión ofrece reanudar el agente que tenía
+    /// abierto (nunca lo relanza solo). Mejora 7, 2026-12.
+    #[serde(rename = "ofrecer_reanudar")]
+    pub resume_agents: bool,
     /// Claude Code: además de `--mcp-config`, `--strict-mcp-config` (ignora los MCP del usuario y del
     /// proyecto; solo los de la sesión).
     pub mcp_exclusivo: bool,
@@ -258,6 +283,7 @@ impl Default for Settings {
             autocompletado: true,
             marquesina: true,
             bienvenida: true,
+            resume_agents: true,
             mcp_exclusivo: false,
             mcp_opencode_v2: false,
             mcp_perfil_inicial: None,
@@ -548,6 +574,50 @@ letra = \"M\"
         assert!(Settings::load(&path).autocompletado);
         std::fs::write(&path, "autocompletado = false\n").unwrap();
         assert!(!Settings::load(&path).autocompletado);
+    }
+
+    #[test]
+    fn agente_abierto_de_cada_sesion_ida_y_vuelta() {
+        let path = tmp("agente-abierto");
+        let mut s = Settings::default();
+        assert!(s.resume_agents, "encendido por defecto");
+        s.sessions = vec![
+            SessionConfig {
+                name: "web".into(),
+                mcp: vec!["fs".into()],
+                manual_name: true,
+                agent: Some(AgentResumeConfig {
+                    agent: "claude".into(),
+                    chat: Some("0b5c9a3e-1111-2222-3333-444455556666".into()),
+                    dir: Some(r"C:\proy\web".into()),
+                    seen_at: 1_765_000_000,
+                }),
+                ..SessionConfig::default()
+            },
+            SessionConfig {
+                name: "api".into(),
+                agent: Some(AgentResumeConfig {
+                    agent: "codex".into(),
+                    ..AgentResumeConfig::default()
+                }),
+                ..SessionConfig::default()
+            },
+            SessionConfig {
+                name: "sin agente".into(),
+                ..SessionConfig::default()
+            },
+        ];
+        s.resume_agents = false;
+        s.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("ofrecer_reanudar = false"), "{text}");
+        assert!(text.contains("agente_abierto"), "{text}");
+        assert_eq!(Settings::load(&path), s);
+        // Un config.toml anterior (sin estas claves) se sigue leyendo.
+        std::fs::write(&path, "[[sessions]]\nname = \"vieja\"\n").unwrap();
+        let viejo = Settings::load(&path);
+        assert!(viejo.resume_agents);
+        assert_eq!(viejo.sessions[0].agent, None);
     }
 
     #[test]
