@@ -26,6 +26,10 @@ Spanish, are in [`docs/plans/`](docs/plans/).
   `-----BEGIN … PRIVATE KEY-----`, `password=…`, passwords in connection URLs, `Bearer …`) as `sk-ant-…[oculto]`;
   git hashes and plain words are left alone. The Audit view also flags when an agent reads `.env`, `*.pem`,
   `id_rsa` and similar files, and the CSV gains an `aviso` column.
+- **Microsoft Store preparation (nothing submitted):** `scripts/msix.ps1` builds an unsigned test MSIX from the
+  release build with `packaging/msix/AppxManifest.xml` (example identity) and icons from `assets`; `-Check` validates
+  the manifest with `makeappx` when it is installed. New `store` cargo feature turns off the built-in updater for
+  the Store variant. `packaging/README.md` documents the SignPath Foundation and Microsoft Store steps.- **winget and Scoop manifests** in `packaging/` (ready to submit; see `packaging/README.md`).
 - **Worktree setup for agents:** when an agent opens "in a new worktree", Kuntur copies into it what the repo's
   `.worktreeinclude` lists (gitignore-style patterns: `.env`, certificates…) — only paths inside the repository,
   never following symlinks or junctions and never overwriting — and, if the repo has `kuntur-setup.ps1` (or

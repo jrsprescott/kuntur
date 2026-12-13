@@ -144,6 +144,8 @@ impl Row {
             Row::Interval => (T::NotifyInterval, Some(T::NotifyIntervalHint)),
             Row::Background => (T::NotifyBackground, None),
             Row::Language => (T::Language, None),
+            // Variante de la Microsoft Store: actualiza la Store (`--features store`).
+            Row::UpdatesAuto if super::update_view::STORE_BUILD => (T::UpdatesAuto, Some(T::UpdatesStore)),
             Row::UpdatesAuto => (T::UpdatesAuto, Some(T::UpdatesAutoHint)),
             Row::UpdatesNow => (T::UpdatesVersion, None),
         }
@@ -508,6 +510,7 @@ impl Workspace {
             || (row.needs_auto() && !self.settings.auto_theme)
             || (row.windows_only() && !cfg!(windows))
             || (row == Row::ResumeAgents && !self.settings.bienvenida)
+            || (super::update_view::STORE_BUILD && matches!(row, Row::UpdatesAuto | Row::UpdatesNow))
     }
 
     /// Tema elegido para el modo claro (`light`) u oscuro de Windows.

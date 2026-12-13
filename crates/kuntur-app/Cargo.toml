@@ -17,6 +17,11 @@ path-guid = "6F6EC565-487D-4053-888B-AF292506E901"
 license = false
 eula = false
 
+[features]
+# Variante para la Microsoft Store (MSIX, `scripts\msix.ps1`): apaga el actualizador propio
+# (`kuntur-update`); las versiones nuevas llegan por la Store. `cargo build --release --features store`.
+store = []
+
 [[bin]]
 name = "kuntur"
 path = "src/main.rs"

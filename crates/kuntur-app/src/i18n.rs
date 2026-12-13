@@ -462,6 +462,7 @@ texts! {
     GuardAllowedNotice => "Permitido una vez", "Allowed once";
     GuardHooksUpdate => "Se alarga a {s} s la espera del gancho PreToolUse para que el guardarraíl pueda preguntarte.", "The PreToolUse hook timeout is raised to {s} s so the guardrail can ask you.";
     SecretsHidden => "secretos ocultos", "secrets hidden";
+    UpdatesStore => "Versión de la Microsoft Store: la Store la mantiene al día", "Microsoft Store version: the Store keeps it up to date";
 }
 
 #[cfg(test)]
