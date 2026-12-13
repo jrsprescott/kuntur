@@ -227,7 +227,9 @@ impl Workspace {
             .on_any_mouse_down(cx.listener(move |this, _, _, _| this.remember_focus(id, Slot::Main)))
             .child(cached_terminal(entry.value.view.clone()))
             // Bienvenida de una sesión nueva (solo sobre la principal; ver `welcome_view.rs`).
-            .children(self.render_welcome(id, cx));
+            .children(self.render_welcome(id, cx))
+            // Fase 2: editor de prompt (Ctrl+G) y chip de la cola, sobre la parte baja.
+            .children(self.render_prompt_overlay(id, cx));
         let dock = entry
             .value
             .dock

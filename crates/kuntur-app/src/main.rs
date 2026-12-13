@@ -25,6 +25,7 @@ mod monitor;
 mod motion;
 mod notify;
 mod num;
+mod prompt_editor;
 mod recent_tabs;
 mod sessions;
 mod sidebar;

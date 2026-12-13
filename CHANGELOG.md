@@ -60,6 +60,17 @@ Spanish, are in [`docs/plans/`](docs/plans/).
   folders and refreshed only when the welcome card opens, a session changes folder or finishes a command, at most
   once every 5 s per folder; folders outside a repository never start `git`, and without `git` in the PATH nothing
   is shown or retried.
+- **Rich prompt editor (Ctrl+G):** a floating multi-line box over the bottom of the active session's terminal, with
+  normal mouse selection and undo. Ctrl+Enter sends and Enter adds a line (Settings → Terminal → "Ctrl+Enter envía
+  en el editor de prompt", `prompt_ctrl_enter_envia`, inverts it); `@` lists the files and folders of the session's
+  folder (read in the background); ↑/↓ with an empty box walk that folder's prompt history (up to 50 per folder,
+  in `prompts.json` in Kuntur's local data folder, read once in the background); pasting an image saves it as a
+  PNG and adds its path; Esc closes it and keeps the draft. Sending pastes the text with bracketed paste and then
+  presses Enter, like "Send to agent".
+- **Prompt queue:** Alt+Enter (or "Queue") in the prompt editor queues the prompt while the agent works; Kuntur
+  sends it, one at a time, when the agent's exact state (hooks / OSC 7501) becomes "waiting for you" or "finished",
+  never while it asks for permission. A chip over the terminal shows "N queued · Send now · Remove" and the
+  session's sidebar row shows the count. No new timers: it reacts to the hook events and the existing monitor.
 
 ### Changed
 - **Welcome card at startup:** the "Nueva sesión" card now also shows when Kuntur opens, on every restored local

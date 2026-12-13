@@ -46,6 +46,7 @@ pub(super) enum Row {
     CtrlTabRecent,
     ConfirmClose,
     Guard,
+    PromptCtrlEnter,
     Language,
     Notify,
     Waiting,
@@ -58,7 +59,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 26] = [
+    const ALL: [Row; 27] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -78,6 +79,7 @@ impl Row {
         Row::CtrlTabRecent,
         Row::ConfirmClose,
         Row::Guard,
+        Row::PromptCtrlEnter,
         // Notificaciones
         Row::Notify,
         Row::Waiting,
@@ -137,6 +139,7 @@ impl Row {
             Row::CtrlTabRecent => (T::CtrlTabRecent, Some(T::CtrlTabRecentHint)),
             Row::ConfirmClose => (T::ConfirmClose, Some(T::ConfirmCloseHint)),
             Row::Guard => (T::Guard, Some(T::GuardHint)),
+            Row::PromptCtrlEnter => (T::PromptCtrlEnter, Some(T::PromptCtrlEnterHint)),
             Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
@@ -191,6 +194,7 @@ impl Section {
                 &[Row::Welcome, Row::ResumeAgents],
                 &[Row::CtrlTabRecent, Row::ConfirmClose],
                 &[Row::Guard],
+                &[Row::PromptCtrlEnter],
             ],
             Section::Notifications => &[
                 &[Row::Notify],
@@ -589,6 +593,10 @@ impl Workspace {
             }
             Row::Guard => {
                 self.settings.guard = crate::keynav::cycle(&GUARD_MODES, self.settings.guard, forward);
+                self.persist();
+            }
+            Row::PromptCtrlEnter => {
+                self.settings.prompt_ctrl_enter = !self.settings.prompt_ctrl_enter;
                 self.persist();
             }
             Row::Language => {
@@ -1072,6 +1080,7 @@ impl Workspace {
                 );
                 self.setting_row(row, None, control, cx)
             }
+            Row::PromptCtrlEnter => self.switch_row(row, self.settings.prompt_ctrl_enter, true, cx),
             Row::Language => {
                 let options = LANGUAGES
                     .iter()
