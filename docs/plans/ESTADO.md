@@ -1,6 +1,17 @@
 # Estado del proyecto — nota de traspaso
 
-> Última actualización: 2026-12-12. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
+> Última actualización: 2026-12-13. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
+
+## Para retomar (2026-12-13)
+- **0.4.0** (rama `fase/mejoras-2026-12`): la hoja de ruta de `docs/investigacion-2026-12/` en tres fases.
+  - Fase 1: bienvenida al abrir, favoritas aparte, 10 recientes, git por carpeta, Ctrl+Tab por uso, aviso al cerrar,
+    reanudar agentes, `.worktreeinclude`, marcas de prompt.
+  - Fase 2: guardarraíl, ocultar secretos, MSIX, editor de prompt (Ctrl+Shift+G), cola, plantillas, bandeja de
+    atención, acciones Ctrl+K, comentarios en el diff, ciclo del worktree, PR/CI.
+  - Fase 3: CLI `kuntur-hook`, atajo global, `kuntur-tmux` (agent teams), control desde el celular, modo aislado,
+    bandeja del sistema, densidad, colores, hoja de atajos (Ctrl+Shift+H), reabrir pestaña (Ctrl+Shift+Z), notas.
+  - RAM en la prueba de humo: 69–72 MB. Capturas de cada mejora en `target/capturas-fases/` (no se suben).
+  - Pendiente de probar a mano: atajo global, celular real en la red, un equipo real de Claude Code con tmux.
 
 ## Para retomar (2026-12-12)
 - **0.3.2** (rama `fix/webview-cierre-y-servidor`): corrige el cierre de Kuntur al abrir un enlace `localhost`

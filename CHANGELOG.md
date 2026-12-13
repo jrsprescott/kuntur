@@ -6,6 +6,8 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.4.0] — Bienvenida al abrir, favoritas aparte y mejoras para agentes en tres fases
+
 ### Added
 - **Local CLI / API:** `kuntur-hook.exe` gains subcommands to drive Kuntur from scripts and agents over its
   existing named pipe: `new-session [--dir] [--shell] [--agent]` (shell and agent only among the ones Kuntur
