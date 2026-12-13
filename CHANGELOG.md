@@ -6,6 +6,18 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+### Added
+- **Ctrl+Tab by recent use:** holding Ctrl after Ctrl+Tab shows a small centered switcher with the sessions from
+  most to least recently used (icon, name, folder, and a mark when an agent is waiting); Tab / Shift+Tab move the
+  selection, releasing Ctrl goes there and Esc cancels. A quick Ctrl+Tab jumps back to the previous session without
+  showing it. Closing the active tab now goes back to the previously used one instead of its neighbor. Holding Ctrl
+  alone shows the numbers 1–9 on the tabs (Ctrl+1…9). Settings → Terminal → "Ctrl+Tab por uso reciente"
+  (`ctrl_tab_reciente`, on by default) brings back the classic tab order.
+- **Ask before closing:** closing a tab, or the window (title bar ×, Alt+F4), while an agent is working or waiting
+  or a program is running there asks first with Kuntur's own dialog ("Close anyway" / "Cancel"); when closing the
+  window it lists the busy sessions with a button to go to each one. Settings → Terminal → "Avisar antes de
+  cerrar" (`confirmar_cierre`, on by default) turns it off.
+
 ## [0.3.2] — Enlaces sin cierres y servidor web de prueba
 
 ### Added

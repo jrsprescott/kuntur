@@ -7,7 +7,9 @@
 mod agents_exact;
 mod audit_view;
 mod block_menu_view;
+mod close_confirm_view;
 mod connections_view;
+mod ctrl_tab_view;
 mod dock_view;
 mod files_panel;
 mod image_paste_view;
@@ -183,6 +185,10 @@ pub struct Workspace {
     exact: ExactAgents,
     /// Bienvenida de las sesiones nuevas (Ronda 2, ver `welcome_view.rs`).
     welcome: welcome_view::WelcomeState,
+    /// Ctrl+Tab por uso reciente (Fase 1, ver `ctrl_tab_view.rs`).
+    ctrl_tab: ctrl_tab_view::CtrlTabState,
+    /// Avisar antes de cerrar (Fase 1, ver `close_confirm_view.rs`).
+    close_confirm: close_confirm_view::CloseConfirmState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -288,9 +294,14 @@ impl Workspace {
             record_folders: true,
             exact: ExactAgents::default(),
             welcome: welcome_view::WelcomeState::default(),
+            ctrl_tab: ctrl_tab_view::CtrlTabState::default(),
+            close_confirm: close_confirm_view::CloseConfirmState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
+                if !this.window_active {
+                    this.ctrl_tab_blur(cx);
+                }
                 this.clear_visible_badge();
                 cx.notify();
             }),
@@ -315,6 +326,8 @@ impl Workspace {
         this.codex_limits = this.limits_log.latest(AgentKind::Codex).cloned();
         this.exact.claude_limits = this.limits_log.latest(AgentKind::ClaudeCode).cloned();
         this.start_exact(window, cx);
+        // Fase 1: el × de la ventana y Alt+F4 preguntan antes si hay algo en marcha.
+        Self::watch_window_close(window, cx);
 
         // Prueba de humo: n sesiones sin tocar la configuración guardada.
         let smoke_sessions = std::env::var("KUNTUR_SMOKE_SESSIONS")
@@ -509,6 +522,9 @@ impl Workspace {
         this.smoke_local_ai(cx);
         // Avisos flotantes de ejemplo para las capturas.
         this.smoke_toasts(cx);
+        // Fase 1: ventanita de Ctrl+Tab y diálogo de cierre para las capturas.
+        this.smoke_ctrl_tab(window, cx);
+        this.smoke_close_confirm(window, cx);
         // Ajustes v0.2: buscar versiones nuevas (10 s después de abrir y cada 24 h).
         this.start_updates(cx);
         // Punto 5: los shells instalados, para "+" y la paleta.
@@ -889,9 +905,11 @@ impl Workspace {
 
     /// Cierra la sesión (su PTY y el de su acoplada terminan al soltar las vistas). Cerrar la última cierra la ventana.
     fn close_session(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.successor_after_close(id);
         if self.sessions.close(id).is_none() {
             return;
         }
+        self.forget_closed_tab(id, next);
         self.badges.remove(&id);
         self.mcp_close_session(id);
         self.persist();
@@ -1340,7 +1358,7 @@ impl Workspace {
             }
             PaletteAction::CloseSession => {
                 if let Some(id) = self.sessions.active_id() {
-                    self.close_session(id, window, cx);
+                    self.request_close_session(id, window, cx);
                 }
             }
             PaletteAction::NextSession => self.cycle(true, window, cx),
@@ -1485,6 +1503,11 @@ impl Workspace {
 
     /// Atajos de Kuntur. Se capturan antes que la terminal: con Ctrl+Shift no chocan con el shell.
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Fase 1: diálogo de cierre y ventanita de Ctrl+Tab (y los números de las pestañas).
+        if self.close_confirm_key(ev, window, cx) || self.ctrl_tab_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.palette.is_some() {
             self.on_palette_key(ev, window, cx);
             cx.stop_propagation();
@@ -1572,14 +1595,14 @@ impl Workspace {
             (true, "t") => self.new_session_welcome(None, window, cx),
             (true, "w") => {
                 if let Some(id) = self.sessions.active_id() {
-                    self.close_session(id, window, cx);
+                    self.request_close_session(id, window, cx);
                 }
             }
             // Cambiar de lugar la pestaña activa (como en el navegador o VS Code).
             (true, "pageup") => self.shift_active_session(-1, cx),
             (true, "pagedown") => self.shift_active_session(1, cx),
-            (false, "tab") => self.cycle(true, window, cx),
-            (true, "tab") => self.cycle(false, window, cx),
+            (false, "tab") => self.ctrl_tab(false, window, cx),
+            (true, "tab") => self.ctrl_tab(true, window, cx),
             (true, "b") => self.toggle_sidebar(cx),
             (true, "e") => self.toggle_files(cx),
             (true, "p") => self.toggle_palette(window, cx),
@@ -1720,6 +1743,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.note_recent_tab();
         self.sync_taskbar(window, cx);
         let c = self.colors.clone();
         self.update_marquee(window, cx);
@@ -1736,13 +1760,16 @@ impl Render for Workspace {
         let tab_menu = self.render_tab_menu(cx);
         let shell_menu = self.render_shell_menu(cx);
         let toasts = self.render_toasts(cx);
+        let ctrl_tab = self.render_ctrl_tab(cx);
+        let close_confirm = self.render_close_confirm(cx);
         self.sync_web_visibility(cx);
         // Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
         let keyboard_taken = self.palette.is_some()
             || self.overview.is_some()
             || self.connections.open
             || self.mcp.open
-            || self.settings_panel.open;
+            || self.settings_panel.open
+            || self.close_confirm.is_open();
         if let Some(kb) = cx.try_global::<crate::terminal_view::TerminalKeyboard>()
             && kb.blocked != keyboard_taken
         {
@@ -1756,6 +1783,7 @@ impl Render for Workspace {
             .font_family(self.ui_font.clone())
             .text_size(px(UI_TEXT))
             .capture_key_down(cx.listener(Self::on_key))
+            .on_modifiers_changed(cx.listener(Self::on_ctrl_modifiers))
             // Soltar el separador de la acoplada: se guarda su alto.
             .on_drop(cx.listener(|this, _: &DockDrag, _, cx| {
                 this.persist();
@@ -1818,6 +1846,8 @@ impl Render for Workspace {
             .children(tab_menu)
             .children(shell_menu)
             .children(toasts)
+            .children(ctrl_tab)
+            .children(close_confirm)
     }
 }
 

@@ -56,6 +56,10 @@
   .\scripts\smoke.ps1 -Sessions 2 -AutoTheme light -Accent '#ffb900' -Settings open -Out target\smoke-tema-auto.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Welcome -Out target\smoke-bienvenida.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 4 -CtrlTab -Out target\smoke-ctrltab.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 4 -Commands 'Start-Sleep 60' -CloseConfirm window -Out target\smoke-cerrar.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -151,6 +155,13 @@ param(
     # carpetas recientes SINTÉTICAS en memoria (nunca las reales). -WelcomeFolders las cambia (rutas
     # absolutas o relativas a la raíz del repo; la primera es la más reciente).
     [switch]$Welcome,
+    # Ctrl+Tab por uso reciente (Fase 1): con 3 o más sesiones, las activa en otro orden que el de las
+    # pestañas, marca la tercera como "esperando" (SINTÉTICO) y deja la ventanita abierta.
+    [switch]$CtrlTab,
+    # Avisar antes de cerrar (Fase 1): 'tab' pregunta por la pestaña activa y 'window' por la ventana
+    # (a los 6 s; con -Commands 'Start-Sleep 60' la primera sesión tiene un programa en marcha y la
+    # tercera figura con un agente esperando, SINTÉTICO). Nunca cierra nada solo.
+    [ValidateSet('', 'tab', 'window')][string]$CloseConfirm = '',
     [string[]]$WelcomeFolders = @('C:\Windows', '.', 'crates\kuntur-app', 'docs'),
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
@@ -354,6 +365,8 @@ if ($Welcome) {
                 if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { [System.IO.Path]::GetFullPath((Join-Path $root $_)).TrimEnd([char]92) }
             }) -join ';')
 }
+if ($CtrlTab) { $smokeEnv.KUNTUR_SMOKE_CTRL_TAB = '1' }
+if ($CloseConfirm) { $smokeEnv.KUNTUR_SMOKE_CLOSE = $CloseConfirm }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
 if ($FileMenu) {

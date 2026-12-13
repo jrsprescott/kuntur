@@ -5,6 +5,7 @@
 mod agent_icons;
 mod agents_panel;
 mod clipboard_image;
+mod close_guard;
 mod command_palette;
 mod connections;
 mod dock;
@@ -22,6 +23,7 @@ mod monitor;
 mod motion;
 mod notify;
 mod num;
+mod recent_tabs;
 mod sessions;
 mod sidebar;
 mod system_theme;

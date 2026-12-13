@@ -42,6 +42,8 @@ pub(super) enum Row {
     Sidebar,
     WindowEffect,
     Marquee,
+    CtrlTabRecent,
+    ConfirmClose,
     Language,
     Notify,
     Waiting,
@@ -54,7 +56,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 22] = [
+    const ALL: [Row; 24] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -70,6 +72,8 @@ impl Row {
         Row::FontSize,
         Row::InstallFonts,
         Row::Welcome,
+        Row::CtrlTabRecent,
+        Row::ConfirmClose,
         // Notificaciones
         Row::Notify,
         Row::Waiting,
@@ -125,6 +129,8 @@ impl Row {
             Row::FontSize => (T::FontSize, None),
             Row::InstallFonts => (T::FontsWindows, Some(T::FontsWindowsHint)),
             Row::Welcome => (T::Welcome, Some(T::WelcomeHint)),
+            Row::CtrlTabRecent => (T::CtrlTabRecent, Some(T::CtrlTabRecentHint)),
+            Row::ConfirmClose => (T::ConfirmClose, Some(T::ConfirmCloseHint)),
             Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
@@ -175,6 +181,7 @@ impl Section {
                 &[Row::TerminalFont, Row::FontSize],
                 &[Row::InstallFonts],
                 &[Row::Welcome],
+                &[Row::CtrlTabRecent, Row::ConfirmClose],
             ],
             Section::Notifications => &[
                 &[Row::Notify],
@@ -553,6 +560,14 @@ impl Workspace {
             }
             Row::Welcome => {
                 self.settings.bienvenida = !self.settings.bienvenida;
+                self.persist();
+            }
+            Row::CtrlTabRecent => {
+                self.settings.ctrl_tab_reciente = !self.settings.ctrl_tab_reciente;
+                self.persist();
+            }
+            Row::ConfirmClose => {
+                self.settings.confirmar_cierre = !self.settings.confirmar_cierre;
                 self.persist();
             }
             Row::Language => {
@@ -1012,6 +1027,8 @@ impl Workspace {
             }
             Row::Marquee => self.switch_row(row, self.settings.marquesina, true, cx),
             Row::Welcome => self.switch_row(row, self.settings.bienvenida, true, cx),
+            Row::CtrlTabRecent => self.switch_row(row, self.settings.ctrl_tab_reciente, true, cx),
+            Row::ConfirmClose => self.switch_row(row, self.settings.confirmar_cierre, true, cx),
             Row::Language => {
                 let options = LANGUAGES
                     .iter()
