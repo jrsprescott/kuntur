@@ -463,6 +463,8 @@ impl Workspace {
                         this.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     })
                     .children(marks)
+                    // Fase 2: prompts en cola de la sesión.
+                    .children(self.prompt_queue_mark(id, selected))
                     .children(trailing)
                     .into_any_element(),
                 )

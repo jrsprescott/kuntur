@@ -45,6 +45,7 @@ pub(super) enum Row {
     Marquee,
     CtrlTabRecent,
     ConfirmClose,
+    PromptCtrlEnter,
     Language,
     Notify,
     Waiting,
@@ -57,7 +58,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 25] = [
+    const ALL: [Row; 26] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -76,6 +77,7 @@ impl Row {
         Row::ResumeAgents,
         Row::CtrlTabRecent,
         Row::ConfirmClose,
+        Row::PromptCtrlEnter,
         // Notificaciones
         Row::Notify,
         Row::Waiting,
@@ -134,6 +136,7 @@ impl Row {
             Row::ResumeAgents => (T::ResumeAgents, Some(T::ResumeAgentsHint)),
             Row::CtrlTabRecent => (T::CtrlTabRecent, Some(T::CtrlTabRecentHint)),
             Row::ConfirmClose => (T::ConfirmClose, Some(T::ConfirmCloseHint)),
+            Row::PromptCtrlEnter => (T::PromptCtrlEnter, Some(T::PromptCtrlEnterHint)),
             Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
@@ -185,6 +188,7 @@ impl Section {
                 &[Row::InstallFonts],
                 &[Row::Welcome, Row::ResumeAgents],
                 &[Row::CtrlTabRecent, Row::ConfirmClose],
+                &[Row::PromptCtrlEnter],
             ],
             Section::Notifications => &[
                 &[Row::Notify],
@@ -576,6 +580,10 @@ impl Workspace {
             }
             Row::ConfirmClose => {
                 self.settings.confirmar_cierre = !self.settings.confirmar_cierre;
+                self.persist();
+            }
+            Row::PromptCtrlEnter => {
+                self.settings.prompt_ctrl_enter = !self.settings.prompt_ctrl_enter;
                 self.persist();
             }
             Row::Language => {
@@ -1039,6 +1047,7 @@ impl Workspace {
             Row::ResumeAgents => self.switch_row(row, self.settings.resume_agents, self.settings.bienvenida, cx),
             Row::CtrlTabRecent => self.switch_row(row, self.settings.ctrl_tab_reciente, true, cx),
             Row::ConfirmClose => self.switch_row(row, self.settings.confirmar_cierre, true, cx),
+            Row::PromptCtrlEnter => self.switch_row(row, self.settings.prompt_ctrl_enter, true, cx),
             Row::Language => {
                 let options = LANGUAGES
                     .iter()

@@ -21,6 +21,7 @@ mod menu_keys;
 mod overview_view;
 mod palette_view;
 mod preview_view;
+mod prompt_editor_view;
 mod prompt_marks_view;
 mod quicklook_view;
 mod sash;
@@ -197,6 +198,8 @@ pub struct Workspace {
     close_confirm: close_confirm_view::CloseConfirmState,
     /// Fase 1, mejora 1: estado de git por carpeta y por sesión (caché; ver `git_view.rs`).
     git: git_view::GitState,
+    /// Fase 2: editor de prompt (Ctrl+G), su historial y la cola de prompts de cada sesión.
+    prompt: prompt_editor_view::PromptState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -306,6 +309,7 @@ impl Workspace {
             ctrl_tab: ctrl_tab_view::CtrlTabState::default(),
             close_confirm: close_confirm_view::CloseConfirmState::default(),
             git: git_view::GitState::default(),
+            prompt: prompt_editor_view::PromptState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
@@ -558,6 +562,8 @@ impl Workspace {
         // Fase 1: ventanita de Ctrl+Tab y diálogo de cierre para las capturas.
         this.smoke_ctrl_tab(window, cx);
         this.smoke_close_confirm(window, cx);
+        // Fase 2: editor de prompt y cola de prompts (texto y estado SINTÉTICOS).
+        this.smoke_prompt_editor(window, cx);
         // Ajustes v0.2: buscar versiones nuevas (10 s después de abrir y cada 24 h).
         this.start_updates(cx);
         // Punto 5: los shells instalados, para "+" y la paleta.
@@ -632,6 +638,8 @@ impl Workspace {
         self.ram = sample.ram;
         self.poll_exact(cx);
         self.sync_resume(cx);
+        // Fase 2: la cola de prompts mira el estado exacto (OSC 7501) de esta lectura.
+        self.flush_prompt_queues(cx);
         if let Some(slow) = slow {
             self.installed = slow.installed;
             self.apply_local_ai(slow.local);
@@ -1590,6 +1598,11 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
+        // Fase 2: editor de prompt con el foco (Alt+Enter encola, Ctrl+G lo cierra).
+        if self.prompt_editor_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let m = ev.keystroke.modifiers;
         // F8: Esc cierra el menú de enlaces; sin menú sigue a la terminal (y al autocompletado, F9).
         if ev.keystroke.key == "escape" && !m.modified() && (self.close_link_menu(cx) || self.close_block_menu(cx)) {
@@ -1648,6 +1661,7 @@ impl Workspace {
             (true, "o") => self.toggle_connections(window, cx),
             (true, "m") => self.toggle_mcp(window, cx),
             (true, "r") => self.reconnect_active(cx),
+            (false, "g") => self.toggle_prompt_editor(window, cx),
             (false, ",") => self.toggle_settings(None, window, cx),
             (_, "=" | "+") => self.set_font_size(self.settings.font_size + FONT_STEP, cx),
             (false, "-") => self.set_font_size(self.settings.font_size - FONT_STEP, cx),

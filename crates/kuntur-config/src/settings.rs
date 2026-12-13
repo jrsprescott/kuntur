@@ -232,6 +232,10 @@ pub struct Settings {
     pub ctrl_tab_reciente: bool,
     /// Preguntar antes de cerrar una pestaña o la ventana con un agente o un programa en marcha.
     pub confirmar_cierre: bool,
+    /// Editor de prompt (Ctrl+G, Fase 2): Ctrl+Enter envía y Enter escribe una línea nueva. Apagado,
+    /// al revés (Enter envía y Ctrl+Enter o Shift+Enter, línea nueva).
+    #[serde(rename = "prompt_ctrl_enter_envia")]
+    pub prompt_ctrl_enter: bool,
     /// Claude Code: además de `--mcp-config`, `--strict-mcp-config` (ignora los MCP del usuario y del
     /// proyecto; solo los de la sesión).
     pub mcp_exclusivo: bool,
@@ -291,6 +295,7 @@ impl Default for Settings {
             resume_agents: true,
             ctrl_tab_reciente: true,
             confirmar_cierre: true,
+            prompt_ctrl_enter: true,
             mcp_exclusivo: false,
             mcp_opencode_v2: false,
             mcp_perfil_inicial: None,
@@ -802,6 +807,21 @@ name = \"web\"
         assert_eq!(Settings::load(&path), s);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("ctrl_tab_reciente = false") && text.contains("confirmar_cierre = false"));
+    }
+
+    /// Fase 2: en el editor de prompt, Ctrl+Enter envía por defecto (también en archivos viejos).
+    #[test]
+    fn editor_de_prompt_ctrl_enter() {
+        let path = tmp("prompt-ctrl-enter");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "marquesina = false\n").unwrap();
+        let mut s = Settings::load(&path);
+        assert!(s.prompt_ctrl_enter);
+        s.prompt_ctrl_enter = false;
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("prompt_ctrl_enter_envia = false"));
     }
 
     /// `efecto_ventana`: Mica por defecto (también en archivos viejos); un valor desconocido no

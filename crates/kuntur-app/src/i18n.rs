@@ -446,6 +446,22 @@ texts! {
     GitUpToDate => "Al día con", "Up to date with";
     GitNoUpstream => "Sin rama remota", "No upstream branch";
     GitLines => "líneas cambiadas", "lines changed";
+    // ── Editor de prompt y cola (Fase 2, mejoras 12 y 18) ──
+    PromptCtrlEnter => "Ctrl+Enter envía en el editor de prompt", "Ctrl+Enter sends in the prompt editor";
+    PromptCtrlEnterHint => "Editor de prompt (Ctrl+G). Apagado: Enter envía y Shift+Enter es línea nueva", "Prompt editor (Ctrl+G). Off: Enter sends and Shift+Enter adds a line";
+    PromptPlaceholder => "Escribe el prompt… @ para mencionar un archivo · ↑ historial", "Type your prompt… @ to mention a file · ↑ history";
+    PromptTitle => "Prompt para", "Prompt for";
+    PromptSend => "Enviar", "Send";
+    PromptQueueAction => "Encolar", "Queue";
+    PromptHintCtrlEnter => "Ctrl+Enter enviar · Enter línea nueva · Alt+Enter encolar · Esc cerrar", "Ctrl+Enter send · Enter new line · Alt+Enter queue · Esc close";
+    PromptHintEnter => "Enter enviar · Shift+Enter línea nueva · Alt+Enter encolar · Esc cerrar", "Enter send · Shift+Enter new line · Alt+Enter queue · Esc close";
+    PromptNoFiles => "Ningún archivo coincide", "No matching files";
+    PromptQueued => "en cola", "queued";
+    PromptSendNow => "Enviar ahora", "Send now";
+    PromptRemove => "Quitar", "Remove";
+    PromptQueueFull => "La cola de esta sesión está llena", "This session's queue is full";
+    PromptQueueWaits => "Se envía cuando el agente espere tu respuesta o termine", "Sent when the agent waits for you or finishes";
+    PromptImageSaved => "Imagen guardada: se agregó su ruta al prompt", "Image saved: its path was added to the prompt";
 }
 
 #[cfg(test)]

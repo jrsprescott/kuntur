@@ -189,6 +189,8 @@ impl Workspace {
             // Mejoras 6 y 7 (2026-12): marcas de prompts y chat para reanudar.
             self.note_prompt_event(&ev, cx);
             self.note_resume_event(&ev);
+            // Fase 2: la cola de prompts sabe que el agente empezó el turno.
+            self.note_queue_event(&ev);
             if ev.kind == EventKind::StatusLine {
                 if let Some(l) = &ev.limits {
                     let limits = limits_from(l);
@@ -203,6 +205,14 @@ impl Workspace {
         if changed {
             cx.notify();
         }
+        // Fase 2: con el estado nuevo, quizá sale un prompt de la cola.
+        self.flush_prompt_queues(cx);
+    }
+
+    /// Estado exacto del agente de una terminal (Fase 2: la cola de prompts).
+    pub(super) fn exact_state_of(&self, session: u64, docked: bool) -> Option<ExactState> {
+        let token = self.token_of(session, docked)?;
+        self.exact.tracker.get(token).map(|p| p.state)
     }
 
     /// En cada lectura del monitor: OSC 7501 de cada terminal, olvidar terminales cerradas y el
