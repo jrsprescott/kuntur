@@ -59,6 +59,8 @@ fn action_icon(action: PaletteAction) -> IconName {
         A::Settings => IconName::Settings,
         A::ServeFolder => IconName::Globe,
         A::StopWebServers => IconName::Square,
+        A::Inbox => IconName::Inbox,
+        A::SaveTemplate | A::EditTemplates | A::OpenTemplate(_) => IconName::LayoutTemplate,
     }
 }
 
@@ -81,6 +83,8 @@ pub(super) fn key_chip(text: impl Into<SharedString>, border: Hsla, color: Hsla)
 fn section_header(group: PaletteGroup, first: bool, c: &UiColors) -> AnyElement {
     let title = match group {
         PaletteGroup::Recent => "COMANDOS RECIENTES",
+        PaletteGroup::Sessions => crate::i18n::t(crate::i18n::T::PaletteSessions),
+        PaletteGroup::Folders => crate::i18n::t(crate::i18n::T::PaletteFolders),
         PaletteGroup::Actions => "ACCIONES",
     };
     div()
@@ -110,12 +114,20 @@ impl Workspace {
         match self.palette.as_ref().and_then(PaletteState::selected_choice) {
             Some(PaletteChoice::Action(action)) => self.run_action(action, window, cx),
             Some(PaletteChoice::Command(command)) => self.run_recent(command, paste, window, cx),
+            Some(PaletteChoice::Session(id)) => {
+                self.close_palette(window, cx);
+                self.activate(id, window, cx);
+            }
+            Some(PaletteChoice::Folder(path)) => {
+                self.close_palette(window, cx);
+                self.open_folder(&path, window, cx);
+            }
             None => {}
         }
     }
 
     /// Escribe `command` en la terminal activa: con Enter, o pegado para revisarlo (`paste`).
-    fn run_recent(&mut self, command: String, paste: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn run_recent(&mut self, command: String, paste: bool, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.sessions.active_id().and_then(|id| self.focus_target(id));
         self.close_palette(window, cx);
         if let Some(view) = target {
@@ -195,7 +207,15 @@ impl Workspace {
             .font_family(self.ui_font.clone())
             .child(self.palette_field(p, renaming.is_some()))
             .child(body)
-            .child(palette_footer(c, renaming.is_some()));
+            .child(palette_footer(c, renaming.is_some(), &self.palette_footer_hints()));
+        // Fase 2: el panel de acciones (Ctrl+K) va encima, abajo a la derecha; fuera del recorte
+        // de la paleta, así una lista corta no lo corta.
+        let panel = div()
+            .relative()
+            .w(px(PALETTE_WIDTH))
+            .max_w(relative(0.92))
+            .child(panel.w_full().max_w_full())
+            .children(self.render_palette_actions(cx));
 
         let dim = black().opacity(if c.light { 0.08 } else { 0.25 });
         deferred(
@@ -295,6 +315,8 @@ impl Workspace {
                 let selected = index == p.selected;
                 children.push(match entry {
                     PaletteEntry::Recent(r) => self.recent_row(index, r, selected, cx),
+                    PaletteEntry::Session(s) => self.palette_session_row(index, s, selected, cx),
+                    PaletteEntry::Folder(f) => self.palette_folder_row(index, f, selected, cx),
                     PaletteEntry::Action(item) => self.action_row(index, item, selected, cx),
                 });
                 index += 1;
@@ -311,7 +333,7 @@ impl Workspace {
     }
 
     /// Base de una fila: 40 px, esquinas de 8 px; la elegida con fondo de acento y texto blanco.
-    fn palette_row_base(&self, id: ElementId, selected: bool) -> Stateful<Div> {
+    pub(super) fn palette_row_base(&self, id: ElementId, selected: bool) -> Stateful<Div> {
         let c = &self.colors;
         let hover = c.hover;
         h_flex()
@@ -412,12 +434,21 @@ impl Workspace {
     }
 }
 
-/// Pie de 36 px con las teclas y el atajo de la paleta.
-fn palette_footer(c: &UiColors, renaming: bool) -> Div {
-    let hints: &[&str] = if renaming {
-        &["↵ guardar", "Esc cancelar"]
+/// Pie de 36 px: lo que hace Enter (y Ctrl+Enter) sobre el elemento elegido, "Ctrl+K Acciones"
+/// (Fase 2) y el atajo de la paleta.
+fn palette_footer(c: &UiColors, renaming: bool, item: &[(String, &'static str)]) -> Div {
+    let hints: Vec<String> = if renaming {
+        vec!["↵ guardar".into(), "Esc cancelar".into()]
+    } else if item.is_empty() {
+        vec!["↑ ↓ elegir".into()]
     } else {
-        &["↑ ↓ elegir", "↵ ejecutar", "Ctrl+↵ pegar sin ejecutar"]
+        item.iter()
+            .map(|(keys, label)| format!("{keys} {label}"))
+            .chain(std::iter::once(format!(
+                "Ctrl+K {}",
+                crate::i18n::t(crate::i18n::T::PaletteActions)
+            )))
+            .collect()
     };
     h_flex()
         .h(px(FOOTER_HEIGHT))
@@ -430,7 +461,8 @@ fn palette_footer(c: &UiColors, renaming: bool) -> Div {
         .text_size(px(12.))
         .text_color(c.muted)
         .whitespace_nowrap()
-        .children(hints.iter().map(|h| div().child(*h)))
+        .overflow_hidden()
+        .children(hints.into_iter().map(|h| div().flex_shrink_0().child(h)))
         .child(div().flex_1())
         .child(PALETTE_SHORTCUT)
 }

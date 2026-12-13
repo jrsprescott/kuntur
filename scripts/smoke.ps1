@@ -68,6 +68,12 @@
   .\scripts\smoke.ps1 -Sessions 1 -Welcome -GitStatus -Out target\smoke-git-bienvenida.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 3 -Panel full -GitStatus -Commands 'cls' -Out target\smoke-git-barra.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Templates menu -Out target\smoke-plantillas.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 5 -Inbox -Panel full -Out target\smoke-bandeja.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -PaletteActions 0 -Out target\smoke-paleta-acciones.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -184,6 +190,15 @@ param(
     # api-pagos: main con cambios y sin rama remota; blog: main limpia; notas: no es repositorio). Son las carpetas de la barra
     # lateral (con -Panel), las de la bienvenida (con -Welcome) y, sin -Welcome, cada sesión entra a una.
     [switch]$GitStatus,
+    # Fase 2: plantillas de sesión SINTÉTICAS en memoria (nunca se guardan): 'menu' abre el menú "+"
+    # (shells y plantillas), 'settings' Configuración → Plantillas.
+    [ValidateSet('', 'menu', 'settings')][string]$Templates = '',
+    # Fase 2: bandeja de atención abierta a los 3 s, con actividad SINTÉTICA en las 5 primeras sesiones
+    # (una pide permiso, una sin leer, una trabajando, una "En revisión" y una "Hecho"). Usar -Sessions 5.
+    [switch]$Inbox,
+    # Fase 2: paleta con el panel de acciones (Ctrl+K) abierto sobre la fila n (0 = la primera), después
+    # de los comandos; con -PaletteQuery, sobre lo filtrado. Carpetas SINTÉTICAS en memoria.
+    [string]$PaletteActions = '',
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
@@ -307,7 +322,7 @@ $smokeEnv = @{
 }
 if ($Sessions -gt 0) { $smokeEnv.KUNTUR_SMOKE_SESSIONS = "$Sessions" }
 if ($Theme) { $smokeEnv.KUNTUR_SMOKE_THEME = $Theme }
-if ($Palette -or $PaletteQuery -or $PaletteRename) { $smokeEnv.KUNTUR_SMOKE_PALETTE = $(if ($PaletteRename) { 'rename' } else { '1' }) }
+if (($Palette -or $PaletteQuery -or $PaletteRename) -and -not $PaletteActions) { $smokeEnv.KUNTUR_SMOKE_PALETTE = $(if ($PaletteRename) { 'rename' } else { '1' }) }
 if ($PaletteQuery) { $smokeEnv.KUNTUR_SMOKE_PALETTE_QUERY = $PaletteQuery }
 if ($Overview -or $OverviewQuery) { $smokeEnv.KUNTUR_SMOKE_OVERVIEW = '1' }
 if ($OverviewQuery) { $smokeEnv.KUNTUR_SMOKE_OVERVIEW_QUERY = $OverviewQuery }
@@ -450,6 +465,9 @@ if ($PromptHover) {
     $smokeEnv.KUNTUR_SMOKE_PROMPT_HOVER = "$(2500 + 600 * $Commands.Count + 9000)"
 }
 if ($CtrlTab) { $smokeEnv.KUNTUR_SMOKE_CTRL_TAB = '1' }
+if ($Templates) { $smokeEnv.KUNTUR_SMOKE_TEMPLATES = $Templates }
+if ($Inbox) { $smokeEnv.KUNTUR_SMOKE_INBOX = '1' }
+if ($PaletteActions) { $smokeEnv.KUNTUR_SMOKE_PALETTE_ACTIONS = $PaletteActions }
 if ($CloseConfirm) { $smokeEnv.KUNTUR_SMOKE_CLOSE = $CloseConfirm }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }

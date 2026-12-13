@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use kuntur_config::ThemeId;
 
+use crate::palette_actions::{Context as ActionContext, ItemKind};
+
 /// Largo máximo del nombre de una sesión.
 pub const MAX_NAME: usize = 40;
 
@@ -68,6 +70,14 @@ pub enum PaletteAction {
     ServeFolder,
     /// Detiene los servidores web que abrió Kuntur.
     StopWebServers,
+    /// Bandeja de atención (Fase 2, Ctrl+Shift+I).
+    Inbox,
+    /// Guarda la sesión activa como plantilla (Fase 2).
+    SaveTemplate,
+    /// Configuración → Plantillas.
+    EditTemplates,
+    /// Abre una sesión con la plantilla n de `config.toml` (Fase 2).
+    OpenTemplate(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -86,7 +96,7 @@ const fn item(action: PaletteAction, label: &'static str, shortcut: Option<&'sta
 }
 
 /// Las acciones fijas, en el orden en que se muestran (después van las de abrir cada agente instalado).
-pub static ITEMS: [PaletteItem; 43] = [
+pub static ITEMS: [PaletteItem; 46] = [
     item(PaletteAction::NewSession, "Nueva sesión", Some("Ctrl+Shift+T")),
     item(
         PaletteAction::Overview,
@@ -186,6 +196,13 @@ pub static ITEMS: [PaletteItem; 43] = [
         None,
     ),
     item(PaletteAction::StopWebServers, "Servidor web: detener", None),
+    item(PaletteAction::Inbox, "Bandeja de atención", Some("Ctrl+Shift+I")),
+    item(
+        PaletteAction::SaveTemplate,
+        "Plantillas: guardar la sesión como plantilla",
+        None,
+    ),
+    item(PaletteAction::EditTemplates, "Plantillas: editar", None),
 ];
 
 /// Minúsculas y sin tildes; la puntuación cuenta como espacio.
@@ -225,10 +242,32 @@ pub struct RecentCommand {
 /// Comandos recientes que se muestran como máximo (el filtro busca en todos).
 pub const MAX_RECENT: usize = 6;
 
+/// Una sesión abierta (Fase 2: se busca desde la paleta).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaletteSession {
+    pub id: u64,
+    /// Lo que muestra su pestaña.
+    pub label: String,
+    /// Carpeta local actual, si se conoce.
+    pub dir: Option<String>,
+}
+
+/// Una carpeta favorita o reciente (Fase 2: se busca desde la paleta).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaletteFolder {
+    pub path: String,
+    pub favorite: bool,
+}
+
+/// Sesiones y carpetas que se muestran como máximo (solo al buscar).
+pub const MAX_FOUND: usize = 6;
+
 /// Grupos de la lista, en el orden en que se muestran.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaletteGroup {
     Recent,
+    Sessions,
+    Folders,
     Actions,
 }
 
@@ -236,14 +275,47 @@ pub enum PaletteGroup {
 #[derive(Clone, Copy, Debug)]
 pub enum PaletteEntry<'a> {
     Recent(&'a RecentCommand),
+    Session(&'a PaletteSession),
+    Folder(&'a PaletteFolder),
     Action(&'a PaletteItem),
 }
 
-/// Lo elegido: volver a correr (o pegar) un comando, o ejecutar una acción.
+impl PaletteEntry<'_> {
+    /// Tipo del elemento (para su pie y sus acciones, ver `palette_actions`).
+    pub fn kind(&self) -> ItemKind {
+        match self {
+            PaletteEntry::Recent(_) => ItemKind::Recent,
+            PaletteEntry::Session(_) => ItemKind::Session,
+            PaletteEntry::Folder(_) => ItemKind::Folder,
+            PaletteEntry::Action(i) if matches!(i.action, PaletteAction::OpenTemplate(_)) => ItemKind::Template,
+            PaletteEntry::Action(_) => ItemKind::Action,
+        }
+    }
+
+    /// Lo que hace falta saber del elemento para armar sus acciones.
+    pub fn context(&self) -> ActionContext {
+        match self {
+            PaletteEntry::Session(s) => ActionContext {
+                has_dir: s.dir.is_some(),
+                ..ActionContext::default()
+            },
+            PaletteEntry::Folder(f) => ActionContext {
+                has_dir: true,
+                favorite: f.favorite,
+            },
+            _ => ActionContext::default(),
+        }
+    }
+}
+
+/// Lo elegido: volver a correr (o pegar) un comando, ejecutar una acción, ir a una sesión o abrir
+/// una carpeta.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaletteChoice {
     Command(String),
     Action(PaletteAction),
+    Session(u64),
+    Folder(String),
 }
 
 /// Detalle a la derecha de un comando reciente: "0,1 s" si salió bien; "código 1 · 0,1 s" si falló.
@@ -280,6 +352,11 @@ pub struct PaletteState {
     extra: Vec<PaletteItem>,
     /// Comandos terminados de la sesión activa, del más nuevo al más viejo, sin repetidos.
     recent: Vec<RecentCommand>,
+    /// Sesiones abiertas y carpetas (favoritas primero): se muestran al buscar (Fase 2).
+    sessions: Vec<PaletteSession>,
+    folders: Vec<PaletteFolder>,
+    /// Panel de acciones (Ctrl+K) abierto sobre el elemento elegido, con su fila elegida.
+    pub actions: Option<usize>,
 }
 
 impl Default for PaletteState {
@@ -299,6 +376,89 @@ impl PaletteState {
             shells: Vec::new(),
             extra: Vec::new(),
             recent: Vec::new(),
+            sessions: Vec::new(),
+            folders: Vec::new(),
+            actions: None,
+        }
+    }
+
+    /// Agrega las sesiones abiertas (se buscan por lo que muestra su pestaña y su carpeta).
+    #[must_use]
+    pub fn with_sessions(mut self, sessions: Vec<PaletteSession>) -> Self {
+        self.sessions = sessions;
+        self
+    }
+
+    /// Agrega las carpetas favoritas y recientes, sin repetidas.
+    #[must_use]
+    pub fn with_folders(mut self, folders: Vec<PaletteFolder>) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        self.folders = folders
+            .into_iter()
+            .filter(|f| seen.insert(f.path.trim_end_matches(['\\', '/']).to_lowercase()))
+            .collect();
+        self
+    }
+
+    /// Agrega "Plantilla: <nombre>" por cada plantilla (en el orden de `config.toml`).
+    #[must_use]
+    pub fn with_templates(mut self, names: &[String], prefix: &str) -> Self {
+        self.extra.extend(names.iter().enumerate().map(|(i, name)| PaletteItem {
+            action: PaletteAction::OpenTemplate(i),
+            label: Cow::Owned(format!("{prefix}: {name}")),
+            shortcut: None,
+        }));
+        self
+    }
+
+    /// Sesiones que coinciden con lo escrito (solo buscando; como mucho [`MAX_FOUND`]).
+    pub fn filtered_sessions(&self) -> Vec<&PaletteSession> {
+        if self.mode != PaletteMode::Search || self.query.trim().is_empty() {
+            return Vec::new();
+        }
+        self.sessions
+            .iter()
+            .filter(|s| {
+                matches(
+                    &self.query,
+                    &format!("{} {}", s.label, s.dir.as_deref().unwrap_or_default()),
+                )
+            })
+            .take(MAX_FOUND)
+            .collect()
+    }
+
+    /// Carpetas que coinciden con lo escrito (solo buscando; como mucho [`MAX_FOUND`]).
+    pub fn filtered_folders(&self) -> Vec<&PaletteFolder> {
+        if self.mode != PaletteMode::Search || self.query.trim().is_empty() {
+            return Vec::new();
+        }
+        self.folders
+            .iter()
+            .filter(|f| matches(&self.query, &f.path))
+            .take(MAX_FOUND)
+            .collect()
+    }
+
+    /// La fila elegida.
+    pub fn selected_entry(&self) -> Option<PaletteEntry<'_>> {
+        self.entries().get(self.selected).copied()
+    }
+
+    /// Abre o cierra el panel de acciones (Ctrl+K) del elemento elegido.
+    pub fn toggle_actions(&mut self) {
+        self.actions = match self.actions {
+            Some(_) => None,
+            None => self.selected_entry().map(|_| 0),
+        };
+    }
+
+    /// Mueve la fila elegida del panel de acciones (que tiene `n` filas), dando la vuelta.
+    pub fn step_actions(&mut self, n: usize, forward: bool) {
+        if let Some(i) = self.actions.as_mut()
+            && n > 0
+        {
+            *i = if forward { (*i + 1) % n } else { (*i + n - 1) % n };
         }
     }
 
@@ -375,11 +535,13 @@ impl PaletteState {
         }
     }
 
-    /// Todas las filas, en orden: primero los comandos recientes y después las acciones.
+    /// Todas las filas, en orden: comandos recientes, sesiones, carpetas y acciones.
     pub fn entries(&self) -> Vec<PaletteEntry<'_>> {
         self.filtered_recent()
             .into_iter()
             .map(PaletteEntry::Recent)
+            .chain(self.filtered_sessions().into_iter().map(PaletteEntry::Session))
+            .chain(self.filtered_folders().into_iter().map(PaletteEntry::Folder))
             .chain(self.filtered().into_iter().map(PaletteEntry::Action))
             .collect()
     }
@@ -388,6 +550,8 @@ impl PaletteState {
     pub fn sections(&self) -> Vec<(PaletteGroup, usize)> {
         [
             (PaletteGroup::Recent, self.filtered_recent().len()),
+            (PaletteGroup::Sessions, self.filtered_sessions().len()),
+            (PaletteGroup::Folders, self.filtered_folders().len()),
             (PaletteGroup::Actions, self.filtered().len()),
         ]
         .into_iter()
@@ -413,6 +577,8 @@ impl PaletteState {
     pub fn selected_choice(&self) -> Option<PaletteChoice> {
         self.entries().get(self.selected).map(|e| match e {
             PaletteEntry::Recent(r) => PaletteChoice::Command(r.command.clone()),
+            PaletteEntry::Session(s) => PaletteChoice::Session(s.id),
+            PaletteEntry::Folder(f) => PaletteChoice::Folder(f.path.clone()),
             PaletteEntry::Action(i) => PaletteChoice::Action(i.action),
         })
     }
@@ -423,7 +589,7 @@ impl PaletteState {
     pub fn selected_action(&self) -> Option<PaletteAction> {
         match self.selected_choice()? {
             PaletteChoice::Action(a) => Some(a),
-            PaletteChoice::Command(_) => None,
+            _ => None,
         }
     }
 
@@ -440,6 +606,7 @@ impl PaletteState {
             self.query.push(c);
         }
         self.selected = 0;
+        self.actions = None;
     }
 
     pub fn backspace(&mut self) {
@@ -449,15 +616,18 @@ impl PaletteState {
             self.query.pop();
         }
         self.selected = 0;
+        self.actions = None;
     }
 
     pub fn clear(&mut self) {
         self.query.clear();
         self.replace_on_type = false;
         self.selected = 0;
+        self.actions = None;
     }
 
     pub fn select_next(&mut self) {
+        self.actions = None;
         let n = self.entries().len();
         if n > 0 {
             self.selected = (self.selected + 1) % n;
@@ -465,6 +635,7 @@ impl PaletteState {
     }
 
     pub fn select_prev(&mut self) {
+        self.actions = None;
         let n = self.entries().len();
         if n > 0 {
             self.selected = (self.selected + n - 1) % n;
@@ -480,6 +651,7 @@ impl PaletteState {
         self.query = current.to_string();
         self.replace_on_type = true;
         self.selected = 0;
+        self.actions = None;
     }
 
     /// Nombre listo para guardar: sin espacios sobrantes; `None` si quedó vacío.
@@ -740,5 +912,89 @@ mod tests {
         p.insert("web");
         p.backspace();
         assert_eq!(p.query, "we");
+    }
+
+    fn sesiones_y_carpetas() -> PaletteState {
+        PaletteState::new()
+            .with_recent(vec![rc("cargo test", Some(0))])
+            .with_sessions(vec![
+                PaletteSession {
+                    id: 7,
+                    label: "api".into(),
+                    dir: Some(r"C:\proy\api".into()),
+                },
+                PaletteSession {
+                    id: 8,
+                    label: "web".into(),
+                    dir: None,
+                },
+            ])
+            .with_folders(vec![
+                PaletteFolder {
+                    path: r"C:\proy\api".into(),
+                    favorite: true,
+                },
+                PaletteFolder {
+                    path: r"C:\proy\api\".into(),
+                    favorite: false,
+                },
+                PaletteFolder {
+                    path: r"C:\proy\blog".into(),
+                    favorite: false,
+                },
+            ])
+    }
+
+    #[test]
+    fn sesiones_y_carpetas_solo_al_buscar() {
+        let mut p = sesiones_y_carpetas();
+        assert!(p.filtered_sessions().is_empty());
+        assert!(p.filtered_folders().is_empty());
+        assert_eq!(p.sections()[0], (PaletteGroup::Recent, 1));
+        p.insert("api");
+        let groups: Vec<PaletteGroup> = p.sections().into_iter().map(|(g, _)| g).collect();
+        assert_eq!(groups[..2], [PaletteGroup::Sessions, PaletteGroup::Folders]);
+        // La carpeta repetida (con barra final) aparece una sola vez.
+        assert_eq!(p.filtered_folders().len(), 1);
+        assert_eq!(p.selected_choice(), Some(PaletteChoice::Session(7)));
+        p.select_next();
+        assert_eq!(p.selected_choice(), Some(PaletteChoice::Folder(r"C:\proy\api".into())));
+        assert_eq!(p.selected_entry().map(|e| e.kind()), Some(ItemKind::Folder));
+        assert!(p.selected_entry().is_some_and(|e| e.context().favorite));
+    }
+
+    #[test]
+    fn plantillas_en_la_paleta() {
+        let mut p = PaletteState::new().with_templates(&["API con Claude".into()], "Plantilla");
+        p.insert("plantilla api");
+        assert_eq!(p.selected_action(), Some(PaletteAction::OpenTemplate(0)));
+        assert_eq!(p.selected_entry().map(|e| e.kind()), Some(ItemKind::Template));
+    }
+
+    #[test]
+    fn panel_de_acciones_se_abre_y_se_cierra_al_moverse() {
+        let mut p = sesiones_y_carpetas();
+        assert_eq!(p.selected_entry().map(|e| e.kind()), Some(ItemKind::Recent));
+        p.toggle_actions();
+        assert_eq!(p.actions, Some(0));
+        p.step_actions(4, false);
+        assert_eq!(p.actions, Some(3));
+        p.step_actions(4, true);
+        assert_eq!(p.actions, Some(0));
+        p.toggle_actions();
+        assert_eq!(p.actions, None);
+        p.toggle_actions();
+        p.select_next();
+        assert_eq!(p.actions, None, "moverse cierra el panel");
+        p.toggle_actions();
+        p.insert("x");
+        assert_eq!(p.actions, None, "escribir cierra el panel");
+    }
+
+    #[test]
+    fn la_bandeja_se_encuentra() {
+        let mut p = PaletteState::new();
+        p.insert("bandeja");
+        assert_eq!(p.selected_action(), Some(PaletteAction::Inbox));
     }
 }
