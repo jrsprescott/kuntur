@@ -253,6 +253,7 @@ impl Emulator {
             top: history.saturating_sub(self.display_offset()),
             rows,
             marks,
+            prompts: Vec::new(),
         }
     }
 
@@ -415,6 +416,8 @@ pub struct ScrollMap {
     pub rows: usize,
     /// Inicio de cada comando y su código de salida.
     pub marks: Vec<(usize, Option<i32>)>,
+    /// Línea de cada prompt enviado a un agente (ver [`crate::prompt_marks`]).
+    pub prompts: Vec<usize>,
 }
 
 #[cfg(test)]

@@ -15,6 +15,11 @@ use serde_json::Value;
 pub const MAX_MESSAGE: usize = 16 * 1024;
 /// Largo máximo del resumen de una herramienta ("Bash · npm test").
 pub const MAX_DETAIL: usize = 160;
+/// Largo máximo del comienzo del prompt del usuario que se reenvía (vista previa de su marca en la
+/// barra de desplazamiento; Kuntur lo guarda solo en memoria).
+pub const MAX_PROMPT: usize = 600;
+/// Largo máximo del id de la sesión de Claude Code que se reenvía (es un UUID).
+pub const MAX_CHAT_ID: usize = 128;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -89,6 +94,15 @@ pub struct HookEvent {
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<StatusLimits>,
+    /// Id de la sesión (chat) del agente, para reanudarla (`claude --resume <id>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// Carpeta del agente (en `SessionStart` y `UserPromptSubmit`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// Comienzo del prompt del usuario (`UserPromptSubmit`), recortado a [`MAX_PROMPT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
 }
 
 /// Microsegundos Unix de ahora.
@@ -201,6 +215,12 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
         EventKind::Notification => text(input, "message").map(|m| clip(&m, MAX_DETAIL)),
         _ => None,
     };
+    let cwd = matches!(kind, EventKind::SessionStart | EventKind::Prompt)
+        .then(|| text(input, "cwd"))
+        .flatten();
+    let prompt = (kind == EventKind::Prompt)
+        .then(|| text(input, "prompt").map(|p| clip(&p, MAX_PROMPT)))
+        .flatten();
     Some(HookEvent {
         pane: pane.to_string(),
         kind,
@@ -213,6 +233,9 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
         notification: text(input, "notification_type"),
         message,
         limits: None,
+        chat: text(input, "session_id").filter(|s| s.len() <= MAX_CHAT_ID),
+        cwd,
+        prompt,
     })
 }
 
@@ -361,8 +384,35 @@ mod tests {
         bytes.extend(b"basura que no es json\n\n");
         bytes.extend(b.encode());
         assert_eq!(decode(&bytes), vec![a, b]);
-        // El texto del usuario no viaja.
-        assert!(!String::from_utf8_lossy(&decode(&bytes)[0].encode()).contains("hola"));
+    }
+
+    #[test]
+    fn prompt_chat_y_carpeta_para_marcas_y_reanudar() {
+        let p = from_claude(
+            &json!({"hook_event_name": "UserPromptSubmit", "session_id": "0b5c-11",
+                    "cwd": "C:\\proy", "prompt": "Arregla el test"}),
+            "k1",
+        )
+        .unwrap();
+        assert_eq!(p.kind, EventKind::Prompt);
+        assert_eq!(p.prompt.as_deref(), Some("Arregla el test"));
+        assert_eq!(p.chat.as_deref(), Some("0b5c-11"));
+        assert_eq!(p.cwd.as_deref(), Some("C:\\proy"));
+        // Solo el comienzo del prompt viaja.
+        let largo = "x".repeat(5_000);
+        let p = from_claude(&json!({"hook_event_name": "UserPromptSubmit", "prompt": largo}), "k").unwrap();
+        assert!(p.prompt.unwrap().len() <= MAX_PROMPT + 3);
+        // Ni el prompt ni la carpeta van en los demás eventos.
+        let t = from_claude(
+            &json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "C:\\x", "prompt": "no",
+                    "tool_name": "Read", "tool_input": {"file_path": "a.rs"}}),
+            "k",
+        )
+        .unwrap();
+        assert_eq!((t.prompt, t.cwd, t.chat.as_deref()), (None, None, Some("s")));
+        // Un evento viejo (sin estos campos) se sigue leyendo.
+        let viejo = decode(br#"{"pane":"k","kind":"prompt","ts":1}"#);
+        assert_eq!(viejo[0].prompt, None);
     }
 
     #[test]

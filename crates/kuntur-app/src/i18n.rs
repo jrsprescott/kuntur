@@ -393,6 +393,9 @@ texts! {
     WelcomeSearch => "Buscar en la salida", "Find in output";
     WelcomeSpace => "Espacio", "Space";
     WelcomeCdTip => "Clic: ir a esta carpeta en esta sesión · Ctrl+clic: abrirla en una pestaña nueva", "Click: go to this folder in this session · Ctrl+click: open it in a new tab";
+    // ── Marcas de prompts en la barra de desplazamiento (mejora 6, 2026-12) ──
+    PromptMarkTitle => "Prompt al agente · clic: ir ahí", "Prompt to the agent · click: go there";
+    PromptMarkNoText => "(sin texto)", "(no text)";
     // ── Preparación del worktree (mejora 5, 2026-12) ──
     WtBranch => "Worktree en la rama", "Worktree on branch";
     WtCopied => "archivos copiados de .worktreeinclude", "files copied from .worktreeinclude";

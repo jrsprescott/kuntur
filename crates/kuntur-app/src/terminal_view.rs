@@ -199,6 +199,10 @@ pub struct TerminalView {
     ime_metrics: Option<Metrics>,
     /// Buscar en la salida (Ctrl+Shift+F), ver `search_bar.rs`.
     search: Option<search_bar::SearchBar>,
+    /// Área de la barra de desplazamiento en el último cuadro, y la marca de prompt bajo el mouse
+    /// (su línea), ver `scrollbar.rs`.
+    scroll_track: Rc<Cell<Bounds<Pixels>>>,
+    prompt_hover: Option<usize>,
     _pump: Task<()>,
 }
 
@@ -289,6 +293,8 @@ impl TerminalView {
             attention: attention::Attention::default(),
             ime_metrics: None,
             search: None,
+            scroll_track: Rc::new(Cell::new(Bounds::default())),
+            prompt_hover: None,
             _pump: pump,
         }
     }

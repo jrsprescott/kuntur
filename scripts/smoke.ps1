@@ -56,6 +56,8 @@
   .\scripts\smoke.ps1 -Sessions 2 -AutoTheme light -Accent '#ffb900' -Settings open -Out target\smoke-tema-auto.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Welcome -Out target\smoke-bienvenida.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls','1..8 | % { 1..9 | % { "salida $_" }; Start-Sleep -Milliseconds 800 }' -AgentEvents scripts\smoke-prompts.jsonl -PromptHover -Out target\smoke-marcas-prompt.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -154,6 +156,9 @@ param(
     [string[]]$WelcomeFolders = @('C:\Windows', '.', 'crates\kuntur-app', 'docs'),
     # Carpetas favoritas SINTÉTICAS de la bienvenida (las reales nunca se muestran ni se guardan).
     [string[]]$WelcomeFavorites = @('crates\kuntur-preview'),
+    # Mejora 6: con -AgentEvents (eventos "prompt" con texto), la vista previa del último prompt de
+    # la primera sesión como si el mouse estuviera sobre su marca en la barra de desplazamiento.
+    [switch]$PromptHover,
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
@@ -359,6 +364,10 @@ if ($Welcome) {
                 if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { [System.IO.Path]::GetFullPath((Join-Path $root $_)).TrimEnd([char]92) }
             }) -join ';')
 }
+if ($PromptHover) {
+    # Después de los comandos y de los eventos sintéticos (3 s + sus demoras).
+    $smokeEnv.KUNTUR_SMOKE_PROMPT_HOVER = "$(2500 + 600 * $Commands.Count + 9000)"
+}
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
 if ($FileMenu) {
@@ -399,6 +408,7 @@ if ($Dock -eq 'reopen') { $dockWait += 3 }
 # Los eventos sintéticos salen a los 3 s (más sus demoras).
 if ($AgentEvents) { $dockWait += 3 }
 if ($SendSuggestion -gt 0) { $dockWait += 3 }
+if ($PromptHover) { $dockWait += 6 }
 if ($Links) { $dockWait += 3 }
 if ($editFile) {
     # Cambia la copia como lo haría un agente: una línea modificada y dos nuevas.

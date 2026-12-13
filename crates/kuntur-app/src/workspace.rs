@@ -17,6 +17,7 @@ mod menu_keys;
 mod overview_view;
 mod palette_view;
 mod preview_view;
+mod prompt_marks_view;
 mod quicklook_view;
 mod sash;
 mod settings_view;
@@ -525,6 +526,8 @@ impl Workspace {
         this.smoke_local_ai(cx);
         // Avisos flotantes de ejemplo para las capturas.
         this.smoke_toasts(cx);
+        // Mejora 6 (2026-12): vista previa de un prompt (sintético).
+        Self::smoke_prompt_hover(window, cx);
         // Ajustes v0.2: buscar versiones nuevas (10 s después de abrir y cada 24 h).
         this.start_updates(cx);
         // Punto 5: los shells instalados, para "+" y la paleta.

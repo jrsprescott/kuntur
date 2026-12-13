@@ -12,6 +12,9 @@ Spanish, are in [`docs/plans/`](docs/plans/).
   `.worktreeinclude` lists (gitignore-style patterns: `.env`, certificates…) — only paths inside the repository,
   never following symlinks or junctions and never overwriting — and, if the repo has `kuntur-setup.ps1` (or
   `.kuntur/setup.ps1`), runs it in the session's docked terminal with its output visible.
+- **Prompt marks in the scrollbar:** every prompt sent to an agent (Claude Code's `UserPromptSubmit` hook, or an
+  OSC 7501 with `prompt=`) gets an accent-colored mark next to the command marks; hovering it previews the start
+  of the prompt and a click jumps there. Up to 200 per terminal.
 
 ### Changed
 - **Welcome card at startup:** the "Nueva sesión" card now also shows when Kuntur opens, on every restored local

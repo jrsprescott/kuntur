@@ -164,7 +164,7 @@ impl Workspace {
         self.exact.tokens.insert(view.entity_id(), token);
     }
 
-    fn token_of(&self, session: u64, docked: bool) -> Option<&String> {
+    pub(super) fn token_of(&self, session: u64, docked: bool) -> Option<&String> {
         let view = self.terminal(session, docked)?;
         self.exact.tokens.get(&view.entity_id())
     }
@@ -186,6 +186,8 @@ impl Workspace {
         let now = now_secs();
         let mut changed = false;
         for ev in events {
+            // Mejora 6 (2026-12): marcas de prompts.
+            self.note_prompt_event(&ev, cx);
             if ev.kind == EventKind::StatusLine {
                 if let Some(l) = &ev.limits {
                     let limits = limits_from(l);
