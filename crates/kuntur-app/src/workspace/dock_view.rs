@@ -37,6 +37,8 @@ impl Workspace {
     ) -> Entity<TerminalView> {
         // F5b: `KUNTUR_PIPE` y `KUNTUR_SESSION` para los ganchos de los agentes que corran ahí.
         let token = self.terminal_env(&mut opts);
+        // Fase 3: `TMUX`, `TMUX_PANE` y `tmux` en el PATH (compatibilidad tmux encendida).
+        self.tmux_env(&mut opts, &token);
         let palette = palette_from(&self.theme);
         let (family, size_pt, background) = (self.mono_font.clone(), self.settings.font_size, self.colors.terminal);
         let view = cx.new(|cx| {

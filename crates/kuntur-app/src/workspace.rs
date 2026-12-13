@@ -23,6 +23,7 @@ mod inbox_view;
 mod local_ai_view;
 mod mcp_view;
 mod menu_keys;
+mod mobile_view;
 mod overview_view;
 mod palette_actions_view;
 mod palette_view;
@@ -36,6 +37,7 @@ mod shell_menu_view;
 mod side_panel;
 mod templates_view;
 mod title_bar;
+mod tmux_view;
 mod toast_view;
 mod transfers_view;
 mod update_view;
@@ -222,6 +224,10 @@ pub struct Workspace {
     cli: control_view::CliState,
     /// Fase 3: atajo global del sistema (terminal desplegable).
     hotkey: hotkey_view::HotkeyState,
+    /// Fase 3: compatibilidad tmux para los agent teams de Claude Code (ver `tmux_view.rs`).
+    tmux: tmux_view::TmuxState,
+    /// Fase 3: control desde el celular (ver `mobile_view.rs`).
+    mobile: mobile_view::MobileState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -339,6 +345,8 @@ impl Workspace {
             wt: worktree_view::WtState::default(),
             cli: control_view::CliState::default(),
             hotkey: hotkey_view::HotkeyState::default(),
+            tmux: tmux_view::TmuxState::default(),
+            mobile: mobile_view::MobileState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
@@ -369,6 +377,8 @@ impl Workspace {
         this.codex_limits = this.limits_log.latest(AgentKind::Codex).cloned();
         this.exact.claude_limits = this.limits_log.latest(AgentKind::ClaudeCode).cloned();
         this.start_exact(window, cx);
+        // Fase 3: `TMUX` y `tmux` en el PATH de las terminales (antes de abrirlas).
+        this.start_tmux(window, cx);
         // Fase 1: el × de la ventana y Alt+F4 preguntan antes si hay algo en marcha.
         Self::watch_window_close(window, cx);
 
@@ -602,6 +612,8 @@ impl Workspace {
         this.smoke_close_confirm(window, cx);
         // Fase 2: editor de prompt y cola de prompts (texto y estado SINTÉTICOS).
         this.smoke_prompt_editor(window, cx);
+        // Fase 3: control desde el celular en 127.0.0.1 para las capturas.
+        this.smoke_mobile(cx);
         // Ajustes v0.2: buscar versiones nuevas (10 s después de abrir y cada 24 h).
         this.start_updates(cx);
         // Fase 3: atajo global del sistema (apagado por defecto).
@@ -695,6 +707,8 @@ impl Workspace {
         self.wt_check_gh(cx);
         // Fase 3: insignias de la CLI de pestañas cerradas o de procesos que terminaron.
         self.prune_cli_badges(cx);
+        // Fase 3: el celular ve el estado nuevo (solo si cambió algo).
+        self.mobile_publish(cx);
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);
@@ -1361,6 +1375,8 @@ impl Workspace {
         self.settings.sessions = self
             .sessions
             .iter()
+            // Fase 3: las pestañas de los compañeros de un equipo no se restauran.
+            .filter(|e| self.teammate_leader(e.id).is_none())
             .map(|e| {
                 let (mcp, profile) = self.mcp_saved(e.id);
                 SessionConfig {

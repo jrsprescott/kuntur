@@ -329,6 +329,18 @@ pub struct Settings {
     /// Guardarraíl de comandos peligrosos de los agentes (Fase 2): preguntar, bloquear o desactivado.
     #[serde(rename = "guardarrail")]
     pub guard: GuardMode,
+    /// Fase 3: "Compatibilidad tmux para agent teams". Las terminales nuevas reciben `TMUX` y
+    /// `TMUX_PANE`, y `tmux` (el `kuntur-tmux.exe`) primero en el PATH: los compañeros de un equipo de
+    /// Claude Code se abren como pestañas bajo su líder. Apagado por defecto.
+    #[serde(rename = "compatibilidad_tmux")]
+    pub tmux_compat: bool,
+    /// Fase 3: puerto del control desde el celular (solo red local). El interruptor no se guarda:
+    /// el servidor nunca arranca solo al abrir Kuntur.
+    #[serde(rename = "control_movil_puerto")]
+    pub mobile_port: u16,
+    /// Fase 3: horas sin uso tras las que el control desde el celular se apaga solo.
+    #[serde(rename = "control_movil_horas")]
+    pub mobile_idle_hours: u32,
     /// Cuándo se muestran las notificaciones (con `alertas = true`).
     #[serde(rename = "notificaciones")]
     pub notifications: NotificationSettings,
@@ -385,6 +397,9 @@ impl Default for Settings {
             check_updates: true,
             language: Language::Auto,
             guard: GuardMode::Ask,
+            tmux_compat: false,
+            mobile_port: 8765,
+            mobile_idle_hours: 2,
             notifications: NotificationSettings::default(),
             sessions: Vec::new(),
             agents: Vec::new(),
@@ -536,6 +551,18 @@ mod tests {
             "nunca se guardan contraseñas"
         );
         assert!(Settings::load(&path).sessions[2].is_remote());
+    }
+
+    #[test]
+    fn fase3_tmux_apagado_y_control_movil_con_sus_claves() {
+        let d = Settings::default();
+        assert!(!d.tmux_compat, "la compatibilidad tmux viene apagada");
+        assert_eq!((d.mobile_port, d.mobile_idle_hours), (8765, 2));
+        let s: Settings =
+            toml::from_str("compatibilidad_tmux = true\ncontrol_movil_puerto = 9000\ncontrol_movil_horas = 5\n")
+                .unwrap();
+        assert!(s.tmux_compat);
+        assert_eq!((s.mobile_port, s.mobile_idle_hours), (9000, 5));
     }
 
     #[test]

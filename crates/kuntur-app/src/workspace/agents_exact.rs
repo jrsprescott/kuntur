@@ -207,6 +207,8 @@ impl Workspace {
             self.note_guard_event(&ev, cx);
             // Fase 2: la cola de prompts sabe que el agente empezó el turno.
             self.note_queue_event(&ev);
+            // Fase 3: último mensaje del agente para el control desde el celular.
+            self.mobile_note_event(&ev);
             if ev.kind == EventKind::StatusLine {
                 if let Some(l) = &ev.limits {
                     let limits = limits_from(l);
@@ -223,6 +225,8 @@ impl Workspace {
         }
         // Fase 2: con el estado nuevo, quizá sale un prompt de la cola.
         self.flush_prompt_queues(cx);
+        // Fase 3: el celular ve el estado nuevo.
+        self.mobile_publish(cx);
     }
 
     /// Estado exacto del agente de una terminal (Fase 2: la cola de prompts).
@@ -333,7 +337,14 @@ impl Workspace {
     // ── Permitir / Rechazar ─────────────────────────────────────────────────
 
     /// Clic en Permitir / Rechazar de una fila: escribe la respuesta en la terminal del agente.
-    fn answer_permission(&mut self, session: u64, docked: bool, agent: &str, answer: Answer, cx: &mut Context<Self>) {
+    pub(super) fn answer_permission(
+        &mut self,
+        session: u64,
+        docked: bool,
+        agent: &str,
+        answer: Answer,
+        cx: &mut Context<Self>,
+    ) {
         let Some(keys) = answer_keys(agent, answer) else {
             return;
         };

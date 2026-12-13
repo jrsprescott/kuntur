@@ -1,0 +1,27 @@
+[package]
+name = "kuntur-tmux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Fase 3: `kuntur-tmux.exe`, un `tmux` mínimo para los *agent teams* de Claude Code en Windows (no hay
+# tmux nativo). Traduce `split-window`, `send-keys`, `list-panes`, `kill-pane`, `display-message`… a
+# pedidos a Kuntur por su named pipe. La biblioteca (parseo, formatos, teclas, protocolo) es pura y
+# la usa también `kuntur-app`.
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "kuntur-tmux"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+# El named pipe (servidor de respuesta y cliente) ya está en `kuntur-hook`.
+kuntur-hook = { path = "../kuntur-hook" }
+
+[lints]
+workspace = true

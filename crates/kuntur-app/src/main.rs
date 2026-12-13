@@ -4,6 +4,7 @@
 
 mod agent_icons;
 mod agent_resume;
+mod agent_teams;
 mod agents_panel;
 mod clipboard_image;
 mod close_guard;
@@ -25,6 +26,7 @@ mod keynav;
 mod marquee;
 mod menu;
 mod menu_nav;
+mod mobile;
 mod monitor;
 mod motion;
 mod notify;
@@ -107,7 +109,9 @@ gpui_kit::assets::icon_assets!(
         Wrench,
         MessageSquare,
         MessageSquarePlus,
-        TriangleAlert
+        TriangleAlert,
+        // Fase 3: compañero de un equipo de agentes bajo su líder (barra lateral).
+        CornerDownRight
     ]
 );
 
