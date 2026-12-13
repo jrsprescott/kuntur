@@ -144,7 +144,8 @@ impl Workspace {
                 right.push(self.render_shortcut_group(*g, items));
             }
         }
-        let fit = crate::fit::fit(self.viewport_h, SHEET_TOP, SEARCH_H, LIST_PREF);
+        // + 24: el borde, el relleno de la lista y la línea de estado de abajo, que no se tapa.
+        let fit = crate::fit::fit(self.viewport_h, SHEET_TOP, SEARCH_H + 24., LIST_PREF);
         let body = if groups.is_empty() {
             div()
                 .py(px(22.))
