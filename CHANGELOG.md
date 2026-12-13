@@ -8,6 +8,10 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ### Added
 - **winget and Scoop manifests** in `packaging/` (ready to submit; see `packaging/README.md`).
+- **Worktree setup for agents:** when an agent opens "in a new worktree", Kuntur copies into it what the repo's
+  `.worktreeinclude` lists (gitignore-style patterns: `.env`, certificates…) — only paths inside the repository,
+  never following symlinks or junctions and never overwriting — and, if the repo has `kuntur-setup.ps1` (or
+  `.kuntur/setup.ps1`), runs it in the session's docked terminal with its output visible.
 
 ### Changed
 - **Welcome card at startup:** the "Nueva sesión" card now also shows when Kuntur opens, on every restored local

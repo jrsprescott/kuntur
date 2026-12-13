@@ -405,10 +405,19 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { worktree::create_for(&dir, &agent_id) })
+                .spawn(async move {
+                    // Mejora 5 (2026-12): `.worktreeinclude` y el script de preparación.
+                    worktree::create_for(&dir, &agent_id).map(|plan| {
+                        let prep = super::worktree_setup::prepare(&plan);
+                        (plan, prep)
+                    })
+                })
                 .await;
             let _ = this.update_in(cx, |w, window, cx| match result {
-                Ok(plan) => w.open_worktree_session(&plan, &agent.id, window, cx),
+                Ok((plan, prep)) => {
+                    w.open_worktree_session(&plan, &agent.id, window, cx);
+                    w.finish_worktree_setup(&plan, &prep, window, cx);
+                }
                 Err(e) => w.show_notice(e, cx),
             });
         })

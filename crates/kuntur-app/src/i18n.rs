@@ -393,6 +393,14 @@ texts! {
     WelcomeSearch => "Buscar en la salida", "Find in output";
     WelcomeSpace => "Espacio", "Space";
     WelcomeCdTip => "Clic: ir a esta carpeta en esta sesión · Ctrl+clic: abrirla en una pestaña nueva", "Click: go to this folder in this session · Ctrl+click: open it in a new tab";
+    // ── Preparación del worktree (mejora 5, 2026-12) ──
+    WtBranch => "Worktree en la rama", "Worktree on branch";
+    WtCopied => "archivos copiados de .worktreeinclude", "files copied from .worktreeinclude";
+    WtExisting => "ya existían", "already existed";
+    WtSkipped => "omitidos (enlaces o rutas fuera del repositorio)", "skipped (links or paths outside the repository)";
+    WtTruncated => "se llegó al tope de archivos", "file limit reached";
+    WtErrors => "errores al copiar", "copy errors";
+    WtScript => "preparando con", "setting up with";
 }
 
 #[cfg(test)]

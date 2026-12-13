@@ -29,6 +29,7 @@ mod update_view;
 mod usage_card;
 mod usage_view;
 mod welcome_view;
+mod worktree_setup;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
