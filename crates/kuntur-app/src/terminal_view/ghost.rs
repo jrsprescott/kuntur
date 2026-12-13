@@ -294,15 +294,15 @@ mod tests {
         assert!(wait_until(|| pane.prompt_input().is_some()));
 
         pane.write(b"cd proy").unwrap();
+        // Se espera la sugerencia de todo lo escrito: PowerShell puede mostrar "cd p" antes que el resto.
         assert!(
             wait_until(|| {
                 ghost.refresh(&pane);
-                ghost.shown().is_some()
+                ghost.shown().is_some_and(|s| s.suggestion.ghost == "ecto-demo\\")
             }),
             "no apareció la sugerencia: {:?}",
             pane.prompt_input()
         );
-        assert_eq!(ghost.shown().unwrap().suggestion.ghost, "ecto-demo\\");
         // Esc la oculta (y no llega al shell); vuelve al cambiar lo escrito.
         assert_eq!(ghost.on_key("escape", &pane), KeyOutcome::Handled);
         ghost.refresh(&pane);
