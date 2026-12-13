@@ -255,6 +255,7 @@ mod tests {
                         state: crate::agent_signal::SignalState::Working,
                         agent: Some("claude".into()),
                         action: None,
+                        prompt: None,
                     })
                 ),
                 (chunk.len(), OscEvent::Cwd(r"C:\dos".into())),

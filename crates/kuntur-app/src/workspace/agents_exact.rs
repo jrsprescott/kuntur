@@ -113,8 +113,18 @@ impl Workspace {
         }
         #[cfg(not(windows))]
         drop(tx);
-        self.exact._events = Some(cx.spawn(async move |this, cx| {
+        self.exact._events = Some(cx.spawn_in(window, async move |this, cx| {
             while let Ok(msg) = rx.recv().await {
+                // Fase 3: pedidos de la CLI (`kuntur-hook send…`) por el mismo pipe.
+                if let Some(request) = kuntur_hook::ctl::decode_request(&msg) {
+                    if this
+                        .update_in(cx, |w, window, cx| w.apply_control(request, window, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
                 let events = kuntur_hook::decode(&msg);
                 if this.update(cx, |w, cx| w.apply_hook_events(events, cx)).is_err() {
                     break;
@@ -156,6 +166,10 @@ impl Workspace {
         if !self.exact.pipe.is_empty() {
             opts.env.push((ENV_PIPE.into(), self.exact.pipe.clone()));
             opts.env.push((ENV_SESSION.into(), token.clone()));
+            // Fase 3: la CLI (`& $env:KUNTUR_CLI badge --text listo`).
+            if let Some(cli) = super::control_view::cli_path() {
+                opts.env.push((kuntur_hook::ENV_CLI.into(), cli));
+            }
         }
         token
     }
@@ -164,13 +178,13 @@ impl Workspace {
         self.exact.tokens.insert(view.entity_id(), token);
     }
 
-    fn token_of(&self, session: u64, docked: bool) -> Option<&String> {
+    pub(super) fn token_of(&self, session: u64, docked: bool) -> Option<&String> {
         let view = self.terminal(session, docked)?;
         self.exact.tokens.get(&view.entity_id())
     }
 
     /// Terminales abiertas con su identificador: `token → (sesión, ¿acoplada?)`.
-    fn live_terminals(&self) -> HashMap<String, (u64, bool)> {
+    pub(super) fn live_terminals(&self) -> HashMap<String, (u64, bool)> {
         let mut live = HashMap::new();
         for e in self.sessions.iter() {
             for (docked, view) in [(false, Some(&e.value.view)), (true, e.value.dock.as_ref())] {
@@ -186,6 +200,15 @@ impl Workspace {
         let now = now_secs();
         let mut changed = false;
         for ev in events {
+            // Mejoras 6 y 7 (2026-12): marcas de prompts y chat para reanudar.
+            self.note_prompt_event(&ev, cx);
+            self.note_resume_event(&ev);
+            // Fase 2: guardarraíl de comandos peligrosos y lecturas de archivos con secretos.
+            self.note_guard_event(&ev, cx);
+            // Fase 2: la cola de prompts sabe que el agente empezó el turno.
+            self.note_queue_event(&ev);
+            // Fase 3: último mensaje del agente para el control desde el celular.
+            self.mobile_note_event(&ev);
             if ev.kind == EventKind::StatusLine {
                 if let Some(l) = &ev.limits {
                     let limits = limits_from(l);
@@ -200,6 +223,16 @@ impl Workspace {
         if changed {
             cx.notify();
         }
+        // Fase 2: con el estado nuevo, quizá sale un prompt de la cola.
+        self.flush_prompt_queues(cx);
+        // Fase 3: el celular ve el estado nuevo.
+        self.mobile_publish(cx);
+    }
+
+    /// Estado exacto del agente de una terminal (Fase 2: la cola de prompts).
+    pub(super) fn exact_state_of(&self, session: u64, docked: bool) -> Option<ExactState> {
+        let token = self.token_of(session, docked)?;
+        self.exact.tracker.get(token).map(|p| p.state)
     }
 
     /// En cada lectura del monitor: OSC 7501 de cada terminal, olvidar terminales cerradas y el
@@ -304,7 +337,14 @@ impl Workspace {
     // ── Permitir / Rechazar ─────────────────────────────────────────────────
 
     /// Clic en Permitir / Rechazar de una fila: escribe la respuesta en la terminal del agente.
-    fn answer_permission(&mut self, session: u64, docked: bool, agent: &str, answer: Answer, cx: &mut Context<Self>) {
+    pub(super) fn answer_permission(
+        &mut self,
+        session: u64,
+        docked: bool,
+        agent: &str,
+        answer: Answer,
+        cx: &mut Context<Self>,
+    ) {
         let Some(keys) = answer_keys(agent, answer) else {
             return;
         };
@@ -405,10 +445,19 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { worktree::create_for(&dir, &agent_id) })
+                .spawn(async move {
+                    // Mejora 5 (2026-12): `.worktreeinclude` y el script de preparación.
+                    worktree::create_for(&dir, &agent_id).map(|plan| {
+                        let prep = super::worktree_setup::prepare(&plan);
+                        (plan, prep)
+                    })
+                })
                 .await;
             let _ = this.update_in(cx, |w, window, cx| match result {
-                Ok(plan) => w.open_worktree_session(&plan, &agent.id, window, cx),
+                Ok((plan, prep)) => {
+                    w.open_worktree_session(&plan, &agent.id, window, cx);
+                    w.finish_worktree_setup(&plan, &prep, window, cx);
+                }
                 Err(e) => w.show_notice(e, cx),
             });
         })
@@ -439,6 +488,11 @@ impl Workspace {
         }
         self.busy.insert((sid, false));
         self.show_notice(format!("Worktree en la rama {}", plan.branch), cx);
+    }
+
+    /// Anota que la sesión `id` está en el worktree `path` (plantillas de sesión, Fase 2).
+    pub(super) fn note_worktree(&mut self, id: u64, path: PathBuf) {
+        self.exact.worktrees.insert(id, path);
     }
 
     /// Carpeta del worktree de la sesión (la acoplada arranca ahí).
@@ -561,6 +615,10 @@ impl Workspace {
                     .child(format!("y {} más", e.subagents.len() - MAX_SUB_ROWS))
                     .into_any_element(),
             );
+        }
+        // Fase 2: pedido del guardarraíl (va antes del permiso: lo pide el gancho, antes que el agente).
+        if let Some(bar) = self.render_guard_bar(r, cx) {
+            out.push(bar);
         }
         if e.state == ExactState::Permission {
             out.push(self.render_permission_bar(r, e.permission.clone(), cx));
@@ -709,6 +767,7 @@ impl Workspace {
         if let Some(inst) = &self.exact.installer {
             out.push(self.render_installer(inst, cx));
         }
+        out.extend(self.render_guard_overlay(cx));
         if let Some((text, at)) = &self.exact.notice
             && at.elapsed() < Duration::from_secs(NOTICE_SECS)
         {
@@ -800,6 +859,13 @@ impl Workspace {
                         ),
                         c.muted,
                     ))
+                    .when(!plan.updated_events.is_empty(), |this| {
+                        this.child(note(
+                            crate::i18n::t(crate::i18n::T::GuardHooksUpdate)
+                                .replace("{s}", &install::GUARD_HOOK_TIMEOUT.to_string()),
+                            c.muted,
+                        ))
+                    })
                     .child(note(
                         match &plan.statusline {
                             StatusLineChange::Added => {
@@ -850,8 +916,11 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.confirm_install(cx))),
                 )
             });
+        // Fase 3: en una ventana baja, sube y el contenido se desplaza por dentro.
+        let top = crate::fit::dialog_top(self.viewport_h, 40.);
         let panel = v_flex()
             .id("installer")
+            .max_h(px(crate::fit::dialog_max(self.viewport_h, top)))
             .w(px(620.))
             .max_w(relative(0.94))
             .bg(c.popover)
@@ -877,8 +946,8 @@ impl Workspace {
                         "Con los ganchos, Kuntur sabe al instante si cada agente trabaja, pide permiso o terminó, y ve sus subagentes.",
                     )),
             )
-            .child(body)
-            .child(footer);
+            .child(div().id("installer-body").min_h_0().overflow_y_scroll().child(body))
+            .child(footer.flex_shrink_0());
         deferred(
             div()
                 .id("installer-backdrop")
@@ -890,7 +959,7 @@ impl Workspace {
                 .flex()
                 .items_start()
                 .justify_center()
-                .pt(px(40.))
+                .pt(px(top))
                 .bg(hsla(0., 0., 0., 0.25))
                 .occlude()
                 .child(crate::motion::appear(panel, "exact-appear")),

@@ -506,7 +506,8 @@ impl Workspace {
             .track_focus(&self.focus)
             .w(px(PANEL_W))
             .max_w(relative(0.95))
-            .max_h(px(560.))
+            // Fase 3: nunca más alto que la ventana (el contenido se desplaza por dentro).
+            .max_h(px(crate::fit::dialog_max(self.viewport_h, 6.).min(560.)))
             .bg(c.popover)
             .border_1()
             .border_color(c.border)
@@ -518,8 +519,8 @@ impl Workspace {
             .text_color(c.text)
             // Los clics dentro del panel no lo cierran.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(header)
-            .child(body);
+            .child(header.flex_shrink_0())
+            .child(div().id("connections-body").min_h_0().overflow_y_scroll().child(body));
 
         deferred(
             div()

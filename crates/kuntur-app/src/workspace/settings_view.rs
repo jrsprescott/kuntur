@@ -11,7 +11,7 @@
 //! la sección la sigue), ←/→ cambian el valor, Enter (o Espacio sin búsqueda) alterna, Esc borra la
 //! búsqueda o cierra.
 
-use kuntur_config::{Language, NotificationSettings, WindowEffect};
+use kuntur_config::{CloseAction, Density, GlobalHotkey, GuardMode, Language, NotificationSettings, WindowEffect};
 
 use super::*;
 use crate::i18n::{self, Lang, T, t, tr};
@@ -39,9 +39,25 @@ pub(super) enum Row {
     UiFont,
     InstallFonts,
     Welcome,
+    ResumeAgents,
     Sidebar,
+    /// Fase 3: densidad cómoda o compacta.
+    Density,
     WindowEffect,
     Marquee,
+    CtrlTabRecent,
+    ConfirmClose,
+    /// Fase 3: al cerrar la ventana, salir o seguir en la bandeja.
+    CloseAction,
+    Guard,
+    /// Modo aislado para agentes (Fase 3): interruptor y límites del Job Object.
+    Sandbox,
+    SandboxMemory,
+    SandboxCpu,
+    PromptCtrlEnter,
+    /// Fase 3: atajo global del sistema y su modo desplegable.
+    GlobalHotkey,
+    HotkeyDropdown,
     Language,
     Notify,
     Waiting,
@@ -51,10 +67,19 @@ pub(super) enum Row {
     Background,
     UpdatesAuto,
     UpdatesNow,
+    /// Plantillas de sesión (Fase 2): la lista se dibuja en `templates_view.rs`.
+    Templates,
+    /// Fase 3: compatibilidad tmux para los agent teams (`tmux_view.rs`).
+    TmuxCompat,
+    /// Fase 3: control desde el celular: interruptor, horas sin uso y la tarjeta del QR
+    /// (`mobile_view.rs`).
+    Mobile,
+    MobileIdle,
+    MobilePair,
 }
 
 impl Row {
-    const ALL: [Row; 22] = [
+    const ALL: [Row; 39] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -64,12 +89,24 @@ impl Row {
         Row::WindowEffect,
         Row::UiFont,
         Row::Sidebar,
+        Row::Density,
         Row::Marquee,
         // Terminal
         Row::TerminalFont,
         Row::FontSize,
         Row::InstallFonts,
         Row::Welcome,
+        Row::ResumeAgents,
+        Row::CtrlTabRecent,
+        Row::ConfirmClose,
+        Row::CloseAction,
+        Row::Guard,
+        Row::Sandbox,
+        Row::SandboxMemory,
+        Row::SandboxCpu,
+        Row::PromptCtrlEnter,
+        Row::GlobalHotkey,
+        Row::HotkeyDropdown,
         // Notificaciones
         Row::Notify,
         Row::Waiting,
@@ -79,6 +116,13 @@ impl Row {
         Row::Background,
         // Idioma
         Row::Language,
+        // Plantillas
+        Row::Templates,
+        // Agentes (Fase 3)
+        Row::TmuxCompat,
+        Row::Mobile,
+        Row::MobileIdle,
+        Row::MobilePair,
         // Actualizaciones
         Row::UpdatesAuto,
         Row::UpdatesNow,
@@ -105,7 +149,7 @@ impl Row {
     fn windows_only(self) -> bool {
         matches!(
             self,
-            Row::ThemeMode | Row::LightTheme | Row::DarkTheme | Row::WindowsAccent
+            Row::ThemeMode | Row::LightTheme | Row::DarkTheme | Row::WindowsAccent | Row::Sandbox
         )
     }
 
@@ -120,11 +164,23 @@ impl Row {
             Row::WindowEffect => (T::WindowEffect, Some(T::WindowEffectHint)),
             Row::UiFont => (T::UiFont, None),
             Row::Sidebar => (T::SidePanel, None),
+            Row::Density => (T::Density, Some(T::DensityHint)),
+            Row::CloseAction => (T::CloseAction, Some(T::CloseActionHint)),
             Row::Marquee => (T::Marquee, Some(T::MarqueeHint)),
             Row::TerminalFont => (T::TerminalFont, None),
             Row::FontSize => (T::FontSize, None),
             Row::InstallFonts => (T::FontsWindows, Some(T::FontsWindowsHint)),
             Row::Welcome => (T::Welcome, Some(T::WelcomeHint)),
+            Row::ResumeAgents => (T::ResumeAgents, Some(T::ResumeAgentsHint)),
+            Row::CtrlTabRecent => (T::CtrlTabRecent, Some(T::CtrlTabRecentHint)),
+            Row::ConfirmClose => (T::ConfirmClose, Some(T::ConfirmCloseHint)),
+            Row::Guard => (T::Guard, Some(T::GuardHint)),
+            Row::Sandbox => (T::Sandbox, Some(T::SandboxHint)),
+            Row::SandboxMemory => (T::SandboxMemory, Some(T::SandboxMemoryHint)),
+            Row::SandboxCpu => (T::SandboxCpu, None),
+            Row::PromptCtrlEnter => (T::PromptCtrlEnter, Some(T::PromptCtrlEnterHint)),
+            Row::GlobalHotkey => (T::GlobalHotkey, Some(T::GlobalHotkeyHint)),
+            Row::HotkeyDropdown => (T::HotkeyDropdown, Some(T::HotkeyDropdownHint)),
             Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
@@ -132,8 +188,15 @@ impl Row {
             Row::Interval => (T::NotifyInterval, Some(T::NotifyIntervalHint)),
             Row::Background => (T::NotifyBackground, None),
             Row::Language => (T::Language, None),
+            // Variante de la Microsoft Store: actualiza la Store (`--features store`).
+            Row::UpdatesAuto if super::update_view::STORE_BUILD => (T::UpdatesAuto, Some(T::UpdatesStore)),
             Row::UpdatesAuto => (T::UpdatesAuto, Some(T::UpdatesAutoHint)),
             Row::UpdatesNow => (T::UpdatesVersion, None),
+            Row::Templates => (T::Templates, Some(T::TemplatesHint)),
+            Row::TmuxCompat => (T::TmuxCompat, Some(T::TmuxCompatHint)),
+            Row::Mobile => (T::Mobile, Some(T::MobileHint)),
+            Row::MobileIdle => (T::MobileIdle, None),
+            Row::MobilePair => (T::Mobile, Some(T::MobileScan)),
         }
     }
 }
@@ -145,15 +208,20 @@ pub(super) enum Section {
     Terminal,
     Notifications,
     Language,
+    Templates,
+    /// Fase 3: agent teams (tmux) y control desde el celular.
+    Agents,
     Updates,
 }
 
 impl Section {
-    const ALL: [Section; 5] = [
+    const ALL: [Section; 7] = [
         Section::Appearance,
         Section::Terminal,
         Section::Notifications,
         Section::Language,
+        Section::Templates,
+        Section::Agents,
         Section::Updates,
     ];
 
@@ -169,12 +237,17 @@ impl Section {
                     Row::WindowsAccent,
                 ],
                 &[Row::WindowEffect, Row::UiFont],
-                &[Row::Sidebar, Row::Marquee],
+                &[Row::Sidebar, Row::Density, Row::Marquee],
             ],
             Section::Terminal => &[
                 &[Row::TerminalFont, Row::FontSize],
                 &[Row::InstallFonts],
-                &[Row::Welcome],
+                &[Row::Welcome, Row::ResumeAgents],
+                &[Row::CtrlTabRecent, Row::ConfirmClose, Row::CloseAction],
+                &[Row::Guard],
+                &[Row::Sandbox, Row::SandboxMemory, Row::SandboxCpu],
+                &[Row::PromptCtrlEnter],
+                &[Row::GlobalHotkey, Row::HotkeyDropdown],
             ],
             Section::Notifications => &[
                 &[Row::Notify],
@@ -182,6 +255,8 @@ impl Section {
                 &[Row::Interval, Row::Background],
             ],
             Section::Language => &[&[Row::Language]],
+            Section::Templates => &[&[Row::Templates]],
+            Section::Agents => &[&[Row::TmuxCompat], &[Row::Mobile, Row::MobileIdle, Row::MobilePair]],
             Section::Updates => &[&[Row::UpdatesAuto, Row::UpdatesNow]],
         }
     }
@@ -213,6 +288,8 @@ impl Section {
             Section::Terminal => T::SectionTerminal,
             Section::Notifications => T::Notifications,
             Section::Language => T::Language,
+            Section::Templates => T::Templates,
+            Section::Agents => T::SectionAgents,
             Section::Updates => T::Updates,
         }
     }
@@ -223,6 +300,8 @@ impl Section {
             Section::Terminal => IconName::SquareTerminal,
             Section::Notifications => IconName::Bell,
             Section::Language => IconName::Globe,
+            Section::Templates => IconName::LayoutTemplate,
+            Section::Agents => IconName::Bot,
             Section::Updates => IconName::RefreshCw,
         }
     }
@@ -231,12 +310,18 @@ impl Section {
     /// las demás, colores fijos de la paleta de íconos, oscurecidos para que el blanco se lea.
     fn tint(self, c: &UiColors) -> Hsla {
         use crate::file_icons::{EXCEL, GREY, PURPLE, RED, for_theme};
+        // Azul pizarra de las plantillas.
+        const TEMPLATES_TINT: u32 = 0x005B_7BD5;
+        // Verde azulado de los agentes (Fase 3).
+        const AGENTS_TINT: u32 = 0x0021_9E8C;
         let fixed = |hex: u32| -> Hsla { rgb(for_theme(hex, true)).into() };
         match self {
             Section::Appearance => c.accent,
             Section::Terminal => fixed(GREY),
             Section::Notifications => fixed(RED),
             Section::Language => fixed(PURPLE),
+            Section::Templates => fixed(TEMPLATES_TINT),
+            Section::Agents => fixed(AGENTS_TINT),
             Section::Updates => fixed(EXCEL),
         }
     }
@@ -372,6 +457,28 @@ fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) ->
 
 /// Opciones de "Fondo de la ventana", en orden.
 const EFFECTS: [WindowEffect; 3] = [WindowEffect::Mica, WindowEffect::MicaAlt, WindowEffect::None];
+/// Modos del guardarraíl de comandos peligrosos (Fase 2), en el orden del control.
+const GUARD_MODES: [GuardMode; 3] = [GuardMode::Ask, GuardMode::Block, GuardMode::Off];
+/// Opciones del atajo global (Fase 3), en el orden del control segmentado.
+const HOTKEYS: [GlobalHotkey; 3] = [
+    GlobalHotkey::Off,
+    GlobalHotkey::WinBacktick,
+    GlobalHotkey::CtrlAltBacktick,
+];
+
+fn hotkey_label(h: GlobalHotkey) -> &'static str {
+    match h {
+        GlobalHotkey::Off => t(T::HotkeyOff),
+        GlobalHotkey::WinBacktick => "Win+`",
+        GlobalHotkey::CtrlAltBacktick => "Ctrl+Alt+`",
+    }
+}
+/// Modo aislado: memoria máxima (MB) y CPU máxima (%) del agente; 0 = sin límite.
+const SANDBOX_MEMORY: [u32; 4] = [0, 1024, 2048, 4096];
+const SANDBOX_CPU: [u32; 4] = [0, 25, 50, 75];
+/// Fase 3: densidad y "Al cerrar la ventana", en el orden de sus botones.
+const DENSITIES: [Density; 2] = [Density::Comfortable, Density::Compact];
+const CLOSE_ACTIONS: [CloseAction; 2] = [CloseAction::Quit, CloseAction::Tray];
 
 /// Temas claros (`light`) u oscuros, para el tema automático.
 fn mode_themes(light: bool) -> Vec<ThemeId> {
@@ -425,7 +532,7 @@ fn language_label(lang: Language) -> &'static str {
 
 /// Colores del control segmentado: (pista, opción elegida). En los temas claros la elegida es
 /// blanca sobre gris, como en macOS; en los oscuros, más clara que la pista.
-fn segmented_colors(c: &UiColors) -> (Hsla, Hsla) {
+pub(super) fn segmented_colors(c: &UiColors) -> (Hsla, Hsla) {
     if c.light {
         (c.surface, c.popover)
     } else {
@@ -482,6 +589,7 @@ impl Workspace {
 
     pub(super) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_panel.open = false;
+        self.templates.edit = None;
         self.focus_active(window, cx);
         cx.notify();
     }
@@ -491,6 +599,11 @@ impl Workspace {
         (row.needs_notify() && !self.settings.alerts)
             || (row.needs_auto() && !self.settings.auto_theme)
             || (row.windows_only() && !cfg!(windows))
+            || (row == Row::ResumeAgents && !self.settings.bienvenida)
+            || (matches!(row, Row::GlobalHotkey | Row::HotkeyDropdown) && !cfg!(windows))
+            || (row == Row::HotkeyDropdown && self.settings.global_hotkey == GlobalHotkey::Off)
+            || (matches!(row, Row::SandboxMemory | Row::SandboxCpu) && !self.sandbox_enabled())
+            || (super::update_view::STORE_BUILD && matches!(row, Row::UpdatesAuto | Row::UpdatesNow))
     }
 
     /// Tema elegido para el modo claro (`light`) u oscuro de Windows.
@@ -541,6 +654,14 @@ impl Workspace {
             }
             Row::InstallFonts => self.install_fonts(cx),
             Row::Sidebar => self.toggle_sidebar(cx),
+            Row::Density => {
+                let next = crate::keynav::cycle(&DENSITIES, self.settings.density, forward);
+                self.set_density(next, cx);
+            }
+            Row::CloseAction => {
+                let next = crate::keynav::cycle(&CLOSE_ACTIONS, self.settings.close_action, forward);
+                self.set_close_action(next, window, cx);
+            }
             Row::WindowEffect => {
                 if window_effect_available() {
                     let next = crate::keynav::cycle(&EFFECTS, self.settings.window_effect, forward);
@@ -555,6 +676,42 @@ impl Workspace {
                 self.settings.bienvenida = !self.settings.bienvenida;
                 self.persist();
             }
+            Row::ResumeAgents => {
+                self.settings.resume_agents = !self.settings.resume_agents;
+                self.persist();
+            }
+            Row::CtrlTabRecent => {
+                self.settings.ctrl_tab_reciente = !self.settings.ctrl_tab_reciente;
+                self.persist();
+            }
+            Row::ConfirmClose => {
+                self.settings.confirmar_cierre = !self.settings.confirmar_cierre;
+                self.persist();
+            }
+            Row::Guard => {
+                self.settings.guard = crate::keynav::cycle(&GUARD_MODES, self.settings.guard, forward);
+                self.persist();
+            }
+            Row::Sandbox => self.toggle_sandbox(cx),
+            Row::SandboxMemory => {
+                let s = &mut self.settings.sandbox;
+                s.memory_mb = crate::keynav::cycle(&SANDBOX_MEMORY, s.memory_mb, forward);
+                self.persist();
+            }
+            Row::SandboxCpu => {
+                let s = &mut self.settings.sandbox;
+                s.cpu_percent = crate::keynav::cycle(&SANDBOX_CPU, s.cpu_percent, forward);
+                self.persist();
+            }
+            Row::PromptCtrlEnter => {
+                self.settings.prompt_ctrl_enter = !self.settings.prompt_ctrl_enter;
+                self.persist();
+            }
+            Row::GlobalHotkey => {
+                let next = crate::keynav::cycle(&HOTKEYS, self.settings.global_hotkey, forward);
+                self.set_global_hotkey(next, window, cx);
+            }
+            Row::HotkeyDropdown => self.set_global_hotkey_dropdown(!self.settings.global_hotkey_dropdown, window, cx),
             Row::Language => {
                 let lang = crate::keynav::cycle(&LANGUAGES, self.settings.language, forward);
                 self.set_language(lang, cx);
@@ -575,6 +732,21 @@ impl Workspace {
                     self.check_updates(false, cx);
                 }
             }
+            // Cada plantilla tiene sus propios controles (clic); la fila no tiene un valor.
+            Row::Templates | Row::MobilePair => {}
+            Row::TmuxCompat => {
+                let on = !self.settings.tmux_compat;
+                self.set_tmux_compat(on, window, cx);
+            }
+            Row::Mobile => {
+                let on = !self.mobile.is_on();
+                self.set_mobile(on, cx);
+            }
+            Row::MobileIdle => {
+                self.settings.mobile_idle_hours =
+                    crate::keynav::cycle(&crate::mobile::IDLE_HOURS, self.settings.mobile_idle_hours, forward);
+                self.persist();
+            }
             Row::UpdatesNow => {
                 if self.update_available() {
                     self.start_update(cx);
@@ -589,6 +761,15 @@ impl Workspace {
     pub(super) fn set_language(&mut self, lang: Language, cx: &mut Context<Self>) {
         self.settings.language = lang;
         i18n::set(i18n::resolve(lang, i18n::system_locale().as_deref()));
+        self.refresh_tray_texts();
+        self.persist();
+        cx.notify();
+    }
+
+    /// Fase 3: densidad cómoda o compacta (barra lateral y menús), en vivo.
+    pub(super) fn set_density(&mut self, density: Density, cx: &mut Context<Self>) {
+        self.settings.density = density;
+        crate::density::set(density);
         self.persist();
         cx.notify();
     }
@@ -607,6 +788,10 @@ impl Workspace {
     }
 
     pub(super) fn on_settings_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Fase 2: un campo de una plantilla se queda con el teclado mientras se escribe.
+        if self.template_edit_key(ev, cx) {
+            return;
+        }
         let ks = &ev.keystroke;
         let m = ks.modifiers;
         let key = ks.key.to_ascii_lowercase();
@@ -963,6 +1148,121 @@ impl Workspace {
     }
 
     /// La fila con su control.
+    /// Fila del guardarraíl: preguntar / bloquear / desactivado.
+    fn guard_row(&self, row: Row, cx: &mut Context<Self>) -> AnyElement {
+        let options = GUARD_MODES
+            .iter()
+            .zip([T::GuardModeAsk, T::GuardModeBlock, T::GuardModeOff])
+            .map(|(&m, label)| (t(label).into(), self.settings.guard == m))
+            .collect();
+        let control = self.segmented(
+            row,
+            options,
+            |this, i, _window, _cx| {
+                if let Some(&m) = GUARD_MODES.get(i) {
+                    this.settings.guard = m;
+                    this.persist();
+                }
+            },
+            true,
+            cx,
+        );
+        self.setting_row(row, None, control, cx)
+    }
+
+    /// Filas del modo aislado: el interruptor y sus límites de memoria y CPU.
+    fn sandbox_row(&self, row: Row, cx: &mut Context<Self>) -> AnyElement {
+        match row {
+            Row::SandboxMemory => {
+                let current = self.settings.sandbox.memory_mb;
+                let labels = SANDBOX_MEMORY.iter().map(|&mb| match mb {
+                    0 => t(T::SandboxNoLimit).to_string(),
+                    mb => format!("{} GB", mb / 1024),
+                });
+                self.sandbox_segmented(row, &SANDBOX_MEMORY, current, labels.collect(), cx)
+            }
+            Row::SandboxCpu => {
+                let current = self.settings.sandbox.cpu_percent;
+                let labels = SANDBOX_CPU.iter().map(|&pct| match pct {
+                    0 => t(T::SandboxNoLimit).to_string(),
+                    pct => format!("{pct} %"),
+                });
+                self.sandbox_segmented(row, &SANDBOX_CPU, current, labels.collect(), cx)
+            }
+            _ => self.switch_row(row, self.settings.sandbox.enabled, cfg!(windows), cx),
+        }
+    }
+
+    /// Filas de la ventana: densidad, "Al cerrar la ventana" y el atajo global (Fase 3).
+    fn window_row(&self, row: Row, cx: &mut Context<Self>) -> AnyElement {
+        match row {
+            Row::Density => {
+                let options = DENSITIES
+                    .iter()
+                    .zip([T::DensityComfortable, T::DensityCompact])
+                    .map(|(&d, label)| (t(label).into(), self.settings.density == d))
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, _window, cx| {
+                        if let Some(&d) = DENSITIES.get(i) {
+                            this.set_density(d, cx);
+                        }
+                    },
+                    true,
+                    cx,
+                );
+                self.setting_row(row, None, control, cx)
+            }
+            Row::CloseAction => {
+                let options = CLOSE_ACTIONS
+                    .iter()
+                    .zip([T::CloseActionQuit, T::CloseActionTray])
+                    .map(|(&a, label)| (t(label).into(), self.settings.close_action == a))
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, window, cx| {
+                        if let Some(&a) = CLOSE_ACTIONS.get(i) {
+                            this.set_close_action(a, window, cx);
+                        }
+                    },
+                    cfg!(windows),
+                    cx,
+                );
+                let hint = (!cfg!(windows)).then(|| t(T::WindowsOnly));
+                self.setting_row(row, hint, control, cx)
+            }
+            Row::GlobalHotkey => {
+                let enabled = !self.row_disabled(row);
+                let options = HOTKEYS
+                    .iter()
+                    .map(|&h| (hotkey_label(h).into(), enabled && self.settings.global_hotkey == h))
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, window, cx| {
+                        if let Some(&h) = HOTKEYS.get(i) {
+                            this.set_global_hotkey(h, window, cx);
+                        }
+                    },
+                    enabled,
+                    cx,
+                );
+                let hint = if enabled {
+                    self.global_hotkey_status()
+                } else {
+                    Some(t(T::WindowsOnly))
+                };
+                self.setting_row(row, hint, control, cx)
+            }
+            _ => self.switch_row(row, self.settings.global_hotkey_dropdown, !self.row_disabled(row), cx),
+        }
+    }
+
     fn row_element(&self, row: Row, cx: &mut Context<Self>) -> AnyElement {
         let notify_on = self.settings.alerts;
         let n = &self.settings.notifications;
@@ -1010,8 +1310,16 @@ impl Workspace {
                 );
                 self.setting_row(row, None, control, cx)
             }
+            Row::Density | Row::CloseAction | Row::GlobalHotkey | Row::HotkeyDropdown => self.window_row(row, cx),
             Row::Marquee => self.switch_row(row, self.settings.marquesina, true, cx),
             Row::Welcome => self.switch_row(row, self.settings.bienvenida, true, cx),
+            // Las ofertas se ven en la bienvenida: sin ella, apagado.
+            Row::ResumeAgents => self.switch_row(row, self.settings.resume_agents, self.settings.bienvenida, cx),
+            Row::CtrlTabRecent => self.switch_row(row, self.settings.ctrl_tab_reciente, true, cx),
+            Row::ConfirmClose => self.switch_row(row, self.settings.confirmar_cierre, true, cx),
+            Row::Guard => self.guard_row(row, cx),
+            Row::PromptCtrlEnter => self.switch_row(row, self.settings.prompt_ctrl_enter, true, cx),
+            Row::Sandbox | Row::SandboxMemory | Row::SandboxCpu => self.sandbox_row(row, cx),
             Row::Language => {
                 let options = LANGUAGES
                     .iter()
@@ -1047,6 +1355,32 @@ impl Workspace {
             Row::Background => self.switch_row(row, n.only_background, notify_on, cx),
             Row::UpdatesAuto => self.switch_row(row, self.settings.check_updates, true, cx),
             Row::UpdatesNow => self.updates_now_row(cx),
+            Row::Templates => self.templates_settings(cx),
+            Row::TmuxCompat => self.switch_row(row, self.settings.tmux_compat, true, cx),
+            Row::Mobile => self.switch_row(row, self.mobile.is_on(), true, cx),
+            Row::MobileIdle => {
+                let options = crate::mobile::IDLE_HOURS
+                    .iter()
+                    .map(|&h| {
+                        let label: SharedString = if h == 0 { "∞".into() } else { format!("{h} h").into() };
+                        (label, self.settings.mobile_idle_hours == h)
+                    })
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, _window, _cx| {
+                        if let Some(&h) = crate::mobile::IDLE_HOURS.get(i) {
+                            this.settings.mobile_idle_hours = h;
+                            this.persist();
+                        }
+                    },
+                    true,
+                    cx,
+                );
+                self.setting_row(row, None, control, cx)
+            }
+            Row::MobilePair => self.mobile_pair_card(cx),
         }
     }
 
@@ -1526,6 +1860,55 @@ impl Workspace {
             .child(self.row_button("updates-now", Row::UpdatesNow, label, cx))
             .into_any_element();
         self.setting_row(Row::UpdatesNow, None, control, cx)
+    }
+}
+
+// ── Modo aislado (Fase 3) ───────────────────────────────────────────────────
+
+impl Workspace {
+    /// Límites del agente aislado (memoria o CPU) como botones de opción.
+    fn sandbox_segmented(
+        &self,
+        row: Row,
+        values: &[u32],
+        current: u32,
+        labels: Vec<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let options = labels
+            .into_iter()
+            .zip(values)
+            .map(|(label, &v)| (label.into(), v == current))
+            .collect();
+        let pick: fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>) = if row == Row::SandboxMemory {
+            |this, i, _window, _cx| {
+                if let Some(&mb) = SANDBOX_MEMORY.get(i) {
+                    this.settings.sandbox.memory_mb = mb;
+                    this.persist();
+                }
+            }
+        } else {
+            |this, i, _window, _cx| {
+                if let Some(&pct) = SANDBOX_CPU.get(i) {
+                    this.settings.sandbox.cpu_percent = pct;
+                    this.persist();
+                }
+            }
+        };
+        let control = self.segmented(row, options, pick, !self.row_disabled(row), cx);
+        self.setting_row(row, None, control, cx)
+    }
+
+    /// Enciende o apaga el modo aislado. Al apagarlo, si quedaron carpetas marcadas, ofrece quitar
+    /// las marcas.
+    fn toggle_sandbox(&mut self, cx: &mut Context<Self>) {
+        self.settings.sandbox.enabled = !self.settings.sandbox.enabled;
+        self.persist();
+        let marked =
+            kuntur_sandbox::record::record_path().is_some_and(|p| !kuntur_sandbox::record::load(&p).is_empty());
+        if !self.settings.sandbox.enabled && marked {
+            self.sandbox_offer_unmark(None, cx);
+        }
     }
 }
 

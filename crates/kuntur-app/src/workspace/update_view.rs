@@ -52,9 +52,14 @@ pub(super) struct UpdateState {
     total: Arc<AtomicU64>,
 }
 
-/// ¿Se puede usar la red? Nunca en las pruebas de humo (variables `KUNTUR_SMOKE_*`).
+/// Variante de la Microsoft Store (`cargo build --features store`): la Store actualiza la app, así que el
+/// actualizador propio (`kuntur-update`) queda apagado: ni busca versiones ni descarga instaladores.
+pub(super) const STORE_BUILD: bool = cfg!(feature = "store");
+
+/// ¿Se puede usar la red? Nunca en las pruebas de humo (variables `KUNTUR_SMOKE_*`) ni en la variante
+/// de la Store.
 fn network_allowed() -> bool {
-    !std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("KUNTUR_SMOKE_"))
+    !STORE_BUILD && !std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("KUNTUR_SMOKE_"))
 }
 
 /// Porcentaje de la descarga (None si no se sabe el total).

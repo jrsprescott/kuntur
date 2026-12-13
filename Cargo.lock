@@ -4697,7 +4697,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-agents"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "kuntur-hook",
  "kuntur-usage",
@@ -4707,7 +4707,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-app"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "embed-resource",
  "gpui-kit",
@@ -4721,9 +4721,12 @@ dependencies = [
  "kuntur-hook",
  "kuntur-mcp",
  "kuntur-preview",
+ "kuntur-remote",
+ "kuntur-sandbox",
  "kuntur-serve",
  "kuntur-ssh",
  "kuntur-term",
+ "kuntur-tmux",
  "kuntur-update",
  "kuntur-usage",
  "raw-window-handle",
@@ -4740,7 +4743,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-audit"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "jiff",
  "kuntur-usage",
@@ -4751,7 +4754,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-complete"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "kuntur-config",
  "nucleo-matcher",
@@ -4759,7 +4762,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-config"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "serde",
  "toml 1.2.2+spec-1.1.0",
@@ -4767,23 +4770,25 @@ dependencies = [
 
 [[package]]
 name = "kuntur-files"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "jiff",
 ]
 
 [[package]]
 name = "kuntur-hook"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
+ "kuntur-sandbox",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "kuntur-mcp"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "keyring-core",
@@ -4798,7 +4803,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-preview"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "notify 9.0.0",
  "similar",
@@ -4806,8 +4811,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuntur-remote"
+version = "0.4.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "qrcodegen",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "kuntur-sandbox"
+version = "0.4.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "kuntur-serve"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "notify 9.0.0",
  "tempfile",
@@ -4816,7 +4840,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-ssh"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "keyring-core",
@@ -4832,7 +4856,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-term"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -4840,8 +4864,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuntur-tmux"
+version = "0.4.0"
+dependencies = [
+ "kuntur-hook",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kuntur-update"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "semver",
  "serde",
@@ -4853,7 +4886,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-usage"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "jiff",
  "rusqlite",
@@ -6859,6 +6892,12 @@ checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quick-error"

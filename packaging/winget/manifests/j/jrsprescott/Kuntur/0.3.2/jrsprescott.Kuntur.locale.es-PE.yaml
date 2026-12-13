@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: jrsprescott.Kuntur
+PackageVersion: 0.3.2
+PackageLocale: es-PE
+Publisher: jrsprescott
+PublisherUrl: https://github.com/jrsprescott
+PackageName: Kuntur
+PackageUrl: https://github.com/jrsprescott/kuntur
+License: MIT OR Apache-2.0
+LicenseUrl: https://github.com/jrsprescott/kuntur/blob/main/LICENSE-MIT
+ShortDescription: Terminal liviana para Windows pensada para agentes de IA (Claude Code, Codex, OpenCode).
+Description: |-
+  Kuntur es una terminal nativa para Windows, escrita en Rust, para trabajar con agentes de IA de terminal:
+  estado de cada agente, uso y costo, worktree por agente, vista previa, SSH y auditoría de comandos.
+Tags:
+  - terminal
+  - ai
+  - claude-code
+  - codex
+  - rust
+ReleaseNotesUrl: https://github.com/jrsprescott/kuntur/releases/tag/v0.3.2
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

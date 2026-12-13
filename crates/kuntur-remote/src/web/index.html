@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="referrer" content="no-referrer">
+<title>Kuntur</title>
+<style>
+  :root {
+    --bg: #15171c; --card: #1f2229; --line: #2c3039; --text: #e8eaef; --muted: #9aa1ad;
+    --accent: #5b8cff; --ok: #3fb97a; --warn: #e5a33b; --err: #e5534b;
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f4f5f7; --card: #fff; --line: #e2e4e9; --text: #1c1f24; --muted: #646b78; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; gap: 8px; margin: 4px 2px 14px; }
+  header h1 { font-size: 17px; margin: 0; flex: 1; }
+  #dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  #dot.on { background: var(--ok); }
+  #net { font-size: 12px; color: var(--muted); }
+  section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 4px 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .card.guard { border-color: var(--err); }
+  .top { display: flex; align-items: baseline; gap: 8px; }
+  .name { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--line); color: var(--muted); white-space: nowrap; }
+  .chip.working { color: var(--ok); }
+  .chip.permission, .chip.reply, .chip.waiting { color: var(--warn); }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .msg { margin-top: 8px; font-size: 14px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+  .ask { margin-top: 8px; font-size: 13px; }
+  code { font: 12px/1.4 ui-monospace, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; display: block; margin-top: 6px; white-space: pre-wrap; word-break: break-all; max-height: 7.5em; overflow: auto; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  button { flex: 1; font: inherit; font-weight: 600; border: 0; border-radius: 9px; padding: 11px 10px; background: var(--line); color: var(--text); }
+  button.yes { background: var(--accent); color: #fff; }
+  button.no { background: var(--err); color: #fff; }
+  button:disabled { opacity: .5; }
+  input { flex: 3; font: inherit; min-width: 0; border: 1px solid var(--line); border-radius: 9px; padding: 10px; background: var(--bg); color: var(--text); }
+  #empty { color: var(--muted); text-align: center; padding: 32px 8px; }
+  #toast { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); background: var(--text); color: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 14px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <span id="dot"></span>
+  <h1>Kuntur</h1>
+  <span id="net"></span>
+</header>
+<section id="guards" hidden><h2 data-t="guards"></h2><div id="guard-list"></div></section>
+<section><h2 data-t="agents"></h2><div id="agent-list"></div><div id="empty" hidden></div></section>
+<div id="toast" role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>

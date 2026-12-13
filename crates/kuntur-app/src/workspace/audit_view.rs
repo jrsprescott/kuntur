@@ -97,6 +97,15 @@ fn one_line(command: &str) -> String {
     }
 }
 
+/// Etiqueta corta del aviso de una fila: la decisión del guardarraíl ("Guardarraíl: denegado") o el
+/// aviso entero; el motivo completo va en el globo.
+fn alert_label(alert: &str) -> String {
+    match alert.split_once(" · ") {
+        Some((head, _)) => head.to_string(),
+        None => alert.to_string(),
+    }
+}
+
 impl Workspace {
     // ── Estado ──────────────────────────────────────────────────────────────
 
@@ -139,6 +148,10 @@ impl Workspace {
     fn load_audit(&mut self, cx: &mut Context<Self>) {
         let home = self.home.clone();
         let synthetic = std::env::var_os("KUNTUR_SMOKE_AUDIT").is_some();
+        // Fase 2: comandos con secretos FALSOS para la prueba de humo de la redacción.
+        let secrets = synthetic && std::env::var_os("KUNTUR_SMOKE_SECRETS").is_some();
+        // Fase 2: avisos del guardarraíl y lecturas de archivos con secretos.
+        let (guard_file, mut guard_entries) = self.guard_log_source();
         let mut cache = self.audit.cache.take().unwrap_or_default();
         self.audit.load = Some(cx.spawn(async move |this, cx| {
             let (cache, records) = cx
@@ -146,8 +159,13 @@ impl Workspace {
                 .spawn(async move {
                     let now = now_secs_i64();
                     let since = window_start(now, &TimeZone::system());
-                    let records = if synthetic {
+                    let mut records = if synthetic {
                         let mut all = kuntur_audit::synthetic::records(now);
+                        if secrets {
+                            let (demo, guard) = kuntur_audit::synthetic::secret_demo(now);
+                            all.extend(demo);
+                            guard_entries.extend(guard);
+                        }
                         all.retain(|r| r.ts >= since);
                         all
                     } else {
@@ -156,6 +174,13 @@ impl Workspace {
                         }
                         cache.records()
                     };
+                    if let Some(path) = guard_file {
+                        guard_entries.extend(kuntur_audit::guard_log::read(&path));
+                    }
+                    guard_entries.retain(|e| e.ts >= since);
+                    if !guard_entries.is_empty() {
+                        records = kuntur_audit::guard_log::merge(records, &guard_entries);
+                    }
                     (cache, records)
                 })
                 .await;
@@ -572,8 +597,10 @@ impl Workspace {
             .filter_map(|row| {
                 let r = records.get(*self.audit.shown.get(row)?)?;
                 let folder = r.folder.as_deref().map_or("", folder_name).to_string();
+                let alert = r.alert.clone();
                 let tip: SharedString = format!(
-                    "{}{} · {} · {} · {}{}\n{}",
+                    "{}{}{} · {} · {} · {}{}\n{}",
+                    alert.as_deref().map(|a| format!("{a}\n")).unwrap_or_default(),
                     r.chat.as_deref().map(|t| format!("Chat: {t}\n")).unwrap_or_default(),
                     r.agent.name(),
                     r.tool,
@@ -614,15 +641,47 @@ impl Workspace {
                         )
                         .child(self.usage_badge(r.agent, 20., 5.))
                         .child(
-                            div()
+                            h_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .font_family(self.mono_font.clone())
-                                .text_color(c.text)
-                                .child(one_line(&r.command)),
+                                .gap(px(6.))
+                                .items_center()
+                                // Fase 2: aviso del guardarraíl o de un archivo con secretos.
+                                .when_some(alert, |this, a| {
+                                    this.child(
+                                        h_flex()
+                                            .flex_shrink_0()
+                                            .max_w(px(230.))
+                                            .gap(px(4.))
+                                            .px(px(6.))
+                                            .h(px(18.))
+                                            .items_center()
+                                            .rounded(px(4.))
+                                            .bg(c.warn.opacity(0.14))
+                                            .text_color(c.warn)
+                                            .text_size(px(11.))
+                                            .child(Icon::new(IconName::CircleAlert).size(px(11.)))
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .whitespace_nowrap()
+                                                    .overflow_hidden()
+                                                    .text_ellipsis()
+                                                    .child(alert_label(&a)),
+                                            ),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .whitespace_nowrap()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .font_family(self.mono_font.clone())
+                                        .text_color(c.text)
+                                        .child(one_line(&r.command)),
+                                ),
                         )
                         .child(
                             div()
@@ -662,7 +721,19 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     // Sin `super::*`: GPUI exporta su propio `test`, que taparía el de Rust.
-    use super::one_line;
+    use super::{alert_label, one_line};
+
+    #[test]
+    fn etiqueta_corta_del_aviso() {
+        assert_eq!(
+            alert_label("Guardarraíl: denegado · Borra fuera de la carpeta"),
+            "Guardarraíl: denegado"
+        );
+        assert_eq!(
+            alert_label("Leyó un archivo con secretos (.env)"),
+            "Leyó un archivo con secretos (.env)"
+        );
+    }
 
     #[test]
     fn comandos_de_varias_lineas_en_una() {

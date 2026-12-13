@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Prueba de humo de Kuntur: compila, abre la app, escribe comandos DESDE DENTRO (variable
   KUNTUR_SMOKE_INPUT, nunca teclado simulado del sistema), captura solo su ventana y mide RAM.
@@ -18,6 +18,8 @@
   .\scripts\smoke.ps1 -Sessions 1 -Usage 30 -Theme dark -Out target\smoke-usage.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -Audit -AuditQuery 'cargo' -Badges -Out target\smoke-audit.png
+  .\scripts\smoke.ps1 -Sessions 1 -Audit -Secrets -Out target\smoke-secretos.png
+  .\scripts\smoke.ps1 -Sessions 2 -Panel full -AgentEvents scripts\smoke-guardarrail.jsonl -Out target\smoke-guardarrail.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 2 -Commands 'cd C:\Windows' -Dock reopen -DockCommands 'Get-Location' -Out target\smoke-dock.png
 .EXAMPLE
@@ -56,6 +58,50 @@
   .\scripts\smoke.ps1 -Sessions 2 -AutoTheme light -Accent '#ffb900' -Settings open -Out target\smoke-tema-auto.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Welcome -Out target\smoke-bienvenida.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -Welcome -Resume -Out target\smoke-reanudar.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls','1..8 | % { 1..9 | % { "salida $_" }; Start-Sleep -Milliseconds 800 }' -AgentEvents scripts\smoke-prompts.jsonl -PromptHover -Out target\smoke-marcas-prompt.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 4 -CtrlTab -Out target\smoke-ctrltab.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 4 -Commands 'Start-Sleep 60' -CloseConfirm window -Out target\smoke-cerrar.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Worktree -WtDiff -WaitSec 12 -Out target\smoke-diff-comentarios.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 5 -Panel full -Worktree -TabMenu -WaitSec 10 -Out target\smoke-worktree-menu.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Welcome -GitStatus -Out target\smoke-git-bienvenida.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 3 -Panel full -GitStatus -Commands 'cls' -Out target\smoke-git-barra.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -Panel full -Commands "cd $PWD",'cls' -PromptEditor -Out target\smoke-editor-prompt.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 3 -Panel full -Commands 'cls' -AgentEvents scripts\smoke-agentes.jsonl -PromptQueue -Out target\smoke-cola-prompts.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Templates menu -Out target\smoke-plantillas.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 5 -Inbox -Panel full -Out target\smoke-bandeja.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Sandbox -WaitSec 12 -Out target\smoke-aislado.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -PaletteActions 0 -Out target\smoke-paleta-acciones.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -Cli -Commands 'cls','& $env:KUNTUR_CLI badge --text tests --color verde','& $env:KUNTUR_CLI notify --title Compilacion "Pruebas sinteticas terminadas"','& $env:KUNTUR_CLI list' -Out target\smoke-cli.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -Panel full -AgentTeam -Commands '$a = tmux split-window -h -P -F ''#{pane_id}''; tmux select-pane -t $a -T investigador','$b = tmux split-window -P -F ''#{pane_id}''; tmux select-pane -t $b -T revisor' -Out target\smoke-equipo.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 3 -Commands 'cls' -AgentEvents scripts\smoke-movil.jsonl -Mobile -MobilePage target\smoke-pagina-movil.png -Settings open -SettingsSection agentes -Out target\smoke-movil.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -Tray hide -Measure -Out target\smoke-bandeja-oculta.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Welcome -Height 500 -Out target\smoke-ventana-baja.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 4 -Panel full -Density compacta -Colors pick -Out target\smoke-colores.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Shortcuts ' ' -Out target\smoke-atajos.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 3 -Notes 'revisar el login\nfalta el test|subir la versión|edit' -Out target\smoke-notas.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -95,6 +141,8 @@ param(
     # Abre "Auditoría" con datos SINTÉTICOS (nunca los registros reales), con búsqueda inicial opcional.
     [switch]$Audit,
     [string]$AuditQuery = '',
+    # Fase 2: con -Audit, agrega comandos con secretos FALSOS (se ven ocultos) y avisos del guardarraíl.
+    [switch]$Secrets,
     # Insignias de alerta de prueba en las pestañas no activas (nunca muestra notificaciones de Windows).
     [switch]$Badges,
     # "Clic" en el agente instalado con ese id (p. ej. 'extra:ping' definido en -Config) a los 4 s.
@@ -147,13 +195,77 @@ param(
     # Avisos flotantes de ejemplo arriba a la derecha (agente que terminó, comando largo que falló y
     # "Salida copiada"), fijos para poder capturarlos. Datos SINTÉTICOS; nunca notificaciones de Windows.
     [switch]$Toast,
+    # Fase 3 (CLI): los avisos de `kuntur-hook notify` quedan fijos para capturarlos. Los pedidos los
+    # hace la CLI real desde -Commands (`& $env:KUNTUR_CLI badge …`), con textos SINTÉTICOS.
+    [switch]$Cli,
     # Bienvenida de una sesión nueva en la primera sesión (sin -Commands: un comando la cerraría), con
     # carpetas recientes SINTÉTICAS en memoria (nunca las reales). -WelcomeFolders las cambia (rutas
     # absolutas o relativas a la raíz del repo; la primera es la más reciente).
     [switch]$Welcome,
+    # Ctrl+Tab por uso reciente (Fase 1): con 3 o más sesiones, las activa en otro orden que el de las
+    # pestañas, marca la tercera como "esperando" (SINTÉTICO) y deja la ventanita abierta.
+    [switch]$CtrlTab,
+    # Avisar antes de cerrar (Fase 1): 'tab' pregunta por la pestaña activa y 'window' por la ventana
+    # (a los 6 s; con -Commands 'Start-Sleep 60' la primera sesión tiene un programa en marcha y la
+    # tercera figura con un agente esperando, SINTÉTICO). Nunca cierra nada solo.
+    [ValidateSet('', 'tab', 'window')][string]$CloseConfirm = '',
     [string[]]$WelcomeFolders = @('C:\Windows', '.', 'crates\kuntur-app', 'docs'),
+    # Carpetas favoritas SINTÉTICAS de la bienvenida (las reales nunca se muestran ni se guardan).
+    [string[]]$WelcomeFavorites = @('crates\kuntur-preview'),
+    # Mejora 7: ofertas SINTÉTICAS de "Reanudar" (Claude Code con chat de hace 2 h en la sesión 1,
+    # Codex de ayer en la 2) en la bienvenida de cada sesión. Nunca lee ni guarda agentes reales.
+    [switch]$Resume,
+    # Mejora 6: con -AgentEvents (eventos "prompt" con texto), la vista previa del último prompt de
+    # la primera sesión como si el mouse estuviera sobre su marca en la barra de desplazamiento.
+    [switch]$PromptHover,
+    # Estado de git (Fase 1, mejora 1): crea en %TEMP%\kuntur-smoke-git repositorios SINTÉTICOS
+    # (tienda-web: rama feat/pagos con 2 commits por subir, 1 por bajar y cambios sin confirmar;
+    # api-pagos: main con cambios y sin rama remota; blog: main limpia; notas: no es repositorio). Son las carpetas de la barra
+    # lateral (con -Panel), las de la bienvenida (con -Welcome) y, sin -Welcome, cada sesión entra a una.
+    [switch]$GitStatus,
+    # Fase 2: plantillas de sesión SINTÉTICAS en memoria (nunca se guardan): 'menu' abre el menú "+"
+    # (shells y plantillas), 'settings' Configuración → Plantillas.
+    [ValidateSet('', 'menu', 'settings')][string]$Templates = '',
+    # Fase 2: bandeja de atención abierta a los 3 s, con actividad SINTÉTICA en las 5 primeras sesiones
+    # (una pide permiso, una sin leer, una trabajando, una "En revisión" y una "Hecho"). Usar -Sessions 5.
+    [switch]$Inbox,
+    # Fase 3: modo aislado. A los 3 s abre una sesión aislada en una carpeta SINTÉTICA
+    # (%TEMP%\kuntur-smoke-aislado\tienda-web) que prueba escribir dentro y fuera; al terminar se
+    # quita la marca de la carpeta. Usar con -WaitSec 12 (la primera vez marca la carpeta).
+    [switch]$Sandbox,
+    # Fase 2: paleta con el panel de acciones (Ctrl+K) abierto sobre la fila n (0 = la primera), después
+    # de los comandos; con -PaletteQuery, sobre lo filtrado. Carpetas SINTÉTICAS en memoria.
+    [string]$PaletteActions = '',
+    # Fase 2 (mejoras 9-11): repos SINTÉTICOS en %TEMP% (un repo, su worktree kuntur/claude-1 y tres
+    # repos en ramas con PR) y estados de PR INVENTADOS (nunca se consulta GitHub). Las sesiones
+    # entran a: worktree, feat/pagos, fix/login, docs/guia y el repo principal.
+    [switch]$Worktree,
+    # Con -Worktree: abre "Ver cambios contra main" con dos comentarios sintéticos (y la caja abierta).
+    [switch]$WtDiff,
+    # Con -Worktree: abre el diálogo de esa acción (archive, merge o squash).
+    [ValidateSet('', 'archive', 'merge', 'squash')][string]$WtConfirm = '',
+    # Fase 3: compatibilidad tmux para los agent teams encendida en memoria (sin guardar): las
+    # terminales reciben TMUX, TMUX_PANE y `tmux` (kuntur-tmux) en el PATH. Con -Commands que llamen a
+    # `tmux split-window` se ven los compañeros SINTÉTICOS bajo su líder (nunca se abre un agente).
+    [switch]$AgentTeam,
+    # Fase 3: control desde el celular encendido en 127.0.0.1 (nunca en la red: sin firewall), con
+    # puerto libre. -MobilePage además abre la página con Edge sin cabeza (perfil temporal) y la
+    # captura en ese archivo. Usar -AgentEvents scripts\smoke-movil.jsonl para tener datos SINTÉTICOS.
+    [switch]$Mobile,
+    [string]$MobilePage = '',
     # Historial SINTÉTICO del autocompletado (en memoria; nunca se lee ni escribe el historial real).
     [string[]]$History = @(),
+    # Editor de prompt (Fase 2, Ctrl+Shift+G): a los 5 s se abre en la primera sesión con este texto (en ASCII:
+    # Windows PowerShell lee este archivo sin BOM como ANSI)
+    # SINTÉTICO (`\n` = salto de línea); si termina en `@algo`, con el menú de archivos de la carpeta
+    # de la sesión (usar -Commands "cd <carpeta del repo>").
+    [switch]$PromptEditor,
+    [string]$PromptEditorText = 'Revisa la cola de prompts y agrega pruebas.\nUsa solo datos de prueba;\nmira tambien @cr',
+    # Cola de prompts (Fase 2): a los 5 s encola estos prompts SINTÉTICOS (`|` los separa) en la
+    # primera sesión. Con -AgentEvents scripts\smoke-agentes.jsonl su agente sigue trabajando y la cola
+    # espera (chip sobre la terminal y marca en la barra lateral). Nunca escribe en un agente real.
+    [switch]$PromptQueue,
+    [string]$PromptQueueText = 'Ahora corre las pruebas y resume los fallos|Luego actualiza el CHANGELOG',
     # Panel "Archivos" (F7). 'remote' (con -Connections remote) muestra un árbol remoto SINTÉTICO en
     # memoria y una cola de transferencias sintética; nunca un servidor real. 'local' = el árbol local.
     [ValidateSet('', 'local', 'remote')][string]$Files = '',
@@ -202,12 +314,26 @@ param(
     # Medición (F11): tiempo hasta la primera ventana (sondeo cada 10 ms), memoria privada, CPU en
     # reposo durante -IdleSec segundos después de la captura y RAM de los procesos hijos (shells).
     [switch]$Measure,
-    [int]$IdleSec = 10
+    [int]$IdleSec = 10,
+    # Fase 3: alto de la ventana en px (prueba de ventanas bajas: paneles que se desplazan por dentro).
+    [int]$Height = 0,
+    # Fase 3: modo bandeja ('on') o, además, ocultar la ventana a los 5 s como el × ('hide'; con
+    # -Measure mide la RAM y la CPU con la ventana oculta). El ícono aparece en el área de notificación.
+    [ValidateSet('', 'on', 'hide')][string]$Tray = '',
+    # Fase 3: notas SINTÉTICAS por sesión, separadas por '|' ('\n' = otra línea); '|edit' al final abre
+    # la caja de la segunda sesión.
+    [string]$Notes = '',
+    # Fase 3: colores por carpeta con carpetas SINTÉTICAS ('on'), y el selector abierto ('pick').
+    [ValidateSet('', 'on', 'pick')][string]$Colors = '',
+    # Fase 3: densidad de la prueba.
+    [ValidateSet('', 'compacta')][string]$Density = '',
+    # Fase 3: hoja de atajos (Ctrl+Shift+H) abierta con ese texto en el buscador (' ' = sin texto).
+    [string]$Shortcuts = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 Push-Location $root
-try { cargo build -p kuntur-app -p kuntur-hook -p kuntur-mcp --release -q } finally { Pop-Location }
+try { cargo build -p kuntur-app -p kuntur-hook -p kuntur-mcp -p kuntur-tmux --release -q } finally { Pop-Location }
 # Carpeta donde compila Cargo: respeta CARGO_TARGET_DIR (si no, el exe viejo de target\release
 # del repo pasaría por el nuevo).
 $release = Join-Path (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory 'release'
@@ -275,7 +401,7 @@ $smokeEnv = @{
 }
 if ($Sessions -gt 0) { $smokeEnv.KUNTUR_SMOKE_SESSIONS = "$Sessions" }
 if ($Theme) { $smokeEnv.KUNTUR_SMOKE_THEME = $Theme }
-if ($Palette -or $PaletteQuery -or $PaletteRename) { $smokeEnv.KUNTUR_SMOKE_PALETTE = $(if ($PaletteRename) { 'rename' } else { '1' }) }
+if (($Palette -or $PaletteQuery -or $PaletteRename) -and -not $PaletteActions) { $smokeEnv.KUNTUR_SMOKE_PALETTE = $(if ($PaletteRename) { 'rename' } else { '1' }) }
 if ($PaletteQuery) { $smokeEnv.KUNTUR_SMOKE_PALETTE_QUERY = $PaletteQuery }
 if ($Overview -or $OverviewQuery) { $smokeEnv.KUNTUR_SMOKE_OVERVIEW = '1' }
 if ($OverviewQuery) { $smokeEnv.KUNTUR_SMOKE_OVERVIEW_QUERY = $OverviewQuery }
@@ -285,6 +411,7 @@ if ($Panel) { $smokeEnv.KUNTUR_SMOKE_PANEL = $Panel }
 if ($Collapsed) { $smokeEnv.KUNTUR_SMOKE_COLLAPSED = $Collapsed }
 if ($Usage) { $smokeEnv.KUNTUR_SMOKE_USAGE = $Usage }
 if ($Audit -or $AuditQuery) { $smokeEnv.KUNTUR_SMOKE_AUDIT = $(if ($AuditQuery) { $AuditQuery } else { ' ' }) }
+if ($Secrets) { $smokeEnv.KUNTUR_SMOKE_SECRETS = '1' }
 if ($Badges) { $smokeEnv.KUNTUR_SMOKE_BADGES = '1' }
 if ($Launch) { $smokeEnv.KUNTUR_SMOKE_LAUNCH = $Launch }
 if ($Config) { $smokeEnv.KUNTUR_CONFIG = (Resolve-Path $Config).Path }
@@ -348,12 +475,148 @@ if ($MenuKeys) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS = $MenuKeys }
 if ($MenuKeysMs -gt 0) { $smokeEnv.KUNTUR_SMOKE_MENU_KEYS_MS = "$MenuKeysMs" }
 if ($BlockHover) { $smokeEnv.KUNTUR_SMOKE_BLOCK_HOVER = '1' }
 if ($Toast) { $smokeEnv.KUNTUR_SMOKE_TOAST = '1' }
+if ($Cli) { $smokeEnv.KUNTUR_SMOKE_CLI = '1' }
+if ($PromptEditor) { $smokeEnv.KUNTUR_SMOKE_PROMPT_EDITOR = $PromptEditorText }
+if ($PromptQueue) { $smokeEnv.KUNTUR_SMOKE_PROMPT_QUEUE = $PromptQueueText }
+if ($GitStatus) {
+    $gitRoot = Join-Path $env:TEMP 'kuntur-smoke-git'
+    if (Test-Path $gitRoot) { Remove-Item $gitRoot -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $gitRoot | Out-Null
+    # git sin la configuración del usuario; su salida (y stderr) no interesa.
+    function Invoke-SmokeGit([string]$Dir, [string[]]$GitArgs) {
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        & git -C $Dir -c user.name=Kuntur -c user.email=prueba@kuntur.test -c init.defaultBranch=main -c core.autocrlf=false @GitArgs 2>&1 | Out-Null
+        $ErrorActionPreference = $prev
+        if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fallo en $Dir" }
+    }
+    function Set-SmokeLines([string]$File, [int]$Count, [string]$Word) {
+        [System.IO.File]::WriteAllText($File, ((1..$Count | ForEach-Object { "$Word $_" }) -join "`n") + "`n")
+    }
+    $origin = Join-Path $gitRoot 'origen.git'
+    $shop = Join-Path $gitRoot 'tienda-web'
+    $other = Join-Path $gitRoot 'otra-copia'
+    Invoke-SmokeGit $gitRoot @('init', '-q', '--bare', $origin)
+    Invoke-SmokeGit $gitRoot @('clone', '-q', $origin, $shop)
+    Invoke-SmokeGit $shop @('checkout', '-q', '-b', 'feat/pagos')
+    Set-SmokeLines (Join-Path $shop 'pagos.js') 20 'linea'
+    Invoke-SmokeGit $shop @('add', '.'); Invoke-SmokeGit $shop @('commit', '-q', '-m', 'pagos')
+    Invoke-SmokeGit $shop @('push', '-q', '-u', 'origin', 'feat/pagos')
+    # Otra copia sube un commit: tienda-web queda 1 por bajar.
+    Invoke-SmokeGit $gitRoot @('clone', '-q', '-b', 'feat/pagos', $origin, $other)
+    Set-SmokeLines (Join-Path $other 'LEEME.md') 3 'nota'
+    Invoke-SmokeGit $other @('add', '.'); Invoke-SmokeGit $other @('commit', '-q', '-m', 'leeme')
+    Invoke-SmokeGit $other @('push', '-q')
+    Invoke-SmokeGit $shop @('fetch', '-q')
+    # Dos commits sin subir y cambios sin confirmar (+12 -3).
+    foreach ($n in 1, 2) {
+        Set-SmokeLines (Join-Path $shop "modulo$n.js") 5 'codigo'
+        Invoke-SmokeGit $shop @('add', '.'); Invoke-SmokeGit $shop @('commit', '-q', '-m', "modulo $n")
+    }
+    $text = (1..17 | ForEach-Object { "linea $_" }) + (1..9 | ForEach-Object { "nueva $_" })
+    [System.IO.File]::WriteAllText((Join-Path $shop 'pagos.js'), ($text -join "`n") + "`n")
+    Set-SmokeLines (Join-Path $shop 'carrito.js') 3 'nuevo'
+    Invoke-SmokeGit $shop @('add', 'carrito.js')
+    $api = Join-Path $gitRoot 'api-pagos'
+    Invoke-SmokeGit $gitRoot @('init', '-q', $api)
+    Set-SmokeLines (Join-Path $api 'servidor.rs') 10 'fn'
+    Invoke-SmokeGit $api @('add', '.'); Invoke-SmokeGit $api @('commit', '-q', '-m', 'inicio')
+    Set-SmokeLines (Join-Path $api 'servidor.rs') 14 'fn'
+    $blog = Join-Path $gitRoot 'blog'
+    Invoke-SmokeGit $gitRoot @('init', '-q', $blog)
+    Set-SmokeLines (Join-Path $blog 'index.md') 4 'entrada'
+    Invoke-SmokeGit $blog @('add', '.'); Invoke-SmokeGit $blog @('commit', '-q', '-m', 'inicio')
+    $notes = Join-Path $gitRoot 'notas'
+    New-Item -ItemType Directory -Force -Path $notes | Out-Null
+    $smokeEnv.KUNTUR_SMOKE_GIT = (@($shop, $api, $blog, $notes) -join ';')
+    if ($Welcome) {
+        $WelcomeFavorites = @($shop)
+        $WelcomeFolders = @($api, $blog, $notes)
+    }
+}
+if ($Worktree) {
+    $wtRoot = Join-Path $env:TEMP 'kuntur-smoke-wt'
+    if (Test-Path $wtRoot) {
+        # El worktree se registra en el repo: se borra todo junto.
+        Remove-Item $wtRoot -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $wtRoot | Out-Null
+    function Invoke-WtGit([string]$Dir, [string[]]$GitArgs) {
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        & git -C $Dir -c user.name=Kuntur -c user.email=prueba@kuntur.test -c init.defaultBranch=main -c core.autocrlf=false -c commit.gpgsign=false @GitArgs 2>&1 | Out-Null
+        $ErrorActionPreference = $prev
+        if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fallo en $Dir" }
+    }
+    function Set-WtFile([string]$File, [string[]]$Lines) {
+        [System.IO.File]::WriteAllText($File, ($Lines -join "`n") + "`n")
+    }
+    $shopMain = Join-Path $wtRoot 'tienda'
+    Invoke-WtGit $wtRoot @('init', '-q', $shopMain)
+    New-Item -ItemType Directory -Force -Path (Join-Path $shopMain 'src') | Out-Null
+    Set-WtFile (Join-Path $shopMain 'src\carrito.js') @('export function total(items) {', '  let suma = 0;', '  for (const i of items) {', '    suma += i.precio;', '  }', '  return suma;', '}')
+    Set-WtFile (Join-Path $shopMain 'LEEME.md') @('# Tienda', '', 'Demo de prueba de Kuntur.')
+    Invoke-WtGit $shopMain @('add', '.'); Invoke-WtGit $shopMain @('commit', '-q', '-m', 'inicio')
+    $shopWt = Join-Path $wtRoot 'tienda-claude-1'
+    Invoke-WtGit $shopMain @('worktree', 'add', '-q', '-b', 'kuntur/claude-1', $shopWt)
+    Set-WtFile (Join-Path $shopWt 'src\carrito.js') @('export function total(items, cupon) {', '  let suma = 0;', '  for (const i of items) {', '    suma += i.precio * i.cantidad;', '  }', '  if (cupon) {', '    suma = suma * (1 - cupon.descuento);', '  }', '  return Math.round(suma * 100) / 100;', '}')
+    Invoke-WtGit $shopWt @('add', '.'); Invoke-WtGit $shopWt @('commit', '-q', '-m', 'cupones en el carrito')
+    Set-WtFile (Join-Path $shopWt 'src\cupon.js') @('export const CUPONES = {', "  VERANO: { descuento: 0.1 },", '};')
+    $branchRepos = @()
+    foreach ($pair in @(@('pagos', 'feat/pagos'), @('login', 'fix/login'), @('docs', 'docs/guia'))) {
+        $dir = Join-Path $wtRoot $pair[0]
+        Invoke-WtGit $wtRoot @('init', '-q', $dir)
+        Set-WtFile (Join-Path $dir 'LEEME.md') @("# $($pair[0])")
+        Invoke-WtGit $dir @('add', '.'); Invoke-WtGit $dir @('commit', '-q', '-m', 'inicio')
+        Invoke-WtGit $dir @('checkout', '-q', '-b', $pair[1])
+        $branchRepos += $dir
+    }
+    $smokeEnv.KUNTUR_SMOKE_GIT = (@($shopWt) + $branchRepos + @($shopMain)) -join ';'
+    $smokeEnv.KUNTUR_SMOKE_PR = 'kuntur/claude-1=124:pending;feat/pagos=123:failing;fix/login=120:merged;docs/guia=125:ok'
+    if ($WtDiff) {
+        $smokeEnv.KUNTUR_SMOKE_WT_DIFF = '1'
+        $smokeEnv.KUNTUR_SMOKE_DIFF_NOTES = 'Multiplica por la cantidad: falta una prueba para cantidad 0|Redondear en este punto cambia el total: hazlo solo al mostrar el precio'
+    }
+    if ($WtConfirm) { $smokeEnv.KUNTUR_SMOKE_WT_CONFIRM = $WtConfirm }
+}
 if ($Welcome) {
     $smokeEnv.KUNTUR_SMOKE_WELCOME = '1'
     $smokeEnv.KUNTUR_SMOKE_RECENT = (($WelcomeFolders | ForEach-Object {
                 if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { [System.IO.Path]::GetFullPath((Join-Path $root $_)).TrimEnd([char]92) }
             }) -join ';')
+    $smokeEnv.KUNTUR_SMOKE_FAVORITES = (($WelcomeFavorites | ForEach-Object {
+                if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { [System.IO.Path]::GetFullPath((Join-Path $root $_)).TrimEnd([char]92) }
+            }) -join ';')
 }
+if ($Resume) { $smokeEnv.KUNTUR_SMOKE_RESUME = 'C:\demo\web' }
+if ($PromptHover) {
+    # Después de los comandos y de los eventos sintéticos (3 s + sus demoras).
+    $smokeEnv.KUNTUR_SMOKE_PROMPT_HOVER = "$(2500 + 600 * $Commands.Count + 9000)"
+}
+if ($CtrlTab) { $smokeEnv.KUNTUR_SMOKE_CTRL_TAB = '1' }
+if ($Templates) { $smokeEnv.KUNTUR_SMOKE_TEMPLATES = $Templates }
+if ($Inbox) { $smokeEnv.KUNTUR_SMOKE_INBOX = '1' }
+$sandboxDir = $null
+if ($Sandbox) {
+    $sandboxDir = Join-Path $env:TEMP 'kuntur-smoke-aislado\tienda-web'
+    New-Item -ItemType Directory -Force -Path (Join-Path $sandboxDir 'src') | Out-Null
+    Set-Content (Join-Path $sandboxDir 'package.json') '{ "name": "tienda-web", "private": true }'
+    Set-Content (Join-Path $sandboxDir 'src\index.js') 'console.log("hola")'
+    $smokeEnv.KUNTUR_SMOKE_SANDBOX = $sandboxDir
+}
+if ($PaletteActions) { $smokeEnv.KUNTUR_SMOKE_PALETTE_ACTIONS = $PaletteActions }
+if ($AgentTeam) { $smokeEnv.KUNTUR_SMOKE_TMUX = '1' }
+$mobileUrlFile = Join-Path $root 'target\smoke-movil-url.txt'
+if ($Mobile) {
+    if (Test-Path $mobileUrlFile) { Remove-Item $mobileUrlFile -Force }
+    $smokeEnv.KUNTUR_SMOKE_MOBILE = '1'
+    $smokeEnv.KUNTUR_SMOKE_MOBILE_URL = $mobileUrlFile
+}
+if ($Height -gt 0) { $smokeEnv.KUNTUR_SMOKE_HEIGHT = "$Height" }
+if ($Tray) { $smokeEnv.KUNTUR_SMOKE_TRAY = $Tray }
+if ($Notes) { $smokeEnv.KUNTUR_SMOKE_NOTES = $Notes }
+if ($Colors) { $smokeEnv.KUNTUR_SMOKE_COLORS = $Colors }
+if ($Density) { $smokeEnv.KUNTUR_SMOKE_DENSITY = $Density }
+if ($Shortcuts) { $smokeEnv.KUNTUR_SMOKE_SHORTCUTS = $Shortcuts }
+if ($CloseConfirm) { $smokeEnv.KUNTUR_SMOKE_CLOSE = $CloseConfirm }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
 if ($FileMenu) {
@@ -393,7 +656,9 @@ if ($Dock) { $dockWait = 5 + $DockCommands.Count }
 if ($Dock -eq 'reopen') { $dockWait += 3 }
 # Los eventos sintéticos salen a los 3 s (más sus demoras).
 if ($AgentEvents) { $dockWait += 3 }
+if ($AgentTeam) { $dockWait += 4 }
 if ($SendSuggestion -gt 0) { $dockWait += 3 }
+if ($PromptHover) { $dockWait += 6 }
 if ($Links) { $dockWait += 3 }
 if ($editFile) {
     # Cambia la copia como lo haría un agente: una línea modificada y dos nuevas.
@@ -418,12 +683,18 @@ $r = New-Object KunturSmoke+RECT
 $hwnd = [KunturSmoke]::Largest([uint32]$p.Id, $p.MainWindowHandle)
 # Si quedó minimizada (pasa a veces sin que nadie la toque), se restaura SIN activarla
 # (SW_SHOWNOACTIVATE): no le quita el foco a lo que el usuario esté usando.
-if ([KunturSmoke]::IsIconic($hwnd)) {
+if ($Tray -eq 'hide') {
+    # Oculta en la bandeja: no se captura (PrintWindow sobre una ventana oculta la deja pidiendo
+    # WM_PAINT sin fin y falsea la medida de CPU); queda una imagen vacía.
+    $bmp = New-Object System.Drawing.Bitmap 1, 1
+    "Ventana oculta en la bandeja: sin captura."
+} elseif ([KunturSmoke]::IsIconic($hwnd)) {
     [KunturSmoke]::ShowWindow($hwnd, 4) | Out-Null
     Start-Sleep -Milliseconds 1000
     "Ventana minimizada: restaurada sin foco para la captura."
 }
-if ($Screen) {
+if ($Tray -eq 'hide') {
+} elseif ($Screen) {
     # HWND_TOPMOST, sin mover ni cambiar el tamaño ni activar (SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).
     [KunturSmoke]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x13) | Out-Null
     Start-Sleep -Milliseconds 800
@@ -441,6 +712,27 @@ if ($Screen) {
 New-Item -ItemType Directory -Force -Path (Split-Path $Out) | Out-Null
 $bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
 
+if ($Mobile -and $MobilePage) {
+    # La página del celular, con Edge sin cabeza en un perfil temporal (nunca el del usuario).
+    # --timeout y no --virtual-time-budget: la espera larga de /api/state nunca deja la red quieta.
+    # 484 px: Edge sin cabeza en Windows no deja la ventana más angosta (con menos, recorta la derecha).
+    $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $edge) { 'Edge no está: sin captura de la página móvil.' }
+    elseif (-not (Test-Path $mobileUrlFile)) { 'Kuntur no escribió la URL de emparejamiento.' }
+    else {
+        $url = (Get-Content $mobileUrlFile -Raw).Trim()
+        $profileDir = Join-Path $env:TEMP 'kuntur-smoke-edge'
+        $pageOut = [System.IO.Path]::GetFullPath($(if ([System.IO.Path]::IsPathRooted($MobilePage)) { $MobilePage } else { Join-Path $root $MobilePage }))
+        New-Item -ItemType Directory -Force -Path (Split-Path $pageOut) | Out-Null
+        $edgeArgs = @('--headless=new', '--disable-gpu', '--no-first-run', "--user-data-dir=$profileDir", '--hide-scrollbars',
+            '--window-size=484,1000', '--force-device-scale-factor=2', '--timeout=5000', "--screenshot=$pageOut", $url)
+        $e = Start-Process $edge -ArgumentList $edgeArgs -PassThru -WindowStyle Hidden
+        if (-not $e.WaitForExit(30000)) { Stop-Process -Id $e.Id -Force }
+        Remove-Item $profileDir -Recurse -Force -ErrorAction SilentlyContinue
+        "Página móvil: $pageOut"
+    }
+}
 if ($Measure) {
     # CPU en reposo: tiempo de CPU consumido mientras nadie toca la app (los shells ya terminaron sus comandos).
     $p.Refresh(); $cpu0 = $p.TotalProcessorTime; $wall = [System.Diagnostics.Stopwatch]::StartNew()
@@ -455,6 +747,12 @@ if ($Measure) {
 }
 $p.Refresh(); $ram = [Math]::Round($p.WorkingSet64 / 1MB)
 Stop-Process -Id $p.Id -Force
+if ($sandboxDir) {
+    # La carpeta sintética vuelve a la integridad de siempre y se borra (con su registro).
+    Start-Sleep -Milliseconds 500
+    & (Join-Path $release 'kuntur-hook.exe') aislar --quitar $sandboxDir
+    Remove-Item -Recurse -Force (Split-Path $sandboxDir) -ErrorAction SilentlyContinue
+}
 "Captura: $Out"
 "RAM de Kuntur: $ram MB (máximo $MaxRamMB MB)"
 if ($ram -gt $MaxRamMB) { throw "RAM por encima del objetivo: $ram MB" }

@@ -26,6 +26,18 @@ pub const HOOK_EVENTS: &[(&str, bool)] = &[
 
 /// Segundos máximos que Claude Code espera al gancho (tarda milisegundos).
 pub const HOOK_TIMEOUT: u64 = 5;
+/// `PreToolUse` espera más: el guardarraíl puede quedar esperando la decisión del usuario
+/// ([`crate::ask::WAIT_SECS`]). Solo tarda si el comando es peligroso y Kuntur está abierto.
+pub const GUARD_HOOK_TIMEOUT: u64 = crate::ask::WAIT_SECS + 10;
+
+/// Tiempo de espera del gancho de Kuntur en ese evento.
+pub fn timeout_for(event: &str) -> u64 {
+    if event == "PreToolUse" {
+        GUARD_HOOK_TIMEOUT
+    } else {
+        HOOK_TIMEOUT
+    }
+}
 
 /// Qué pasa con la línea de estado.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +54,9 @@ pub enum StatusLineChange {
 pub struct InstallPlan {
     /// Eventos a los que se les agrega el gancho.
     pub added_events: Vec<String>,
+    /// Eventos cuyo gancho de Kuntur ya estaba con un tiempo de espera corto y se alarga (el
+    /// guardarraíl de `PreToolUse`).
+    pub updated_events: Vec<String>,
     pub statusline: StatusLineChange,
     /// Comando que se registra (`C:/…/kuntur-hook.exe`).
     pub command: String,
@@ -54,7 +69,7 @@ pub struct InstallPlan {
 impl InstallPlan {
     /// ¿Hay algo que escribir?
     pub fn changes(&self) -> bool {
-        !self.added_events.is_empty() || self.statusline == StatusLineChange::Added
+        !self.added_events.is_empty() || !self.updated_events.is_empty() || self.statusline == StatusLineChange::Added
     }
 }
 
@@ -88,8 +103,31 @@ fn has_kuntur_hook(groups: &Value) -> bool {
     })
 }
 
-fn hook_group(command: &str, matcher: bool) -> Value {
-    let hook = json!({ "type": "command", "command": command, "timeout": HOOK_TIMEOUT });
+/// Alarga el tiempo de espera de los ganchos de Kuntur del evento si es menor que `min`. `true` si
+/// cambió alguno.
+fn raise_timeout(groups: &mut Value, min: u64) -> bool {
+    let mut changed = false;
+    for group in groups.as_array_mut().into_iter().flatten() {
+        let Some(hooks) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for hook in hooks {
+            let ours = hook.get("command").and_then(Value::as_str).is_some_and(is_kuntur);
+            let short = hook.get("timeout").and_then(Value::as_u64).is_none_or(|t| t < min);
+            if ours
+                && short
+                && let Some(obj) = hook.as_object_mut()
+            {
+                obj.insert("timeout".into(), Value::from(min));
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+fn hook_group(command: &str, event: &str, matcher: bool) -> Value {
+    let hook = json!({ "type": "command", "command": command, "timeout": timeout_for(event) });
     if matcher {
         json!({ "matcher": "*", "hooks": [hook] })
     } else {
@@ -112,6 +150,7 @@ pub fn plan(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, Stri
     let command = command_for(hook_exe, None);
     let mut preview_hooks = Map::new();
     let mut added_events = Vec::new();
+    let mut updated_events = Vec::new();
 
     let hooks = root.entry("hooks").or_insert_with(|| Value::Object(Map::new()));
     let Some(hooks) = hooks.as_object_mut() else {
@@ -120,12 +159,15 @@ pub fn plan(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, Stri
     for &(event, matcher) in HOOK_EVENTS {
         let groups = hooks.entry(event).or_insert_with(|| Value::Array(Vec::new()));
         if has_kuntur_hook(groups) {
+            if raise_timeout(groups, timeout_for(event)) {
+                updated_events.push(event.to_string());
+            }
             continue;
         }
         let Some(list) = groups.as_array_mut() else {
             return Err(format!("\"hooks.{event}\" de settings.json no es una lista"));
         };
-        let group = hook_group(&command, matcher);
+        let group = hook_group(&command, event, matcher);
         list.push(group.clone());
         preview_hooks.insert(event.into(), Value::Array(vec![group]));
         added_events.push(event.to_string());
@@ -159,6 +201,7 @@ pub fn plan(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, Stri
     };
     Ok(InstallPlan {
         added_events,
+        updated_events,
         statusline,
         command,
         preview,
@@ -258,6 +301,32 @@ mod tests {
         assert!(!second.changes());
         assert_eq!(second.preview, "");
         assert_eq!(second.new_text, first.new_text);
+    }
+
+    #[test]
+    fn pre_tool_use_espera_al_guardarrail_y_se_actualiza_el_viejo() {
+        let p = plan(None, &exe()).unwrap();
+        let v: Value = serde_json::from_str(&p.new_text).unwrap();
+        assert_eq!(v["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"], GUARD_HOOK_TIMEOUT);
+        const { assert!(GUARD_HOOK_TIMEOUT > crate::ask::WAIT_SECS) };
+        // Una instalación anterior (5 s en todos): solo se alarga el de Kuntur en PreToolUse.
+        let viejo = r#"{"hooks": {
+            "PreToolUse": [
+                {"matcher": "Bash", "hooks": [{"type": "command", "command": "mio.sh", "timeout": 3}]},
+                {"matcher": "*", "hooks": [{"type": "command", "command": "C:/K/kuntur-hook.exe", "timeout": 5}]}
+            ],
+            "Stop": [{"hooks": [{"type": "command", "command": "C:/K/kuntur-hook.exe", "timeout": 5}]}]
+        }}"#;
+        let p = plan(Some(viejo), &exe()).unwrap();
+        assert_eq!(p.updated_events, ["PreToolUse"]);
+        assert!(p.changes());
+        let v: Value = serde_json::from_str(&p.new_text).unwrap();
+        assert_eq!(v["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"], 3);
+        assert_eq!(v["hooks"]["PreToolUse"][1]["hooks"][0]["timeout"], GUARD_HOOK_TIMEOUT);
+        assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["timeout"], 5);
+        // Ya actualizado: nada que hacer en ese evento.
+        let again = plan(Some(&p.new_text), &exe()).unwrap();
+        assert!(again.updated_events.is_empty());
     }
 
     #[test]

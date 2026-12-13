@@ -2,7 +2,7 @@
 <!--
   Instalador MSI de Kuntur (F11). WiX Toolset v3 vía `cargo wix`:
 
-      cargo build -p kuntur-app -p kuntur-hook (perfil release)
+      cargo build -p kuntur-app -p kuntur-hook -p kuntur-tmux (perfil release)
       cargo wix -p kuntur-app (con no-build, porque los dos binarios ya están compilados)
   El comando exacto está en scripts/msi.ps1.
 
@@ -10,6 +10,7 @@
 
   Qué instala (por máquina, en Program Files\Kuntur):
   - kuntur.exe y kuntur-hook.exe (los ganchos de Claude Code apuntan al que está junto a kuntur.exe),
+    kuntur-tmux.exe y su copia tmux\tmux.exe (Fase 3, agent teams; ver docs/agent-teams.md),
     el ícono y las dos licencias.
   - fonts\<Familia>\: las fuentes incluidas y sus licencias (ajustes v0.2.5).
   - Acceso en el menú Inicio con el AppUserModelID Kuntur.Kuntur, y ese AUMID registrado en
@@ -73,6 +74,27 @@
                             Source='$(var.CargoTargetBinDir)\kuntur-hook.exe'
                             KeyPath='yes'/>
                     </Component>
+                    <!-- Fase 3: tmux mínimo para los agent teams de Claude Code. kuntur-tmux.exe junto a
+                         kuntur.exe y la misma copia como tmux\tmux.exe: Kuntur pone esa carpeta primero en
+                         el PATH de sus terminales con la compatibilidad tmux encendida. -->
+                    <Component Id='KunturTmuxExe' Guid='*'>
+                        <File
+                            Id='KunturTmuxExeFile'
+                            Name='kuntur-tmux.exe'
+                            DiskId='1'
+                            Source='$(var.CargoTargetBinDir)\kuntur-tmux.exe'
+                            KeyPath='yes'/>
+                    </Component>
+                    <Directory Id='TmuxDir' Name='tmux'>
+                        <Component Id='TmuxShimExe' Guid='*'>
+                            <File
+                                Id='TmuxShimExeFile'
+                                Name='tmux.exe'
+                                DiskId='1'
+                                Source='$(var.CargoTargetBinDir)\kuntur-tmux.exe'
+                                KeyPath='yes'/>
+                        </Component>
+                    </Directory>
                     <Component Id='KunturIcon' Guid='*'>
                         <File Id='KunturIcoFile' Name='kuntur.ico' DiskId='1' Source='$(var.Assets)\kuntur.ico' KeyPath='yes'/>
                     </Component>
@@ -269,13 +291,15 @@
         <Feature
             Id='Binaries'
             Title='Kuntur'
-            Description='Kuntur, kuntur-hook, the bundled fonts and the Start menu and desktop shortcuts.'
+            Description='Kuntur, kuntur-hook, kuntur-tmux, the bundled fonts and the Start menu and desktop shortcuts.'
             Level='1'
             ConfigurableDirectory='APPLICATIONFOLDER'
             AllowAdvertise='no'
             Absent='disallow'>
             <ComponentRef Id='KunturExe'/>
             <ComponentRef Id='KunturHookExe'/>
+            <ComponentRef Id='KunturTmuxExe'/>
+            <ComponentRef Id='TmuxShimExe'/>
             <ComponentRef Id='KunturIcon'/>
             <ComponentRef Id='LicenseMitTxt'/>
             <ComponentRef Id='LicenseApacheTxt'/>

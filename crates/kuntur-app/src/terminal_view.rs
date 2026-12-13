@@ -199,6 +199,10 @@ pub struct TerminalView {
     ime_metrics: Option<Metrics>,
     /// Buscar en la salida (Ctrl+Shift+F), ver `search_bar.rs`.
     search: Option<search_bar::SearchBar>,
+    /// Área de la barra de desplazamiento en el último cuadro, y la marca de prompt bajo el mouse
+    /// (su línea), ver `scrollbar.rs`.
+    scroll_track: Rc<Cell<Bounds<Pixels>>>,
+    prompt_hover: Option<usize>,
     _pump: Task<()>,
 }
 
@@ -289,6 +293,8 @@ impl TerminalView {
             attention: attention::Attention::default(),
             ime_metrics: None,
             search: None,
+            scroll_track: Rc::new(Cell::new(Bounds::default())),
+            prompt_hover: None,
             _pump: pump,
         }
     }
@@ -361,6 +367,19 @@ impl TerminalView {
             }
             let _ = pane.paste(&text);
         });
+    }
+
+    /// Fase 3 (`kuntur send`): pega `text` (ya sin caracteres de control) y solo con `enter` pulsa
+    /// Enter. Sin pegado entre corchetes, los saltos de línea se vuelven espacios: nunca ejecutan nada.
+    pub fn send_cli_text(&self, text: &str, enter: bool) {
+        let bracketed = self
+            .pane
+            .with_emulator(|e| e.mode().contains(TermMode::BRACKETED_PASTE));
+        let text = crate::control::flatten_lines(text, bracketed);
+        let _ = self.pane.paste(&text);
+        if enter {
+            let _ = self.pane.write(b"\r");
+        }
     }
 
     /// Escribe bytes tal cual (respuesta a un pedido de permiso, por clic del usuario).

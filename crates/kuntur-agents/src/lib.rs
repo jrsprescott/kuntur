@@ -12,6 +12,7 @@ pub mod permission;
 pub mod running;
 pub mod suggest;
 pub mod worktree;
+pub mod worktree_include;
 
 pub use alerts::{AgentKey, Alert, AlertKind, AlertTracker, Observation};
 pub use catalog::{AgentDef, Catalog, ExtraAgent, ImagePaste, PasteKey, brand_color, parse_color};

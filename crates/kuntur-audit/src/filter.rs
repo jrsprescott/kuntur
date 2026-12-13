@@ -1,5 +1,5 @@
 //! Búsqueda y filtros de la vista "Auditoría": texto (sin mayúsculas ni tildes; cada palabra debe
-//! aparecer en el comando, el chat, la carpeta, la sesión o el agente), agente y período.
+//! aparecer en el comando, el chat, la carpeta, la sesión, el agente o el aviso), agente y período.
 
 use std::sync::Arc;
 
@@ -72,12 +72,13 @@ pub fn filter(records: &[Arc<AuditRecord>], f: &AuditFilter, now: i64, tz: &Time
                 return true;
             }
             let hay = normalize(&format!(
-                "{} {} {} {} {}",
+                "{} {} {} {} {} {}",
                 r.command,
                 r.chat.as_deref().unwrap_or(""),
                 r.folder.as_deref().unwrap_or(""),
                 r.session,
-                r.agent.name()
+                r.agent.name(),
+                r.alert.as_deref().unwrap_or("")
             ));
             words.iter().all(|w| hay.contains(w.as_str()))
         })
@@ -105,6 +106,7 @@ mod tests {
             command: command.into(),
             tool: "Bash",
             key: None,
+            alert: None,
         })
     }
 

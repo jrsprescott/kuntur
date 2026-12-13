@@ -69,6 +69,8 @@ struct Block<'a> {
 struct Input {
     /// `Value` y no texto: otra herramienta podría usar `command` con otra forma.
     command: Option<Value>,
+    /// Archivo de `Read` (Fase 2: aviso si es un archivo con secretos).
+    file_path: Option<Value>,
 }
 
 /// Comandos de un historial desde `since` (segundos Unix), leídos de a una línea.
@@ -113,6 +115,30 @@ pub fn parse_reader(reader: impl BufRead, since: i64) -> Vec<AuditRecord> {
                     if block.kind.as_deref() != Some("tool_use") {
                         continue;
                     }
+                    // Fase 2: leer un archivo con secretos (`.env`, `id_rsa`, `*.pem`) queda con aviso.
+                    if block.name.as_deref() == Some("Read") {
+                        let Some(path) = block
+                            .input
+                            .and_then(|i| i.file_path)
+                            .and_then(|p| p.as_str().map(str::to_string))
+                            .filter(|p| crate::redact::is_sensitive_file(p))
+                        else {
+                            continue;
+                        };
+                        out.push(AuditRecord {
+                            ts,
+                            agent: AgentKind::ClaudeCode,
+                            session: Arc::clone(&session),
+                            chat: None,
+                            host: LOCAL_HOST,
+                            folder: folder.clone(),
+                            alert: Some(shared.get(&crate::model::sensitive_read_alert(&path))),
+                            command: format!("Read {path}").into_boxed_str(),
+                            tool: "Read",
+                            key: block.id.map(|k| k.into_owned().into_boxed_str()),
+                        });
+                        continue;
+                    }
                     let Some(tool) = block
                         .name
                         .as_deref()
@@ -135,9 +161,10 @@ pub fn parse_reader(reader: impl BufRead, since: i64) -> Vec<AuditRecord> {
                         chat: None,
                         host: LOCAL_HOST,
                         folder: folder.clone(),
-                        command: command.into_boxed_str(),
+                        command: crate::model::clean_command(command),
                         tool,
                         key: block.id.map(|k| k.into_owned().into_boxed_str()),
+                        alert: None,
                     });
                 }
             }

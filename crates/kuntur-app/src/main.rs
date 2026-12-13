@@ -3,35 +3,57 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agent_icons;
+mod agent_resume;
+mod agent_teams;
 mod agents_panel;
 mod clipboard_image;
+mod close_guard;
+mod closed_tabs;
 mod command_palette;
 mod connections;
+mod control;
+mod density;
+mod diff_comments;
 mod dock;
 mod file_icons;
 mod file_menu;
+mod fit;
+mod folder_color;
 mod fonts;
+mod git_status;
+mod global_hotkey;
 mod i18n;
 mod idle;
 mod image_paste;
+mod inbox;
 mod keynav;
 mod marquee;
 mod menu;
 mod menu_nav;
+mod mobile;
 mod monitor;
 mod motion;
 mod notify;
 mod num;
+mod palette_actions;
+mod prompt_editor;
+mod recent_tabs;
+mod sandbox;
+mod session_note;
 mod sessions;
+mod shortcut_sheet;
 mod sidebar;
 mod system_theme;
 mod taskbar;
+mod templates;
 mod terminal_view;
 mod theme_bridge;
+mod tray;
 mod usage_format;
 mod welcome;
 mod window_effect;
 mod workspace;
+mod worktree_flow;
 
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -85,7 +107,27 @@ gpui_kit::assets::icon_assets!(
         FolderHeart,
         // Pestañas: ícono de shell y de conexión remota (ver `workspace/title_bar.rs`).
         Terminal,
-        Monitor
+        Monitor,
+        // Fase 2: comentarios en el diff, ciclo del worktree y PR (ver `workspace/worktree_view.rs`).
+        GitCompare,
+        GitMerge,
+        GitPullRequest,
+        GitPullRequestCreate,
+        Archive,
+        Wrench,
+        MessageSquare,
+        MessageSquarePlus,
+        TriangleAlert,
+        // Fase 3: compañero de un equipo de agentes bajo su líder (barra lateral).
+        CornerDownRight,
+        // Modo aislado (Fase 3): candado de la pestaña y "quitar las marcas" en la paleta.
+        Lock,
+        LockOpen,
+        // Fase 3: color de la carpeta, hoja de atajos, notas y reabrir la pestaña cerrada.
+        Palette,
+        Keyboard,
+        StickyNote,
+        RotateCcw
     ]
 );
 
@@ -140,12 +182,17 @@ fn smoke_window(options: &mut WindowOptions, cx: &App) {
             .partial_cmp(&b.bounds().origin.x)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
+    // Fase 3: `KUNTUR_SMOKE_HEIGHT` (px) prueba ventanas bajas (paneles que se desplazan por dentro).
+    let height = std::env::var("KUNTUR_SMOKE_HEIGHT")
+        .ok()
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .map_or(1000., |h| h.clamp(320., 1400.));
     if let Some(display) = displays.get(index) {
         let id = display.id();
         options.display_id = Some(id);
         options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(
             Some(id),
-            size(px(1536.), px(1000.)),
+            size(px(1536.), px(height)),
             cx,
         )));
     }

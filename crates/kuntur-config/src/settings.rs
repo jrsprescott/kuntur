@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,67 @@ pub enum Language {
     #[default]
     #[serde(other)]
     Auto,
+}
+
+/// Qué hace el × de la ventana (y Alt+F4) (Fase 3): salir, como siempre, o seguir en la bandeja del
+/// sistema con las sesiones vivas (los shells y los agentes siguen corriendo).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CloseAction {
+    /// La ventana se oculta y queda un ícono en el área de notificación.
+    #[serde(rename = "bandeja")]
+    Tray,
+    /// Cierra Kuntur. Va al final: serde exige que `#[serde(other)]` sea la última variante.
+    #[default]
+    #[serde(rename = "salir", other)]
+    Quit,
+}
+
+/// Densidad de la interfaz (Fase 3): filas de 28-30 px (cómoda) o de 22 px y márgenes menores
+/// (compacta) en la barra lateral y los menús.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Density {
+    #[serde(rename = "compacta")]
+    Compact,
+    /// Va al final: serde exige que `#[serde(other)]` sea la última variante.
+    #[default]
+    #[serde(rename = "comoda", other)]
+    Comfortable,
+}
+
+/// Guardarraíl de comandos peligrosos (Fase 2): qué hace Kuntur cuando el gancho de Claude Code le
+/// avisa que un agente va a ejecutar un comando destructivo (`rm -rf` fuera de la carpeta, `git push
+/// --force`…).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GuardMode {
+    /// Lo rechaza sin preguntar.
+    #[serde(rename = "bloquear")]
+    Block,
+    /// No hace nada (decide el agente, con sus permisos).
+    #[serde(rename = "desactivado")]
+    Off,
+    /// Pregunta en la fila del agente y en un aviso: "Permitir una vez" o "Denegar". Va al final:
+    /// serde exige que `#[serde(other)]` sea la última variante.
+    #[default]
+    #[serde(rename = "preguntar", other)]
+    Ask,
+}
+
+/// Atajo global del sistema para mostrar u ocultar Kuntur (Fase 3, terminal desplegable / "modo
+/// Quake"). Apagado por defecto: un atajo global se le quita a todas las demás apps (Windows
+/// Terminal usa Win + la tecla bajo Esc para lo mismo; los juegos y otros programas también pueden usarlo).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GlobalHotkey {
+    /// Win + la tecla bajo Esc (acento grave en EE. UU., º en el teclado español). Si Windows no lo deja registrar,
+    /// se usa Ctrl+Alt + esa tecla.
+    #[serde(rename = "win_acento")]
+    WinBacktick,
+    /// Ctrl+Alt + la tecla bajo Esc.
+    #[serde(rename = "ctrl_alt_acento")]
+    CtrlAltBacktick,
+    /// Sin atajo. Va al final: serde exige que `#[serde(other)]` sea la última variante.
+    #[default]
+    #[serde(rename = "desactivado", other)]
+    Off,
 }
 
 /// Notificaciones del sistema de las alertas (§12). La insignia de la pestaña sale siempre; esto
@@ -109,6 +171,87 @@ pub struct SessionConfig {
     /// El usuario la renombró: su nombre gana sobre el título del agente (ajustes v0.2).
     #[serde(rename = "nombre_manual", default, skip_serializing_if = "std::ops::Not::not")]
     pub manual_name: bool,
+    /// Nota de la sesión (Fase 3): se ve plegada sobre la terminal y en la vista general.
+    #[serde(rename = "nota", default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Estado puesto a mano en la bandeja de atención (Fase 2): `"revision"` o `"hecho"`.
+    #[serde(rename = "bandeja", default, skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<String>,
+    /// Sesión en modo aislado (Fase 3): la carpeta del proyecto que puede escribir.
+    #[serde(rename = "aislada", default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
+    /// Agente que corría en la sesión al cerrar Kuntur (mejora 7, 2026-12): al volver a abrir, la
+    /// bienvenida ofrece reanudarlo. Va al final: es una tabla en el TOML.
+    #[serde(rename = "agente_abierto", default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentResumeConfig>,
+}
+
+/// Agente abierto en una sesión, para reanudarlo al volver a abrir Kuntur.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentResumeConfig {
+    /// Id del agente en el catálogo (`claude`, `codex`, `opencode`).
+    #[serde(rename = "agente")]
+    pub agent: String,
+    /// Id del chat (sesión del agente) si se conoce (Claude Code lo informa por sus hooks).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// Carpeta donde corría.
+    #[serde(rename = "carpeta", default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    /// Última vez que se lo vio abierto (segundos Unix).
+    #[serde(rename = "visto", default)]
+    pub seen_at: u64,
+}
+
+/// Modo aislado para agentes (Fase 3, experimental; ver `docs/sandbox.md`): el agente corre con
+/// integridad baja y solo escribe en la carpeta del proyecto y en la de su configuración.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SandboxSettings {
+    /// Muestra "abrir aislado" en la paleta y deja usarlo (apagado por defecto).
+    #[serde(rename = "activo")]
+    pub enabled: bool,
+    /// Memoria máxima del árbol de procesos del agente, en MB (0 = sin límite).
+    #[serde(rename = "memoria_mb")]
+    pub memory_mb: u32,
+    /// CPU máxima del agente, en % de toda la PC (0 = sin límite).
+    #[serde(rename = "cpu_porcentaje")]
+    pub cpu_percent: u32,
+    /// Carpetas extra que el agente aislado puede escribir.
+    #[serde(rename = "carpetas_extra", skip_serializing_if = "Vec::is_empty")]
+    pub extra_dirs: Vec<String>,
+}
+
+/// Plantilla de sesión (Fase 2): todo lo que hace falta para abrir una sesión ya preparada desde
+/// "+", la paleta o la bienvenida.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionTemplate {
+    #[serde(rename = "nombre")]
+    pub name: String,
+    /// Carpeta donde arranca (`None` = la carpeta personal).
+    #[serde(rename = "carpeta", default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    /// Línea de comando del shell (`None` = el predeterminado).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
+    /// Id del agente que se abre al final (`claude`, `codex`, `opencode`, `extra:…`).
+    #[serde(rename = "agente", default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Argumentos extra para el agente (se agregan a los suyos).
+    #[serde(rename = "argumentos", default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_args: Vec<String>,
+    /// Comandos que se escriben antes de abrir el agente, en orden.
+    #[serde(rename = "comandos", default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+    /// Abrir en un `git worktree` nuevo de la carpeta.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree: bool,
+    /// Perfil MCP de la sesión (`None` = el perfil inicial de la configuración).
+    #[serde(rename = "perfil", default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    /// Abrir en modo aislado (Fase 3; necesita `[aislamiento] activo = true`).
+    #[serde(rename = "aislada", default, skip_serializing_if = "std::ops::Not::not")]
+    pub sandbox: bool,
 }
 
 impl SessionConfig {
@@ -202,6 +345,32 @@ pub struct Settings {
     pub marquesina: bool,
     /// Tarjeta de bienvenida en las sesiones nuevas: carpetas recientes, agentes y atajos (Ronda 2).
     pub bienvenida: bool,
+    /// Al volver a abrir Kuntur, la bienvenida de cada sesión ofrece reanudar el agente que tenía
+    /// abierto (nunca lo relanza solo). Mejora 7, 2026-12.
+    #[serde(rename = "ofrecer_reanudar")]
+    pub resume_agents: bool,
+    /// Ctrl+Tab por uso reciente (Fase 1): ventanita con las sesiones de la más reciente a la más
+    /// vieja y, al cerrar la activa, volver a la usada antes. `false` = el orden de las pestañas.
+    pub ctrl_tab_reciente: bool,
+    /// Preguntar antes de cerrar una pestaña o la ventana con un agente o un programa en marcha.
+    pub confirmar_cierre: bool,
+    /// Editor de prompt (Ctrl+Shift+G, Fase 2): Ctrl+Enter envía y Enter escribe una línea nueva. Apagado,
+    /// al revés (Enter envía y Ctrl+Enter o Shift+Enter, línea nueva).
+    #[serde(rename = "prompt_ctrl_enter_envia")]
+    pub prompt_ctrl_enter: bool,
+    /// Atajo global del sistema que muestra u oculta Kuntur aunque esté minimizado (Fase 3).
+    #[serde(rename = "atajo_global")]
+    pub global_hotkey: GlobalHotkey,
+    /// Con el atajo global, Kuntur aparece arriba de la pantalla donde está el mouse, a lo ancho y
+    /// con el 45 % del alto ("desplegable"). Apagado, vuelve a donde estaba.
+    #[serde(rename = "atajo_global_desplegable")]
+    pub global_hotkey_dropdown: bool,
+    /// Qué hace el × de la ventana (Fase 3): salir (por defecto) o seguir en la bandeja del sistema.
+    #[serde(rename = "al_cerrar_ventana")]
+    pub close_action: CloseAction,
+    /// Densidad de la barra lateral y los menús (Fase 3): cómoda o compacta.
+    #[serde(rename = "densidad")]
+    pub density: Density,
     /// Claude Code: además de `--mcp-config`, `--strict-mcp-config` (ignora los MCP del usuario y del
     /// proyecto; solo los de la sesión).
     pub mcp_exclusivo: bool,
@@ -217,9 +386,31 @@ pub struct Settings {
     pub check_updates: bool,
     #[serde(rename = "idioma")]
     pub language: Language,
+    /// Guardarraíl de comandos peligrosos de los agentes (Fase 2): preguntar, bloquear o desactivado.
+    #[serde(rename = "guardarrail")]
+    pub guard: GuardMode,
+    /// Fase 3: "Compatibilidad tmux para agent teams". Las terminales nuevas reciben `TMUX` y
+    /// `TMUX_PANE`, y `tmux` (el `kuntur-tmux.exe`) primero en el PATH: los compañeros de un equipo de
+    /// Claude Code se abren como pestañas bajo su líder. Apagado por defecto.
+    #[serde(rename = "compatibilidad_tmux")]
+    pub tmux_compat: bool,
+    /// Fase 3: puerto del control desde el celular (solo red local). El interruptor no se guarda:
+    /// el servidor nunca arranca solo al abrir Kuntur.
+    #[serde(rename = "control_movil_puerto")]
+    pub mobile_port: u16,
+    /// Fase 3: horas sin uso tras las que el control desde el celular se apaga solo.
+    #[serde(rename = "control_movil_horas")]
+    pub mobile_idle_hours: u32,
     /// Cuándo se muestran las notificaciones (con `alertas = true`).
     #[serde(rename = "notificaciones")]
     pub notifications: NotificationSettings,
+    /// Modo aislado para agentes (Fase 3, experimental).
+    #[serde(rename = "aislamiento")]
+    pub sandbox: SandboxSettings,
+    /// Color elegido a mano por carpeta (o por sesión sin carpeta) (Fase 3): clave = la carpeta en
+    /// minúsculas (o `sesion:<nombre>`), valor = `#rrggbb`. Sin entrada, el color sale del nombre.
+    #[serde(rename = "colores_carpetas", skip_serializing_if = "BTreeMap::is_empty")]
+    pub folder_colors: BTreeMap<String, String>,
     pub sessions: Vec<SessionConfig>,
     /// Agentes extra (§5).
     #[serde(rename = "agentes", skip_serializing_if = "Vec::is_empty")]
@@ -234,6 +425,9 @@ pub struct Settings {
     /// Comandos con atajo (F10).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub comandos: Vec<ShortcutCommand>,
+    /// Plantillas de sesión (Fase 2).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plantillas: Vec<SessionTemplate>,
 }
 
 impl Default for Settings {
@@ -258,18 +452,33 @@ impl Default for Settings {
             autocompletado: true,
             marquesina: true,
             bienvenida: true,
+            resume_agents: true,
+            ctrl_tab_reciente: true,
+            confirmar_cierre: true,
+            prompt_ctrl_enter: true,
+            global_hotkey: GlobalHotkey::Off,
+            global_hotkey_dropdown: false,
+            close_action: CloseAction::Quit,
+            density: Density::Comfortable,
             mcp_exclusivo: false,
             mcp_opencode_v2: false,
             mcp_perfil_inicial: None,
             check_updates: true,
             language: Language::Auto,
+            guard: GuardMode::Ask,
+            tmux_compat: false,
+            mobile_port: 8765,
+            mobile_idle_hours: 2,
             notifications: NotificationSettings::default(),
+            sandbox: SandboxSettings::default(),
+            folder_colors: BTreeMap::new(),
             sessions: Vec::new(),
             agents: Vec::new(),
             connections: Vec::new(),
             mcp: Vec::new(),
             mcp_perfiles: Vec::new(),
             comandos: Vec::new(),
+            plantillas: Vec::new(),
         }
     }
 }
@@ -324,6 +533,21 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atajo_global_apagado_por_defecto_y_con_claves_en_espanol() {
+        let s = Settings::default();
+        assert_eq!(s.global_hotkey, GlobalHotkey::Off);
+        assert!(!s.global_hotkey_dropdown);
+        let s: Settings = toml::from_str("atajo_global = \"win_acento\"\natajo_global_desplegable = true").unwrap();
+        assert_eq!(s.global_hotkey, GlobalHotkey::WinBacktick);
+        assert!(s.global_hotkey_dropdown);
+        let s: Settings = toml::from_str("atajo_global = \"ctrl_alt_acento\"").unwrap();
+        assert_eq!(s.global_hotkey, GlobalHotkey::CtrlAltBacktick);
+        // Un valor desconocido (de una versión futura) apaga el atajo.
+        let s: Settings = toml::from_str("atajo_global = \"f12\"").unwrap();
+        assert_eq!(s.global_hotkey, GlobalHotkey::Off);
+    }
 
     fn tmp(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("kuntur-test-{}-{name}", std::process::id()));
@@ -398,6 +622,18 @@ mod tests {
             "nunca se guardan contraseñas"
         );
         assert!(Settings::load(&path).sessions[2].is_remote());
+    }
+
+    #[test]
+    fn fase3_tmux_apagado_y_control_movil_con_sus_claves() {
+        let d = Settings::default();
+        assert!(!d.tmux_compat, "la compatibilidad tmux viene apagada");
+        assert_eq!((d.mobile_port, d.mobile_idle_hours), (8765, 2));
+        let s: Settings =
+            toml::from_str("compatibilidad_tmux = true\ncontrol_movil_puerto = 9000\ncontrol_movil_horas = 5\n")
+                .unwrap();
+        assert!(s.tmux_compat);
+        assert_eq!((s.mobile_port, s.mobile_idle_hours), (9000, 5));
     }
 
     #[test]
@@ -548,6 +784,92 @@ letra = \"M\"
         assert!(Settings::load(&path).autocompletado);
         std::fs::write(&path, "autocompletado = false\n").unwrap();
         assert!(!Settings::load(&path).autocompletado);
+    }
+
+    #[test]
+    fn agente_abierto_de_cada_sesion_ida_y_vuelta() {
+        let path = tmp("agente-abierto");
+        let mut s = Settings::default();
+        assert!(s.resume_agents, "encendido por defecto");
+        s.sessions = vec![
+            SessionConfig {
+                name: "web".into(),
+                mcp: vec!["fs".into()],
+                manual_name: true,
+                agent: Some(AgentResumeConfig {
+                    agent: "claude".into(),
+                    chat: Some("0b5c9a3e-1111-2222-3333-444455556666".into()),
+                    dir: Some(r"C:\proy\web".into()),
+                    seen_at: 1_765_000_000,
+                }),
+                ..SessionConfig::default()
+            },
+            SessionConfig {
+                name: "api".into(),
+                agent: Some(AgentResumeConfig {
+                    agent: "codex".into(),
+                    ..AgentResumeConfig::default()
+                }),
+                ..SessionConfig::default()
+            },
+            SessionConfig {
+                name: "sin agente".into(),
+                ..SessionConfig::default()
+            },
+        ];
+        s.resume_agents = false;
+        s.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("ofrecer_reanudar = false"), "{text}");
+        assert!(text.contains("agente_abierto"), "{text}");
+        assert_eq!(Settings::load(&path), s);
+        // Un config.toml anterior (sin estas claves) se sigue leyendo.
+        std::fs::write(&path, "[[sessions]]\nname = \"vieja\"\n").unwrap();
+        let viejo = Settings::load(&path);
+        assert!(viejo.resume_agents);
+        assert_eq!(viejo.sessions[0].agent, None);
+    }
+
+    #[test]
+    fn plantillas_y_estado_de_la_bandeja_ida_y_vuelta() {
+        let path = tmp("plantillas");
+        let s = Settings {
+            plantillas: vec![
+                SessionTemplate {
+                    name: "API con Claude".into(),
+                    dir: Some(r"C:\proy\api".into()),
+                    shell: Some("pwsh.exe".into()),
+                    agent: Some("claude".into()),
+                    agent_args: vec!["--model".into(), "opus".into()],
+                    commands: vec!["git pull".into(), "npm install".into()],
+                    worktree: true,
+                    profile: Some("web".into()),
+                    sandbox: false,
+                },
+                SessionTemplate {
+                    name: "Vacía".into(),
+                    ..SessionTemplate::default()
+                },
+            ],
+            sessions: vec![SessionConfig {
+                name: "web".into(),
+                inbox: Some("revision".into()),
+                agent: Some(AgentResumeConfig {
+                    agent: "claude".into(),
+                    ..AgentResumeConfig::default()
+                }),
+                ..SessionConfig::default()
+            }],
+            ..Settings::default()
+        };
+        s.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("[[plantillas]]"), "{text}");
+        assert!(text.contains("bandeja = \"revision\""), "{text}");
+        assert_eq!(Settings::load(&path), s);
+        // Un config.toml anterior (sin plantillas) se sigue leyendo.
+        std::fs::write(&path, "theme = \"blue\"\n").unwrap();
+        assert!(Settings::load(&path).plantillas.is_empty());
     }
 
     #[test]
@@ -710,6 +1032,67 @@ name = \"web\"
         assert!(text.contains("nombre_manual = true") && text.contains("marquesina = false"));
     }
 
+    /// Fase 1: Ctrl+Tab por uso reciente y avisar antes de cerrar, encendidos por defecto (también
+    /// en archivos viejos) y con su clave en español.
+    #[test]
+    fn ctrl_tab_reciente_y_confirmar_cierre() {
+        let path = tmp("ctrl-tab");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "marquesina = false\n").unwrap();
+        let mut s = Settings::load(&path);
+        assert!(s.ctrl_tab_reciente && s.confirmar_cierre);
+        s.ctrl_tab_reciente = false;
+        s.confirmar_cierre = false;
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("ctrl_tab_reciente = false") && text.contains("confirmar_cierre = false"));
+    }
+
+    /// Fase 3: bandeja, densidad, colores y notas, con su valor por defecto (también en archivos
+    /// viejos) y su clave en español.
+    #[test]
+    fn bandeja_densidad_colores_y_notas() {
+        let path = tmp("fase3");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "marquesina = false\n").unwrap();
+        let mut s = Settings::load(&path);
+        assert_eq!(s.close_action, CloseAction::Quit, "por defecto, el × sale como siempre");
+        assert_eq!(s.density, Density::Comfortable);
+        s.close_action = CloseAction::Tray;
+        s.density = Density::Compact;
+        s.folder_colors.insert(r"c:\demo\api".into(), "#2f9e44".into());
+        s.sessions.push(SessionConfig {
+            name: "api".into(),
+            note: Some("revisar el login\ny los tests".into()),
+            ..SessionConfig::default()
+        });
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("al_cerrar_ventana = \"bandeja\""), "{text}");
+        assert!(text.contains("densidad = \"compacta\""), "{text}");
+        assert!(text.contains("colores_carpetas") && text.contains("nota = "), "{text}");
+        std::fs::write(&path, "al_cerrar_ventana = \"otra\"\ndensidad = \"rara\"\n").unwrap();
+        let s = Settings::load(&path);
+        assert_eq!((s.close_action, s.density), (CloseAction::Quit, Density::Comfortable));
+    }
+
+    /// Fase 2: en el editor de prompt, Ctrl+Enter envía por defecto (también en archivos viejos).
+    #[test]
+    fn editor_de_prompt_ctrl_enter() {
+        let path = tmp("prompt-ctrl-enter");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "marquesina = false\n").unwrap();
+        let mut s = Settings::load(&path);
+        assert!(s.prompt_ctrl_enter);
+        s.prompt_ctrl_enter = false;
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("prompt_ctrl_enter_envia = false"));
+    }
+
     /// `efecto_ventana`: Mica por defecto (también en archivos viejos); un valor desconocido no
     /// rompe la configuración.
     #[test]
@@ -729,6 +1112,68 @@ name = \"web\"
         })
         .unwrap();
         assert!(text.contains("efecto_ventana = \"mica_alt\""), "{text}");
+    }
+
+    /// `guardarrail` (Fase 2): "preguntar" por defecto (también en archivos viejos y con un valor
+    /// desconocido).
+    #[test]
+    fn guardarrail_preguntar_por_defecto() {
+        assert_eq!(Settings::default().guard, GuardMode::Ask);
+        let s: Settings = toml::from_str("theme = \"dark\"").unwrap();
+        assert_eq!(s.guard, GuardMode::Ask);
+        let s: Settings = toml::from_str("guardarrail = \"bloquear\"").unwrap();
+        assert_eq!(s.guard, GuardMode::Block);
+        let s: Settings = toml::from_str("guardarrail = \"desactivado\"").unwrap();
+        assert_eq!(s.guard, GuardMode::Off);
+        let s: Settings = toml::from_str("guardarrail = \"otro\"").unwrap();
+        assert_eq!(s.guard, GuardMode::Ask);
+        let text = toml::to_string_pretty(&Settings::default()).unwrap();
+        assert!(text.contains("guardarrail = \"preguntar\""), "{text}");
+    }
+
+    /// Modo aislado (Fase 3): apagado por defecto y sin límites; ida y vuelta con sus claves en
+    /// español, también en una sesión y en una plantilla.
+    #[test]
+    fn aislamiento_apagado_por_defecto_e_ida_y_vuelta() {
+        let s: Settings = toml::from_str("theme = \"dark\"").unwrap();
+        assert_eq!(s.sandbox, SandboxSettings::default());
+        assert!(!s.sandbox.enabled);
+        let path = tmp("aislamiento");
+        let s = Settings {
+            sandbox: SandboxSettings {
+                enabled: true,
+                memory_mb: 2048,
+                cpu_percent: 50,
+                extra_dirs: vec![r"D:\datos".into()],
+            },
+            sessions: vec![SessionConfig {
+                name: "web".into(),
+                sandbox: Some(r"D:\web".into()),
+                ..SessionConfig::default()
+            }],
+            plantillas: vec![SessionTemplate {
+                name: "aislada".into(),
+                sandbox: true,
+                ..SessionTemplate::default()
+            }],
+            ..Settings::default()
+        };
+        s.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("[aislamiento]") && text.contains("activo = true"),
+            "{text}"
+        );
+        assert!(
+            text.contains("memoria_mb = 2048") && text.contains("cpu_porcentaje = 50"),
+            "{text}"
+        );
+        assert!(
+            text.contains(r"aislada = 'D:\web'") || text.contains(r#"aislada = "D:\\web""#),
+            "{text}"
+        );
+        assert_eq!(Settings::load(&path), s);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     /// Barra lateral (ronda 2): sin las claves nuevas, listas vacías; con ellas, ida y vuelta.

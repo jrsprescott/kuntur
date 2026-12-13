@@ -37,6 +37,9 @@ pub struct AgentSignal {
     pub agent: Option<String>,
     /// Acción actual ("Bash · npm test").
     pub action: Option<String>,
+    /// El usuario acaba de mandarle este prompt (`prompt=`): Kuntur lo marca en la barra de
+    /// desplazamiento. Sin `state`, un prompt implica `working`.
+    pub prompt: Option<String>,
 }
 
 /// Largo máximo de los textos de la señal.
@@ -53,23 +56,28 @@ pub fn parse_7501(payload: &[u8]) -> Option<AgentSignal> {
     let text = String::from_utf8_lossy(payload);
     let rest = text.strip_prefix("7501;")?;
     let mut state = None;
-    let (mut agent, mut action) = (None, None);
+    let (mut agent, mut action, mut prompt) = (None, None, None);
     for (i, field) in rest.split(';').enumerate() {
         match field.split_once('=') {
             Some((k, v)) => match k.trim().to_ascii_lowercase().as_str() {
                 "state" | "estado" => state = SignalState::parse(v),
                 "agent" | "agente" => agent = clean(v).map(|a| a.to_ascii_lowercase()),
                 "action" | "accion" | "acción" => action = clean(v),
+                "prompt" => prompt = clean(v),
                 _ => {}
             },
             None if i == 0 => state = SignalState::parse(field),
             None => {}
         }
     }
+    if state.is_none() && prompt.is_some() {
+        state = Some(SignalState::Working);
+    }
     Some(AgentSignal {
         state: state?,
         agent,
         action,
+        prompt,
     })
 }
 
@@ -93,6 +101,7 @@ mod tests {
                 state: SignalState::Working,
                 agent: Some("claude".into()),
                 action: Some("Bash · npm test".into()),
+                prompt: None,
             }]
         );
         let s = scan(b"\x1b]7501;permission\x1b\\");
@@ -101,6 +110,17 @@ mod tests {
         assert_eq!(scan(b"\x1b]7501;estado=listo\x07")[0].state, SignalState::Done);
         assert_eq!(scan(b"\x1b]7501;esperando\x07")[0].state, SignalState::Waiting);
         assert_eq!(scan(b"\x1b]7501;state=fin\x07")[0].state, SignalState::End);
+    }
+
+    #[test]
+    fn prompt_del_usuario() {
+        let s = scan(b"\x1b]7501;agent=codex;prompt=Arregla el test de login\x07");
+        assert_eq!(s[0].state, SignalState::Working, "un prompt sin estado es trabajar");
+        assert_eq!(s[0].prompt.as_deref(), Some("Arregla el test de login"));
+        assert_eq!(s[0].agent.as_deref(), Some("codex"));
+        let s = scan(b"\x1b]7501;state=working;prompt=hola\x07");
+        assert_eq!(s[0].prompt.as_deref(), Some("hola"));
+        assert_eq!(scan(b"\x1b]7501;working\x07")[0].prompt, None);
     }
 
     #[test]

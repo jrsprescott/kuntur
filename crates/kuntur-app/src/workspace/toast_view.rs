@@ -42,6 +42,8 @@ pub(super) enum ToastIcon {
     Command { failed: bool },
     /// Confirmación corta (visto verde, sin acciones).
     Done,
+    /// Aviso de un script o agente (`kuntur notify`, Fase 3).
+    Bell,
 }
 
 /// Lo que hace un botón del aviso (todos lo cierran).
@@ -57,6 +59,8 @@ pub(super) enum ToastAction {
         session: u64,
         docked: bool,
     },
+    /// Quitar las marcas del modo aislado de las carpetas que ya no se usan (Fase 3).
+    UnmarkIsolated,
     Dismiss,
 }
 
@@ -490,6 +494,7 @@ impl Workspace {
                     self.send_output_to_agent(session, docked, &block, window, cx);
                 }
             }
+            Some(ToastAction::UnmarkIsolated) => self.unmark_isolated(cx),
             Some(ToastAction::Dismiss) | None => {}
         }
         self.schedule_toasts(cx);
@@ -705,6 +710,7 @@ impl Workspace {
             ToastIcon::Agent(agent) => self.agent_badge(agent, TILE, 8.).into_any_element(),
             ToastIcon::Command { failed: true } => solid(c.error, IconName::Close),
             ToastIcon::Command { failed: false } => solid(c.accent, IconName::SquareTerminal),
+            ToastIcon::Bell => solid(c.accent, IconName::Bell),
             ToastIcon::Done => Icon::new(IconName::CircleCheck)
                 .size(px(18.))
                 .text_color(c.ok)

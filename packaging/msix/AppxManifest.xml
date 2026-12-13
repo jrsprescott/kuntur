@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifiesto MSIX de Kuntur (PRUEBA: no se publica ni se firma solo). Lo usa scripts\msix.ps1, que
+  copia este archivo a target\msix\paquete\, pone la versión de Cargo (0.3.2 -> 0.3.2.0) y, si se
+  pasan, -IdentityName / -Publisher / -PublisherDisplayName.
+
+  IDENTIDAD DE EJEMPLO: al reservar el nombre en el Partner Center de la Microsoft Store, reemplazar
+  Identity/@Name, Identity/@Publisher (el "CN=…" que da la Store) y PublisherDisplayName por los de
+  "Identidad del producto" (Product identity). Ver packaging\README.md.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 desktop rescap">
+
+  <Identity
+    Name="EjemploEditor.KunturTerminalIAAgente"
+    Publisher="CN=00000000-0000-0000-0000-000000000000"
+    Version="0.0.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Kuntur Terminal IA Agente</DisplayName>
+    <PublisherDisplayName>Editor de ejemplo</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Terminal ligera para Windows pensada para agentes de IA (Claude Code, Codex, OpenCode).</Description>
+  </Properties>
+
+  <Dependencies>
+    <!-- Windows 10 1809 o posterior (Mica y Mica Alt solo se ven en Windows 11). -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="es-PE" />
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Kuntur" Executable="kuntur.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Kuntur Terminal IA Agente"
+        Description="Terminal ligera para agentes de IA"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="kuntur.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="kuntur.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+    <!-- Los ganchos de Claude Code llaman a kuntur-hook.exe por su nombre: un alias lo pone en el
+         PATH del usuario (%LOCALAPPDATA%\Microsoft\WindowsApps), porque la carpeta del paquete
+         (WindowsApps) no sirve como ruta fija. Cada aplicación tiene un solo alias, así que el gancho
+         va como una segunda aplicación que no aparece en el menú Inicio. -->
+    <Application Id="KunturHook" Executable="kuntur-hook.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Kuntur (gancho de agentes)"
+        Description="Ganchos de Claude Code para Kuntur"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png"
+        AppListEntry="none" />
+      <Extensions>
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="kuntur-hook.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="kuntur-hook.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- Aplicación de escritorio Win32 completa (terminal: abre shells y procesos). -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

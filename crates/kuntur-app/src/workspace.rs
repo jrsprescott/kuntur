@@ -4,31 +4,54 @@
 //! arriba, jerarquía por peso y color de texto, íconos de un solo color, color solo para estado y lo
 //! secundario al pasar el mouse.
 
+mod agent_resume_view;
 mod agents_exact;
 mod audit_view;
 mod block_menu_view;
+mod close_confirm_view;
 mod connections_view;
+mod control_view;
+mod ctrl_tab_view;
+mod diff_notes_view;
 mod dock_view;
 mod files_panel;
+mod folder_color_view;
+mod git_view;
+mod guard_view;
+mod hotkey_view;
 mod image_paste_view;
+mod inbox_view;
 mod local_ai_view;
 mod mcp_view;
 mod menu_keys;
+mod mobile_view;
 mod overview_view;
+mod palette_actions_view;
 mod palette_view;
 mod preview_view;
+mod prompt_editor_view;
+mod prompt_marks_view;
 mod quicklook_view;
+mod reopen_view;
+mod sandbox_view;
 mod sash;
+mod session_note_view;
 mod settings_view;
 mod shell_menu_view;
+mod shortcuts_view;
 mod side_panel;
+mod templates_view;
 mod title_bar;
+mod tmux_view;
 mod toast_view;
 mod transfers_view;
+mod tray_view;
 mod update_view;
 mod usage_card;
 mod usage_view;
 mod welcome_view;
+mod worktree_setup;
+mod worktree_view;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -138,6 +161,8 @@ pub struct Workspace {
     toasts: crate::notify::ToastGate,
     /// Avisos flotantes de la ventana y comandos largos ya vistos (ver `toast_view.rs`).
     toast: toast_view::ToastState,
+    /// Modo aislado para agentes (Fase 3, ver `sandbox_view.rs`).
+    sandbox: sandbox_view::SandboxState,
     /// Panel "Configuración" (ajustes v0.2).
     settings_panel: SettingsPanel,
     /// Marquesina del título de la pestaña activa (ajustes v0.2).
@@ -183,6 +208,46 @@ pub struct Workspace {
     exact: ExactAgents,
     /// Bienvenida de las sesiones nuevas (Ronda 2, ver `welcome_view.rs`).
     welcome: welcome_view::WelcomeState,
+    /// Mejora 7 (2026-12): agentes para reanudar al volver a abrir (ver `agent_resume_view.rs`).
+    resume: agent_resume_view::ResumeState,
+    /// Ctrl+Tab por uso reciente (Fase 1, ver `ctrl_tab_view.rs`).
+    ctrl_tab: ctrl_tab_view::CtrlTabState,
+    /// Avisar antes de cerrar (Fase 1, ver `close_confirm_view.rs`).
+    close_confirm: close_confirm_view::CloseConfirmState,
+    /// Fase 1, mejora 1: estado de git por carpeta y por sesión (caché; ver `git_view.rs`).
+    git: git_view::GitState,
+    /// Guardarraíl de comandos peligrosos (Fase 2): pedidos pendientes y registro.
+    guard: guard_view::GuardState,
+    /// Fase 2: editor de prompt (Ctrl+Shift+G), su historial y la cola de prompts de cada sesión.
+    prompt: prompt_editor_view::PromptState,
+    /// Fase 2: plantillas de sesión (campo en edición; ver `templates_view.rs`).
+    templates: templates_view::TemplatesState,
+    /// Fase 2: bandeja de atención (ver `inbox_view.rs`).
+    inbox: inbox_view::InboxState,
+    /// Fase 2, mejora 9: comentarios en el diff (ver `diff_notes_view.rs`).
+    notes: diff_notes_view::NotesState,
+    /// Fase 2, mejoras 10 y 11: ciclo del worktree y estado del PR (ver `worktree_view.rs`).
+    wt: worktree_view::WtState,
+    /// Fase 3: insignias que ponen los scripts (`kuntur badge`).
+    cli: control_view::CliState,
+    /// Fase 3: atajo global del sistema (terminal desplegable).
+    hotkey: hotkey_view::HotkeyState,
+    /// Fase 3: compatibilidad tmux para los agent teams de Claude Code (ver `tmux_view.rs`).
+    tmux: tmux_view::TmuxState,
+    /// Fase 3: control desde el celular (ver `mobile_view.rs`).
+    mobile: mobile_view::MobileState,
+    /// Fase 3: ícono en la bandeja del sistema y ventana oculta (ver `tray_view.rs`).
+    tray: tray_view::TrayState,
+    /// Fase 3: hoja de atajos (Ctrl+Shift+H, ver `shortcuts_view.rs`).
+    shortcuts: shortcuts_view::ShortcutsState,
+    /// Fase 3: pestañas cerradas para reabrir (Ctrl+Shift+Z, ver `reopen_view.rs`).
+    closed: crate::closed_tabs::ClosedTabs,
+    /// Fase 3: notas por sesión (ver `session_note_view.rs`).
+    session_notes: session_note_view::NoteState,
+    /// Fase 3: selector del color de la carpeta (ver `folder_color_view.rs`).
+    color_pick: folder_color_view::ColorPickState,
+    /// Alto de la ventana en el último dibujo: los paneles flotantes se achican con él (Fase 3).
+    viewport_h: f32,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -231,6 +296,7 @@ impl Workspace {
             settings.language,
             crate::i18n::system_locale().as_deref(),
         ));
+        crate::density::set(settings.density);
         let system_look = crate::system_theme::read();
         let theme_id = settings.theme_for(system_look.light);
         let theme = Self::themed(theme_id, &settings, system_look);
@@ -264,6 +330,7 @@ impl Workspace {
             badges: HashMap::new(),
             toasts: crate::notify::ToastGate::default(),
             toast: toast_view::ToastState::default(),
+            sandbox: sandbox_view::SandboxState::default(),
             settings_panel: SettingsPanel::default(),
             tab_marquee: TabMarquee::default(),
             tab_menu: None,
@@ -288,9 +355,32 @@ impl Workspace {
             record_folders: true,
             exact: ExactAgents::default(),
             welcome: welcome_view::WelcomeState::default(),
+            resume: agent_resume_view::ResumeState::default(),
+            ctrl_tab: ctrl_tab_view::CtrlTabState::default(),
+            close_confirm: close_confirm_view::CloseConfirmState::default(),
+            git: git_view::GitState::default(),
+            guard: guard_view::GuardState::default(),
+            prompt: prompt_editor_view::PromptState::default(),
+            templates: templates_view::TemplatesState::default(),
+            inbox: inbox_view::InboxState::default(),
+            notes: diff_notes_view::NotesState::new(cx),
+            wt: worktree_view::WtState::default(),
+            cli: control_view::CliState::default(),
+            hotkey: hotkey_view::HotkeyState::default(),
+            tmux: tmux_view::TmuxState::default(),
+            mobile: mobile_view::MobileState::default(),
+            tray: tray_view::TrayState::default(),
+            shortcuts: shortcuts_view::ShortcutsState::default(),
+            closed: crate::closed_tabs::ClosedTabs::default(),
+            session_notes: session_note_view::NoteState::new(cx),
+            color_pick: folder_color_view::ColorPickState::default(),
+            viewport_h: f32::from(window.viewport_size().height),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
+                if !this.window_active {
+                    this.ctrl_tab_blur(cx);
+                }
                 this.clear_visible_badge();
                 cx.notify();
             }),
@@ -315,6 +405,10 @@ impl Workspace {
         this.codex_limits = this.limits_log.latest(AgentKind::Codex).cloned();
         this.exact.claude_limits = this.limits_log.latest(AgentKind::ClaudeCode).cloned();
         this.start_exact(window, cx);
+        // Fase 3: `TMUX` y `tmux` en el PATH de las terminales (antes de abrirlas).
+        this.start_tmux(window, cx);
+        // Fase 1: el × de la ventana y Alt+F4 preguntan antes si hay algo en marcha.
+        Self::watch_window_close(window, cx);
 
         // Prueba de humo: n sesiones sin tocar la configuración guardada.
         let smoke_sessions = std::env::var("KUNTUR_SMOKE_SESSIONS")
@@ -339,8 +433,13 @@ impl Workspace {
                         e.value.manual_name = s.manual_name;
                     }
                     this.mcp_restore_last(&s);
+                    this.inbox_restore(&s);
+                    if let Some(id) = this.sessions.active_id() {
+                        this.restore_note(id, &s);
+                    }
                     continue;
                 }
+                this.sandbox_restore(&s);
                 this.add_session(Some(s.name.clone()), s.shell.clone(), s.dock_ratio, window, cx);
                 // Ajustes v0.2: los config.toml anteriores no guardaban si el nombre se puso a mano.
                 let manual = s.manual_name || !crate::sessions::is_default_name(&s.name);
@@ -349,14 +448,21 @@ impl Workspace {
                 {
                     e.value.manual_name = manual;
                 }
+                if let Some(id) = this.sessions.active_id() {
+                    this.restore_resume(id, &s);
+                    this.restore_note(id, &s);
+                }
                 this.mcp_restore_last(&s);
+                this.inbox_restore(&s);
             }
             if this.sessions.is_empty() {
                 this.add_session(None, None, None, window, cx);
-                // Sin sesiones guardadas, la primera es nueva: con bienvenida.
-                if let Some(id) = this.sessions.active_id() {
-                    this.open_welcome(id, cx);
-                }
+            }
+            // Al arrancar, la bienvenida se ve en las sesiones locales (nuevas o restauradas: todas
+            // empiezan con un shell limpio); `open_welcome` deja fuera las remotas.
+            let ids: Vec<u64> = this.sessions.iter().map(|e| e.id).collect();
+            for id in ids {
+                this.open_welcome(id, cx);
             }
         }
         // Prueba de humo: bienvenida en la primera sesión (con carpetas recientes SINTÉTICAS, ver
@@ -364,6 +470,19 @@ impl Workspace {
         let smoke_welcome = std::env::var_os("KUNTUR_SMOKE_WELCOME").is_some();
         let first_id = this.sessions.iter().next().map(|e| e.id);
         if smoke_welcome && let Some(id) = first_id {
+            // Favoritas SINTÉTICAS (`KUNTUR_SMOKE_FAVORITES`) y sin las recientes guardadas: la
+            // captura nunca muestra las carpetas del usuario, y nada se guarda.
+            this.config_path = None;
+            this.record_folders = false;
+            this.settings.recent_folders.clear();
+            this.settings.favorite_folders = std::env::var("KUNTUR_SMOKE_FAVORITES")
+                .map(|v| {
+                    v.split(';')
+                        .filter(|p| !p.trim().is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
             this.open_welcome(id, cx);
         }
 
@@ -411,6 +530,10 @@ impl Workspace {
         // los comandos (así se ven los recientes y las miniaturas).
         let after_commands = Duration::from_millis(2_500 + 600 * smoke_commands + 1_500);
         Self::smoke_palette(after_commands, window, cx);
+        // Fase 2: paleta con su panel de acciones (Ctrl+K), plantillas y bandeja (datos sintéticos).
+        this.smoke_palette_actions(after_commands, window, cx);
+        this.smoke_templates(window, cx);
+        this.smoke_inbox(window, cx);
         Self::smoke_overview(after_commands, window, cx);
 
         // Prueba de humo: menú del clic derecho de la pestaña activa.
@@ -449,6 +572,11 @@ impl Workspace {
                 this.settings.collapsed_sections = keys.split(',').map(str::to_string).collect();
             }
         }
+        // Prueba de humo: estado de git con repositorios SINTÉTICOS (`KUNTUR_SMOKE_GIT`).
+        this.smoke_git(cx);
+        // Fase 2: PR inventados y acciones del worktree para las capturas.
+        this.smoke_worktree();
+        Self::smoke_wt_actions(window, cx);
 
         // Prueba de humo: vista de uso abierta con datos SINTÉTICOS (nunca el historial real) y el
         // período pedido ("hoy", "7", "30", "ano", "todo").
@@ -509,8 +637,28 @@ impl Workspace {
         this.smoke_local_ai(cx);
         // Avisos flotantes de ejemplo para las capturas.
         this.smoke_toasts(cx);
+        // Mejoras 6 y 7 (2026-12): ofertas de reanudar y vista previa de un prompt (sintéticas).
+        this.smoke_resume(cx);
+        Self::smoke_prompt_hover(window, cx);
+        // Fase 1: ventanita de Ctrl+Tab y diálogo de cierre para las capturas.
+        this.smoke_ctrl_tab(window, cx);
+        this.smoke_close_confirm(window, cx);
+        // Fase 2: editor de prompt y cola de prompts (texto y estado SINTÉTICOS).
+        this.smoke_prompt_editor(window, cx);
+        // Fase 3: control desde el celular en 127.0.0.1 para las capturas.
+        this.smoke_mobile(cx);
+        // Fase 3: sesión aislada (carpeta SINTÉTICA) para la captura del candado.
+        this.smoke_sandbox(window, cx);
+        // Fase 3: bandeja del sistema, notas, colores y hoja de atajos (datos SINTÉTICOS).
+        this.smoke_tray(window, cx);
+        this.sync_tray(window, cx);
+        this.smoke_session_notes(window, cx);
+        this.smoke_colors(cx);
+        this.smoke_shortcuts(window, cx);
         // Ajustes v0.2: buscar versiones nuevas (10 s después de abrir y cada 24 h).
         this.start_updates(cx);
+        // Fase 3: atajo global del sistema (apagado por defecto).
+        this.apply_global_hotkey(window, cx);
         // Punto 5: los shells instalados, para "+" y la paleta.
         Self::detect_shells(cx);
         this
@@ -582,6 +730,9 @@ impl Workspace {
         self.busy = sample.busy;
         self.ram = sample.ram;
         self.poll_exact(cx);
+        self.sync_resume(cx);
+        // Fase 2: la cola de prompts mira el estado exacto (OSC 7501) de esta lectura.
+        self.flush_prompt_queues(cx);
         if let Some(slow) = slow {
             self.installed = slow.installed;
             self.apply_local_ai(slow.local);
@@ -591,6 +742,14 @@ impl Workspace {
         self.check_long_commands(cx);
         self.note_recent_folder(cx);
         self.prune_welcome(cx);
+        self.git_on_sample(cx);
+        self.inbox_on_sample(cx);
+        self.wt_on_sample(cx);
+        self.wt_check_gh(cx);
+        // Fase 3: insignias de la CLI de pestañas cerradas o de procesos que terminaron.
+        self.prune_cli_badges(cx);
+        // Fase 3: el celular ve el estado nuevo (solo si cambió algo).
+        self.mobile_publish(cx);
         self.sync_files(false, cx);
         // Ajustes v0.2: barra del agente (imágenes) de cada terminal.
         self.sync_image_bars(cx);
@@ -833,6 +992,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let opts = Self::pane_options(shell.as_deref(), self.exact.next_session_dir.clone());
+        // Fase 3: la sesión aislada envuelve su shell con `kuntur-hook.exe aislar`.
+        let (opts, isolated) = self.sandbox_prepare(opts, cx);
         let name = name.unwrap_or_else(|| {
             let existing: Vec<&str> = self.sessions.iter().map(|e| e.name.as_str()).collect();
             next_default_name(&crate::sessions::shell_label(shell.as_deref()), &existing)
@@ -861,6 +1022,7 @@ impl Workspace {
             },
         );
         self.mcp_new_session(id);
+        self.sandbox_register(id, isolated);
         cx.notify();
     }
 
@@ -889,11 +1051,18 @@ impl Workspace {
 
     /// Cierra la sesión (su PTY y el de su acoplada terminan al soltar las vistas). Cerrar la última cierra la ventana.
     fn close_session(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.successor_after_close(id);
+        // Fase 3: para reabrirla con Ctrl+Shift+Z.
+        self.remember_closed(id, cx);
         if self.sessions.close(id).is_none() {
             return;
         }
+        self.forget_note(id);
+        self.forget_closed_tab(id, next);
         self.badges.remove(&id);
+        self.inbox_forget(id);
         self.mcp_close_session(id);
+        self.sandbox_closed(id, cx);
         self.persist();
         if self.sessions.is_empty() {
             window.remove_window();
@@ -1254,6 +1423,8 @@ impl Workspace {
         self.settings.sessions = self
             .sessions
             .iter()
+            // Fase 3: las pestañas de los compañeros de un equipo no se restauran.
+            .filter(|e| self.teammate_leader(e.id).is_none())
             .map(|e| {
                 let (mcp, profile) = self.mcp_saved(e.id);
                 SessionConfig {
@@ -1265,6 +1436,10 @@ impl Workspace {
                     mcp,
                     profile,
                     manual_name: e.value.manual_name,
+                    note: self.note_saved(e.id),
+                    inbox: self.inbox_saved(e.id),
+                    sandbox: self.sandbox_saved(e.id),
+                    agent: self.resume_saved(e.id),
                 }
             })
             .collect();
@@ -1285,12 +1460,12 @@ impl Workspace {
         self.mcp.open = false;
         self.settings_panel.open = false;
         self.overview = None;
+        self.inbox.open = false;
         let recent = self.palette_recent(cx);
-        self.palette = Some(
-            PaletteState::with_agents(agents)
-                .with_shells(self.shell_items())
-                .with_recent(recent),
-        );
+        let state = PaletteState::with_agents(agents)
+            .with_shells(self.shell_items())
+            .with_recent(recent);
+        self.palette = Some(self.with_palette_extras(state, cx));
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -1326,6 +1501,10 @@ impl Workspace {
             PaletteAction::LaunchInWorktree(i) => self.palette.as_ref().and_then(|p| p.agents.get(i).cloned()),
             _ => None,
         };
+        let isolated_agent = match action {
+            PaletteAction::LaunchIsolated(i) => self.palette.as_ref().and_then(|p| p.agents.get(i).cloned()),
+            _ => None,
+        };
         let shell = match action {
             PaletteAction::NewSessionWith(i) => self.palette.as_ref().and_then(|p| p.shells.get(i).cloned()),
             _ => None,
@@ -1340,7 +1519,7 @@ impl Workspace {
             }
             PaletteAction::CloseSession => {
                 if let Some(id) = self.sessions.active_id() {
-                    self.close_session(id, window, cx);
+                    self.request_close_session(id, window, cx);
                 }
             }
             PaletteAction::NextSession => self.cycle(true, window, cx),
@@ -1384,6 +1563,12 @@ impl Workspace {
                     self.launch_in_worktree(&id, window, cx);
                 }
             }
+            PaletteAction::LaunchIsolated(_) => {
+                if let Some(id) = isolated_agent {
+                    self.launch_isolated(&id, window, cx);
+                }
+            }
+            PaletteAction::UnmarkIsolated => self.unmark_isolated(cx),
             PaletteAction::SendSelectionToDock => self.send_selection_to_dock(window, cx),
             PaletteAction::FindInOutput => {
                 if let Some(view) = self.sessions.active_id().and_then(|id| self.focus_target(id)) {
@@ -1408,6 +1593,12 @@ impl Workspace {
             PaletteAction::Overview => self.open_overview(window, cx),
             PaletteAction::ServeFolder => self.serve_folder(window, cx),
             PaletteAction::StopWebServers => self.stop_web_servers(cx),
+            PaletteAction::Inbox => self.open_inbox(window, cx),
+            PaletteAction::SaveTemplate => self.save_active_as_template(cx),
+            PaletteAction::EditTemplates => {
+                self.open_settings(Some(settings_view::Row::Templates), window, cx);
+            }
+            PaletteAction::OpenTemplate(i) => self.open_template(i, window, cx),
             PaletteAction::RenameSession => {}
         }
     }
@@ -1429,6 +1620,12 @@ impl Workspace {
 
     /// Teclado con la paleta abierta: todo se queda en el campo (nada llega a la terminal).
     fn on_palette_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Fase 2: Ctrl+K, el panel de acciones y los atajos del elemento elegido.
+        if self.palette_item_key(ev, window, cx) {
+            self.scroll_palette_to_selection();
+            cx.notify();
+            return;
+        }
         let Some(p) = self.palette.as_mut() else {
             return;
         };
@@ -1485,6 +1682,18 @@ impl Workspace {
 
     /// Atajos de Kuntur. Se capturan antes que la terminal: con Ctrl+Shift no chocan con el shell.
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Fase 1: diálogo de cierre y ventanita de Ctrl+Tab (y los números de las pestañas).
+        if self.close_confirm_key(ev, window, cx)
+            || self.ctrl_tab_key(ev, window, cx)
+            || self.wt_confirm_key(ev, window, cx)
+            || self.notes_key(ev, window, cx)
+            || self.color_pick_key(ev, cx)
+            || self.session_note_key(ev, window, cx)
+            || self.shortcuts_key(ev, window, cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
         if self.palette.is_some() {
             self.on_palette_key(ev, window, cx);
             cx.stop_propagation();
@@ -1492,6 +1701,10 @@ impl Workspace {
         }
         if self.overview.is_some() {
             self.on_overview_key(ev, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.inbox_key(ev, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -1531,6 +1744,11 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
+        // Fase 2: editor de prompt con el foco (Alt+Enter encola, Ctrl+Shift+G lo cierra).
+        if self.prompt_editor_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let m = ev.keystroke.modifiers;
         // F8: Esc cierra el menú de enlaces; sin menú sigue a la terminal (y al autocompletado, F9).
         if ev.keystroke.key == "escape" && !m.modified() && (self.close_link_menu(cx) || self.close_block_menu(cx)) {
@@ -1564,31 +1782,40 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
+        // Fase 3: hoja de atajos (Ctrl+Shift+H).
+        if shortcuts_view::is_sheet_key(ev) {
+            self.toggle_shortcuts(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if !m.control || m.alt || m.platform {
             return;
         }
         let key = ev.keystroke.key.to_ascii_lowercase();
         match (m.shift, key.as_str()) {
             (true, "t") => self.new_session_welcome(None, window, cx),
+            (true, "z") => self.reopen_closed(window, cx),
             (true, "w") => {
                 if let Some(id) = self.sessions.active_id() {
-                    self.close_session(id, window, cx);
+                    self.request_close_session(id, window, cx);
                 }
             }
             // Cambiar de lugar la pestaña activa (como en el navegador o VS Code).
             (true, "pageup") => self.shift_active_session(-1, cx),
             (true, "pagedown") => self.shift_active_session(1, cx),
-            (false, "tab") => self.cycle(true, window, cx),
-            (true, "tab") => self.cycle(false, window, cx),
+            (false, "tab") => self.ctrl_tab(false, window, cx),
+            (true, "tab") => self.ctrl_tab(true, window, cx),
             (true, "b") => self.toggle_sidebar(cx),
             (true, "e") => self.toggle_files(cx),
             (true, "p") => self.toggle_palette(window, cx),
             (true, "space") => self.toggle_overview(window, cx),
+            (true, "i") => self.toggle_inbox(window, cx),
             (true, "u") => self.toggle_usage(window, cx),
             (true, "a") => self.toggle_audit(window, cx),
             (true, "o") => self.toggle_connections(window, cx),
             (true, "m") => self.toggle_mcp(window, cx),
             (true, "r") => self.reconnect_active(cx),
+            (true, "g") => self.toggle_prompt_editor(window, cx),
             (false, ",") => self.toggle_settings(None, window, cx),
             (_, "=" | "+") => self.set_font_size(self.settings.font_size + FONT_STEP, cx),
             (false, "-") => self.set_font_size(self.settings.font_size - FONT_STEP, cx),
@@ -1720,6 +1947,9 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.viewport_h = f32::from(window.viewport_size().height);
+        self.note_recent_tab();
+        self.inbox_note_active();
         self.sync_taskbar(window, cx);
         let c = self.colors.clone();
         self.update_marquee(window, cx);
@@ -1736,13 +1966,26 @@ impl Render for Workspace {
         let tab_menu = self.render_tab_menu(cx);
         let shell_menu = self.render_shell_menu(cx);
         let toasts = self.render_toasts(cx);
+        let ctrl_tab = self.render_ctrl_tab(cx);
+        let close_confirm = self.render_close_confirm(cx);
+        let inbox = self.render_inbox(cx);
+        let wt_confirm = self.render_wt_confirm(cx);
+        let shortcuts = self.render_shortcuts(cx);
+        let color_pick = self.render_color_pick(cx);
         self.sync_web_visibility(cx);
         // Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
         let keyboard_taken = self.palette.is_some()
             || self.overview.is_some()
             || self.connections.open
             || self.mcp.open
-            || self.settings_panel.open;
+            || self.settings_panel.open
+            || self.inbox.open
+            || self.close_confirm.is_open()
+            || self.wt.confirm_open()
+            || self.notes.editing()
+            || self.shortcuts.open
+            || self.session_notes.editing()
+            || self.color_pick.is_open();
         if let Some(kb) = cx.try_global::<crate::terminal_view::TerminalKeyboard>()
             && kb.blocked != keyboard_taken
         {
@@ -1756,6 +1999,7 @@ impl Render for Workspace {
             .font_family(self.ui_font.clone())
             .text_size(px(UI_TEXT))
             .capture_key_down(cx.listener(Self::on_key))
+            .on_modifiers_changed(cx.listener(Self::on_ctrl_modifiers))
             // Soltar el separador de la acoplada: se guarda su alto.
             .on_drop(cx.listener(|this, _: &DockDrag, _, cx| {
                 this.persist();
@@ -1805,6 +2049,7 @@ impl Render for Workspace {
                     ),
             )
             .children(palette)
+            .children(inbox)
             .children(overview)
             .children(self.render_exact_overlay(cx))
             .children(connections)
@@ -1818,6 +2063,11 @@ impl Render for Workspace {
             .children(tab_menu)
             .children(shell_menu)
             .children(toasts)
+            .children(ctrl_tab)
+            .children(close_confirm)
+            .children(wt_confirm)
+            .children(shortcuts)
+            .children(color_pick)
     }
 }
 

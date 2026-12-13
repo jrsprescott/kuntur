@@ -15,6 +15,11 @@ use serde_json::Value;
 pub const MAX_MESSAGE: usize = 16 * 1024;
 /// Largo máximo del resumen de una herramienta ("Bash · npm test").
 pub const MAX_DETAIL: usize = 160;
+/// Largo máximo del comienzo del prompt del usuario que se reenvía (vista previa de su marca en la
+/// barra de desplazamiento; Kuntur lo guarda solo en memoria).
+pub const MAX_PROMPT: usize = 600;
+/// Largo máximo del id de la sesión de Claude Code que se reenvía (es un UUID).
+pub const MAX_CHAT_ID: usize = 128;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -89,6 +94,88 @@ pub struct HookEvent {
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<StatusLimits>,
+    /// Id de la sesión (chat) del agente, para reanudarla (`claude --resume <id>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// Carpeta del agente (en `SessionStart` y `UserPromptSubmit`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// Comienzo del prompt del usuario (`UserPromptSubmit`), recortado a [`MAX_PROMPT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// Id de la llamada a la herramienta (`tool_use_id` de `PreToolUse`): une el aviso de la
+    /// Auditoría con el comando del historial del agente.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_use: Option<String>,
+    /// Pedido de confirmación del guardarraíl (comando peligroso): el gancho espera la respuesta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard: Option<GuardAsk>,
+}
+
+/// Largo máximo del comando que viaja en un pedido del guardarraíl.
+pub const MAX_GUARD_COMMAND: usize = 2_000;
+
+/// Pedido del guardarraíl: el comando, el motivo y el pipe donde el gancho espera la respuesta.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuardAsk {
+    /// Pipe del gancho (`\\.\pipe\kuntur-guard-…`) donde Kuntur escribe la [`GuardReply`].
+    pub reply: String,
+    /// Motivo en español ("Borra fuera de la carpeta de la sesión: …").
+    pub reason: String,
+    /// El comando completo (recortado a [`MAX_GUARD_COMMAND`]).
+    pub command: String,
+    /// Herramienta (`Bash` / `PowerShell`).
+    #[serde(default)]
+    pub tool: String,
+    /// Carpeta del agente.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+}
+
+/// Respuesta de Kuntur a un [`GuardAsk`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuardReply {
+    /// "Permitir una vez": el gancho no objeta (el agente sigue con sus propios permisos).
+    Allow,
+    /// "Denegar": el gancho le responde `deny` a Claude Code con el motivo.
+    Deny,
+    /// El guardarraíl está apagado en Kuntur: como si no hubiera preguntado.
+    Pass,
+}
+
+impl GuardReply {
+    pub fn encode(self) -> &'static [u8] {
+        match self {
+            GuardReply::Allow => b"allow\n",
+            GuardReply::Deny => b"deny\n",
+            GuardReply::Pass => b"pass\n",
+        }
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        match std::str::from_utf8(bytes).ok()?.trim() {
+            "allow" => Some(GuardReply::Allow),
+            "deny" => Some(GuardReply::Deny),
+            "pass" => Some(GuardReply::Pass),
+            _ => None,
+        }
+    }
+}
+
+/// Salida JSON del gancho `PreToolUse` que rechaza la herramienta (`permissionDecision: deny`); el
+/// motivo lo lee el agente.
+pub fn deny_output(reason: &str) -> String {
+    serde_json::json!({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": format!(
+                "Kuntur (guardarraíl de comandos peligrosos): el usuario rechazó este comando. Motivo: {reason}. \
+                 No lo vuelvas a intentar de otra forma; pregúntale al usuario qué hacer."
+            ),
+        }
+    })
+    .to_string()
 }
 
 /// Microsegundos Unix de ahora.
@@ -201,6 +288,12 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
         EventKind::Notification => text(input, "message").map(|m| clip(&m, MAX_DETAIL)),
         _ => None,
     };
+    let cwd = matches!(kind, EventKind::SessionStart | EventKind::Prompt)
+        .then(|| text(input, "cwd"))
+        .flatten();
+    let prompt = (kind == EventKind::Prompt)
+        .then(|| text(input, "prompt").map(|p| clip(&p, MAX_PROMPT)))
+        .flatten();
     Some(HookEvent {
         pane: pane.to_string(),
         kind,
@@ -213,6 +306,13 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
         notification: text(input, "notification_type"),
         message,
         limits: None,
+        chat: text(input, "session_id").filter(|s| s.len() <= MAX_CHAT_ID),
+        cwd,
+        prompt,
+        tool_use: (kind == EventKind::PreTool)
+            .then(|| text(input, "tool_use_id").filter(|s| s.len() <= MAX_CHAT_ID))
+            .flatten(),
+        guard: None,
     })
 }
 
@@ -361,8 +461,35 @@ mod tests {
         bytes.extend(b"basura que no es json\n\n");
         bytes.extend(b.encode());
         assert_eq!(decode(&bytes), vec![a, b]);
-        // El texto del usuario no viaja.
-        assert!(!String::from_utf8_lossy(&decode(&bytes)[0].encode()).contains("hola"));
+    }
+
+    #[test]
+    fn prompt_chat_y_carpeta_para_marcas_y_reanudar() {
+        let p = from_claude(
+            &json!({"hook_event_name": "UserPromptSubmit", "session_id": "0b5c-11",
+                    "cwd": "C:\\proy", "prompt": "Arregla el test"}),
+            "k1",
+        )
+        .unwrap();
+        assert_eq!(p.kind, EventKind::Prompt);
+        assert_eq!(p.prompt.as_deref(), Some("Arregla el test"));
+        assert_eq!(p.chat.as_deref(), Some("0b5c-11"));
+        assert_eq!(p.cwd.as_deref(), Some("C:\\proy"));
+        // Solo el comienzo del prompt viaja.
+        let largo = "x".repeat(5_000);
+        let p = from_claude(&json!({"hook_event_name": "UserPromptSubmit", "prompt": largo}), "k").unwrap();
+        assert!(p.prompt.unwrap().len() <= MAX_PROMPT + 3);
+        // Ni el prompt ni la carpeta van en los demás eventos.
+        let t = from_claude(
+            &json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "C:\\x", "prompt": "no",
+                    "tool_name": "Read", "tool_input": {"file_path": "a.rs"}}),
+            "k",
+        )
+        .unwrap();
+        assert_eq!((t.prompt, t.cwd, t.chat.as_deref()), (None, None, Some("s")));
+        // Un evento viejo (sin estos campos) se sigue leyendo.
+        let viejo = decode(br#"{"pane":"k","kind":"prompt","ts":1}"#);
+        assert_eq!(viejo[0].prompt, None);
     }
 
     #[test]
@@ -387,6 +514,43 @@ mod tests {
         let sin = json!({"model": {"display_name": "Sonnet"}});
         assert!(from_statusline(&sin, "k").is_none());
         assert_eq!(statusline_text(&sin), "Sonnet");
+    }
+
+    #[test]
+    fn guardarrail_respuestas_y_salida_de_rechazo() {
+        for r in [GuardReply::Allow, GuardReply::Deny, GuardReply::Pass] {
+            assert_eq!(GuardReply::decode(r.encode()), Some(r));
+        }
+        assert_eq!(GuardReply::decode(b"otra cosa"), None);
+        assert_eq!(GuardReply::decode(&[0xff, 0xfe]), None);
+        let out: Value = serde_json::from_str(&deny_output("Borra la raíz de la unidad C:\\")).unwrap();
+        let h = &out["hookSpecificOutput"];
+        assert_eq!(h["hookEventName"], "PreToolUse");
+        assert_eq!(h["permissionDecision"], "deny");
+        assert!(h["permissionDecisionReason"].as_str().unwrap().contains("raíz"));
+        // El pedido viaja en el evento y vuelve igual.
+        let mut e = from_claude(
+            &json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "toolu_9",
+                    "tool_input": {"command": "rm -rf /"}}),
+            "k",
+        )
+        .unwrap();
+        assert_eq!(e.tool_use.as_deref(), Some("toolu_9"));
+        e.guard = Some(GuardAsk {
+            reply: r"\\.\pipe\kuntur-guard-1-2".into(),
+            reason: "Borra la raíz".into(),
+            command: "rm -rf /".into(),
+            tool: "Bash".into(),
+            cwd: None,
+        });
+        assert_eq!(decode(&e.encode()), vec![e]);
+        // Fuera de PreToolUse no viaja el id.
+        let p = from_claude(
+            &json!({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_use_id": "toolu_9"}),
+            "k",
+        )
+        .unwrap();
+        assert_eq!(p.tool_use, None);
     }
 
     #[test]

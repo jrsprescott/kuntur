@@ -34,9 +34,10 @@ fn fold_label(fold: Option<BlockFold>) -> Option<&'static str> {
 }
 
 /// Mensaje para el agente: el comando, su código y la salida (las últimas líneas) en un bloque de
-/// código de Markdown.
+/// código de Markdown. Fase 2: con los secretos ocultos (claves de API, tokens, contraseñas).
 pub(super) fn agent_message(text: &BlockText) -> String {
-    let lines: Vec<&str> = text.output.lines().collect();
+    let output = kuntur_audit::redact::redact_text(&text.output);
+    let lines: Vec<&str> = output.lines().collect();
     let skipped = lines.len().saturating_sub(MAX_OUTPUT_LINES);
     let output = lines[skipped..].join("\n");
     // Una cerca más larga que cualquier ``` de la salida.
@@ -48,7 +49,8 @@ pub(super) fn agent_message(text: &BlockText) -> String {
         Some(code) => format!(" ({}: {code})", t(T::BlockExitCode)),
         None => String::new(),
     };
-    let mut msg = format!("{} `{}`{exit}:\n", t(T::BlockOutputOf), text.command.trim());
+    let command = kuntur_audit::redact::redact_text(text.command.trim());
+    let mut msg = format!("{} `{command}`{exit}:\n", t(T::BlockOutputOf));
     if skipped > 0 {
         let _ = writeln!(msg, "({skipped} {})", t(T::BlockLinesOmitted));
     }
@@ -212,10 +214,7 @@ impl Workspace {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.command.clone()));
                 self.show_toast(super::toast_view::Toast::confirm(t(T::ToastCommandCopied)), cx);
             }
-            BlockAction::CopyOutput => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.output.clone()));
-                self.show_toast(super::toast_view::Toast::confirm(t(T::ToastOutputCopied)), cx);
-            }
+            BlockAction::CopyOutput => self.copy_output(&text.output, cx),
             BlockAction::SendToAgent => {
                 self.send_output_to_agent(session, docked, text, window, cx);
                 return;
@@ -237,6 +236,18 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Copia la salida de un comando con los secretos ocultos (Fase 2); el aviso dice cuántos.
+    fn copy_output(&mut self, output: &str, cx: &mut Context<Self>) {
+        let (clean, hidden) = kuntur_audit::redact::redact(output);
+        cx.write_to_clipboard(ClipboardItem::new_string(clean.into_owned()));
+        let toast = if hidden > 0 {
+            format!("{} · {hidden} {}", t(T::ToastOutputCopied), t(T::SecretsHidden))
+        } else {
+            t(T::ToastOutputCopied).to_string()
+        };
+        self.show_toast(super::toast_view::Toast::confirm(toast), cx);
+    }
+
     /// Terminal con el teclado en la sesión activa (principal o acoplada) y su ranura.
     fn focused_terminal(&self) -> Option<(u64, bool, Entity<TerminalView>)> {
         let id = self.sessions.active_id()?;
@@ -250,10 +261,7 @@ impl Workspace {
             .focused_terminal()
             .and_then(|(_, _, v)| v.read(cx).last_block_text());
         match text {
-            Some(text) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.output));
-                self.show_toast(super::toast_view::Toast::confirm(t(T::ToastOutputCopied)), cx);
-            }
+            Some(text) => self.copy_output(&text.output, cx),
             None => self.show_notice(t(T::BlockNone), cx),
         }
     }
@@ -412,6 +420,22 @@ mod tests {
             msg.ends_with("```raro```\n````\n"),
             "la cerca es más larga que la de adentro"
         );
+    }
+
+    /// Fase 2: lo que se le pasa al agente no lleva secretos (ni en la salida ni en el comando).
+    #[test]
+    fn el_mensaje_al_agente_oculta_secretos() {
+        i18n::set(Lang::Es);
+        let text = BlockText {
+            command: "psql postgres://admin:clave-secreta@db/x".into(),
+            output: concat!("token: ", "gh", "p_EJEMPLOfalsoNOesUNtoken0123456789abcd\nlisto").into(),
+            exit: Some(0),
+            duration: None,
+        };
+        let msg = agent_message(&text);
+        assert!(!msg.contains("clave-secreta") && !msg.contains("EJEMPLOfalso"), "{msg}");
+        assert!(msg.contains("admin:…[oculto]@db/x"), "{msg}");
+        assert!(msg.contains("ghp_…[oculto]\nlisto"), "{msg}");
     }
 
     /// "Pedir ayuda a …": el mismo mensaje que "Enviar la salida", con la pregunta al final.

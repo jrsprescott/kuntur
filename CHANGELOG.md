@@ -6,6 +6,183 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.4.0] — Bienvenida al abrir, favoritas aparte y mejoras para agentes en tres fases
+
+### Added
+- **Local CLI / API:** `kuntur-hook.exe` gains subcommands to drive Kuntur from scripts and agents over its
+  existing named pipe: `new-session [--dir] [--shell] [--agent]` (shell and agent only among the ones Kuntur
+  knows), `send --session N TEXT` (writes into that tab's terminal **without Enter** unless `--enter`; control
+  characters are stripped and, without bracketed paste, line breaks become spaces), `notify [--title] MESSAGE`
+  (in-app notice), `badge --text T --color C [--pid P]` (a chip on the calling tab that goes away when that
+  process exits; `--clear` removes it) and `list` (open sessions as JSON). Every terminal gets `KUNTUR_CLI` with
+  the path of `kuntur-hook.exe`. Requests are size-checked, replies only go to `kuntur-cli-*` pipes, and the pipe
+  now only admits the current user and SYSTEM (the default DACL also gave read access to Everyone). See
+  `docs/cli.md`.
+- **Global drop-down hotkey ("Quake mode"):** Settings → Terminal → "Atajo global" (`atajo_global`: `desactivado`
+  by default, `win_acento`, `ctrl_alt_acento`) registers a system-wide hotkey (Win or Ctrl+Alt + the key below
+  Esc; if Win is taken it falls back to Ctrl+Alt) that brings Kuntur to the front even when minimized, or
+  minimizes it when it already has focus. "Desplegable desde arriba" (`atajo_global_desplegable`) places it at the
+  top of the mouse's screen, full width and 45 % tall. A dedicated thread waits in `GetMessageW` (no polling).
+- **Claude Code agent teams in split "panes" on Windows:** new `kuntur-tmux.exe`, a minimal tmux that Kuntur puts
+  first on the `PATH` of its terminals as `tmux.exe`, with `TMUX` / `TMUX_PANE` set, when Settings → Agents →
+  "Compatibilidad tmux para agent teams" (`compatibilidad_tmux`, off by default) is on. Claude Code then opens each
+  teammate with `split-window`, which in Kuntur becomes a new tab grouped right after the lead's tab and indented
+  under it in the sidebar; `send-keys`, `list-panes`, `kill-pane`, `select-pane -T`, `display-message -p`,
+  `has-session` and `-V` work, and cosmetic commands (`select-layout`, `resize-pane`, `set-option`…) are accepted as
+  no-ops. `send-keys` and `kill-pane` only touch teammate tabs. Teammate tabs are not restored on restart. The MSI
+  installs `kuntur-tmux.exe` and `tmux\tmux.exe`. Limitations in `docs/agent-teams.md`.
+- **Phone control (local network only, optional):** Settings → Agents → "Control desde el celular" starts a tiny
+  HTTP server (`kuntur-remote`) on the PC's private LAN IP and shows a QR code with a one-time pairing token; the
+  phone gets an `HttpOnly`, `SameSite=Strict` session cookie. The lightweight page (static HTML/JS, no frameworks)
+  shows each agent's state and last message, answers Allow / Deny to permission prompts and guardrail requests,
+  and sends a short text to a session that is waiting — nothing else. Host and Origin checks, size, rate and
+  connection limits, IP blocking after failed attempts, long-poll updates (no polling), and it turns itself off
+  after N idle hours (`control_movil_horas`, 2 by default). The switch is never saved. Risks in
+  `docs/control-movil.md`.
+- **Isolated mode for agents (experimental, off by default):** Settings → Terminal → "Modo aislado para agentes"
+  (`[aislamiento] activo = true`) adds "Agentes: abrir … aislado" to the palette, and templates get
+  `aislada = true`. The session's shell runs through `kuntur-hook.exe aislar` at Windows **low integrity**: the
+  agent and every child (node, git, PowerShell, MCP servers) can only write to the project folder, the agents'
+  config folders (`~/.claude`, `~/.codex`, OpenCode's) and a temp folder in `LocalLow`; writes anywhere else in
+  the user's disk are denied by Windows. The tab shows a lock. The process tree runs in a Job Object that is
+  killed with the session, with optional memory (1/2/4 GB) and CPU (25/50/75 %) caps. Allowed folders get an
+  inheritable low-integrity label (never a drive root, the home folder itself or system folders); closing the
+  last isolated session of a folder, turning the mode off, or "Aislamiento: quitar las marcas de las carpetas"
+  offers to remove them. Claude Code and OpenCode were tested working isolated (Codex was not installed to
+  test). It does not restrict reading or network access. Details in `docs/sandbox.md`. Kuntur's hook pipe now
+  carries a low-integrity label so isolated agents' hooks still reach it.
+- **Sessions survive closing the window (system tray):** Settings → Terminal → "Al cerrar la ventana" (`al_cerrar_ventana`:
+  `salir` by default, or `bandeja`). In tray mode the window's × and Alt+F4 hide the window instead of closing it:
+  shells, agents and agent notifications keep running, and nothing is drawn while hidden. A notification-area icon
+  brings it back (double-click or "Mostrar Kuntur"); its "Salir" goes through the close warning when something is
+  still running. The icon is re-added if Explorer restarts.
+- **Panels fit short windows:** the welcome card (5 folders, then 3 and no "Atajos útiles" when there is no room),
+  the attention inbox, the command palette and its Ctrl+K panel, the close warning, the hooks installer, the worktree
+  dialogs and the SSH / MCP panels now cap their height to the window and scroll inside instead of being cut off.
+- **Compact density:** Settings → Appearance → "Densidad" (`densidad`: `comoda` / `compacta`): 22 px rows in the
+  side panel and menus, smaller menu padding.
+- **Folder colors:** every folder (or session without a folder) gets a color derived from its name — a thin bar on
+  the tab, the icon of its row in the side panel and in the welcome card — always with at least 3:1 contrast. "Color
+  de la carpeta…" in the tab menu picks another one (`colores_carpetas`).
+- **Keyboard shortcut sheet (Ctrl+Shift+H):** every shortcut grouped in two columns, with a search box; "Ver todos" in the
+  welcome card opens it.
+- **Reopen the last closed tab (Ctrl+Shift+Z):** remembers folder, shell, name, agent and note of the last 10 closed
+  tabs (in memory); a reopened tab with an agent offers to resume it in the welcome card.
+- **Session notes:** "Agregar una nota…" in the tab menu; the note is shown folded above the terminal (click to
+  expand), saved with the session (`nota`) and shown on the overview card.
+- **Dangerous command guardrail:** Claude Code's `PreToolUse` hook (`kuntur-hook`) now analyzes every Bash /
+  PowerShell command before it runs: recursive deletes (`rm -rf`, `Remove-Item -Recurse -Force`, `del /s`, `rd /s`)
+  of a drive root, the home or system folders, the whole session folder, paths outside the session folder or
+  worktree, paths with unknown variables, and paths that go through a junction or symlink (or folders with one
+  inside pointing out); `format`, `Format-Volume`, `diskpart`, `mkfs`, `dd of=/dev/…`; `git push --force`/`-f`/`+ref`,
+  `git reset --hard`, `git clean -f`; `DROP TABLE/DATABASE/SCHEMA`, `TRUNCATE TABLE`. It understands quotes,
+  variables, `;`, `&&`, `||`, pipes and `bash -c` / `cmd /c` / `powershell -Command`; `rm -rf node_modules` inside
+  the repo is low risk and never asks. On risk, Kuntur asks in the agent's row and in a notice ("Permitir una vez" /
+  "Denegar", with the reason in Spanish); "Denegar" rejects the tool call and the agent gets the reason. Every
+  decision goes to the Audit view. Settings → Terminal → "Guardarraíl de comandos peligrosos" (`guardarrail`:
+  `preguntar` by default, `bloquear`, `desactivado`). **It never blocks on its own:** if Kuntur is closed or
+  nobody answers within 55 s, the hook steps aside and the agent decides with its usual permissions; "Permitir
+  una vez" does not grant extra permissions either. Installing the hooks raises Kuntur's `PreToolUse` hook timeout
+  to 65 s.
+- **Secret redaction:** the Audit view (list, search and CSV export) and "Copy output" / "Send output to agent" /
+  "Ask … for help" hide API keys and tokens (`sk-…`, `sk-ant-…`, `ghp_…`, `github_pat_…`, `AKIA…`, `xox…`, JWTs,
+  `-----BEGIN … PRIVATE KEY-----`, `password=…`, passwords in connection URLs, `Bearer …`) as `sk-ant-…[oculto]`;
+  git hashes and plain words are left alone. The Audit view also flags when an agent reads `.env`, `*.pem`,
+  `id_rsa` and similar files, and the CSV gains an `aviso` column.
+- **Microsoft Store preparation (nothing submitted):** `scripts/msix.ps1` builds an unsigned test MSIX from the
+  release build with `packaging/msix/AppxManifest.xml` (example identity) and icons from `assets`; `-Check` validates
+  the manifest with `makeappx` when it is installed. New `store` cargo feature turns off the built-in updater for
+  the Store variant. `packaging/README.md` documents the SignPath Foundation and Microsoft Store steps.- **winget and Scoop manifests** in `packaging/` (ready to submit; see `packaging/README.md`).
+- **Worktree setup for agents:** when an agent opens "in a new worktree", Kuntur copies into it what the repo's
+  `.worktreeinclude` lists (gitignore-style patterns: `.env`, certificates…) — only paths inside the repository,
+  never following symlinks or junctions and never overwriting — and, if the repo has `kuntur-setup.ps1` (or
+  `.kuntur/setup.ps1`), runs it in the session's docked terminal with its output visible.
+- **Prompt marks in the scrollbar:** every prompt sent to an agent (Claude Code's `UserPromptSubmit` hook, or an
+  OSC 7501 with `prompt=`) gets an accent-colored mark next to the command marks; hovering it previews the start
+  of the prompt and a click jumps there. Up to 200 per terminal.
+- **Resume agents on reopen:** Kuntur remembers which agent (Claude Code, Codex, OpenCode) was running in each
+  session and its chat id (from the hooks). On the next start nothing is relaunched on its own: that session's
+  welcome card offers "Reanudar Claude Code · chat de hace 2 h" (`claude --resume <id>` in its folder; without an
+  id, the folder's last chat) and "Reanudar N agentes" when there are several. Settings → Terminal → "Ofrecer
+  reanudar los agentes al abrir Kuntur" (`ofrecer_reanudar`).
+- **Ctrl+Tab by recent use:** holding Ctrl after Ctrl+Tab shows a small centered switcher with the sessions from
+  most to least recently used (icon, name, folder, and a mark when an agent is waiting); Tab / Shift+Tab move the
+  selection, releasing Ctrl goes there and Esc cancels. A quick Ctrl+Tab jumps back to the previous session without
+  showing it. Closing the active tab now goes back to the previously used one instead of its neighbor. Holding Ctrl
+  alone shows the numbers 1–9 on the tabs (Ctrl+1…9). Settings → Terminal → "Ctrl+Tab por uso reciente"
+  (`ctrl_tab_reciente`, on by default) brings back the classic tab order.
+- **Ask before closing:** closing a tab, or the window (title bar ×, Alt+F4), while an agent is working or waiting
+  or a program is running there asks first with Kuntur's own dialog ("Close anyway" / "Cancel"); when closing the
+  window it lists the busy sessions with a button to go to each one. Settings → Terminal → "Avisar antes de
+  cerrar" (`confirmar_cierre`, on by default) turns it off.
+- **Git status per folder and session:** the welcome card's folders, the sidebar's Folders and the local Sessions
+  rows now show a dot (●) for uncommitted changes and ↑N ↓M against the upstream branch; the welcome card also shows
+  +A −B changed lines, and every tooltip has the full summary (branch, changed files, ahead/behind, lines). The
+  sidebar shows the branch only when it is not `main`/`master` or two rows share a name. Read in the background
+  with `git status --porcelain=v2` and `git diff --numstat` (no console window, 2 s limit), cached for up to 32
+  folders and refreshed only when the welcome card opens, a session changes folder or finishes a command, at most
+  once every 5 s per folder; folders outside a repository never start `git`, and without `git` in the PATH nothing
+  is shown or retried.
+- **Rich prompt editor (Ctrl+Shift+G):** a floating multi-line box over the bottom of the active session's terminal, with
+  normal mouse selection and undo. Ctrl+Enter sends and Enter adds a line (Settings → Terminal → "Ctrl+Enter envía
+  en el editor de prompt", `prompt_ctrl_enter_envia`, inverts it); `@` lists the files and folders of the session's
+  folder (read in the background); ↑/↓ with an empty box walk that folder's prompt history (up to 50 per folder,
+  in `prompts.json` in Kuntur's local data folder, read once in the background); pasting an image saves it as a
+  PNG and adds its path; Esc closes it and keeps the draft. Sending pastes the text with bracketed paste and then
+  presses Enter, like "Send to agent".
+- **Prompt queue:** Alt+Enter (or "Queue") in the prompt editor queues the prompt while the agent works; Kuntur
+  sends it, one at a time, when the agent's exact state (hooks / OSC 7501) becomes "waiting for you" or "finished",
+  never while it asks for permission. A chip over the terminal shows "N queued · Send now · Remove" and the
+  session's sidebar row shows the count. No new timers: it reacts to the hook events and the existing monitor.
+- **Session templates:** a template is a name + folder + shell + agent (with extra arguments) + startup commands +
+  "in a new worktree" + MCP profile, stored in `config.toml` (`[[plantillas]]`). Right-click a tab (or its sidebar
+  row) → "Guardar como plantilla" saves the session's folder, shell, running agent, MCP profile and worktree flag;
+  Settings → Plantillas edits each field (click to type; shell, agent and profile cycle on click) or deletes it.
+  Templates open from the "+" shell menu, the palette ("Plantilla: <name>") and a small "Plantillas" section in the
+  welcome card: a new session in the folder (or a fresh `git worktree` prepared with `.worktreeinclude`), with the
+  profile, then the commands and the agent typed a moment apart.
+- **Attention inbox:** clicking the sidebar's "N esperando" chip, Ctrl+Shift+I or the palette opens a panel with the
+  sessions in Needs you / Working / In review / Done. Actions per session: Handled (out of "Needs you" until its
+  activity changes), Snooze (out of the inbox until new activity), Mark as unread, In review and Done (keys A, P,
+  U, R, H). "In review" / "Done" and "Mark as unread" are also in the tab and sidebar menus; the review/done mark is
+  saved with the session (`bandeja`). Following VS Code's rule, an unread session that is still working counts as
+  Working, not as needing you. It reuses the existing 2 s monitor; no new polling.
+- **Palette footer and actions (Ctrl+K):** the palette's footer now says what Enter (and Ctrl+Enter) does on the
+  selected item plus "Ctrl+K Acciones"; Ctrl+K opens that item's actions, each with its shortcut (which also works
+  without opening the list): recent commands (run, paste, run in a new tab, copy), sessions (go, rename, copy path,
+  open in Explorer, save as template, mark unread, close), folders (open, open in a new tab, `cd` here, copy path,
+  open in Explorer, add to/remove from favorites), templates (open, edit, delete) and actions (run, copy name). While
+  searching, the palette also lists open sessions and favorite/recent folders.
+- **Inline comments on diffs, sent to the agent:** in the preview's diff, clicking a line opens a box to comment on
+  it (Enter saves, Shift+Enter adds a line, Esc cancels); commented lines get an accent mark and the comments are
+  listed under the diff (click or pencil to edit, trash to delete). "Enviar N comentarios al agente" pastes them —
+  without Enter — into the agent running in that folder or worktree as a Markdown list (`file:line — comment` plus
+  the quoted line). Kept in memory only, up to 50, and re-anchored when the diff is recomputed.
+- **Close the worktree loop:** right-clicking the tab (or its Sessions row) of a session inside a `git worktree`
+  adds "Ver cambios contra <base>" (the whole worktree diffed against where it branched from the base, in the
+  preview), "Fusionar en <base>" (merge or squash, after a confirmation that shows the exact command; it runs in
+  the docked terminal, in plain sight), "Crear PR" (`gh pr create --fill` in the docked terminal; disabled, with a
+  "needs gh" hint, when `gh` is not installed) and "Archivar worktree…" (closes the tab, then `git worktree remove`
+  and deletes the branch without a console window; uncommitted changes or unmerged commits are spelled out and
+  need an extra confirmation, which switches to `--force` / `-D`). The base is the branch checked out in the main
+  folder, read from disk (no process).
+- **PR and CI status:** sessions on a branch other than `main`/`master` show a `#123` chip in their Sessions row,
+  colored by state (amber pending, green passing, red failing, purple merged); clicking it opens the PR, and when CI
+  fails the tab menu offers "Pedir al agente que arregle el CI" (pastes the failing check and its link into the
+  agent). Read with `gh pr view --json number,state,statusCheckRollup,url` (no console window, 5 s limit), cached
+  for up to 16 branches, and refreshed only when the session's branch appears, after a `git push`/`gh` command in
+  that session (at most every 10 s) and at most every 2 minutes per branch while the window has focus; without
+  `gh` nothing is shown or retried.
+
+### Changed
+- **Welcome card at startup:** the "Nueva sesión" card now also shows when Kuntur opens, on every restored local
+  session (before, only when there were no saved sessions).
+- **Favorite folders apart:** the welcome card shows "Carpetas favoritas" in its own column and the sidebar's
+  Folders section has "Favoritas" and "Recientes" subheadings. The star (on hover) marks or unmarks a folder from
+  the welcome card too.
+- **Up to 10 recent folders** remembered and shown (was 8 remembered, 5 shown in the sidebar and 4 in the welcome
+  card). The welcome card now uses the sidebar's list, filled from the `cd` memory when it has fewer than 10.
+
 ## [0.3.2] — Enlaces sin cierres y servidor web de prueba
 
 ### Added

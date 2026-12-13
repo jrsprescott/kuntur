@@ -9,7 +9,9 @@ pub mod claude;
 pub mod codex;
 pub mod export;
 pub mod filter;
+pub mod guard_log;
 pub mod model;
+pub mod redact;
 pub mod synthetic;
 
 pub use cache::{AuditCache, Sources};

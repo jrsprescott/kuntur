@@ -281,7 +281,7 @@ impl Workspace {
         h_flex()
             .id(SharedString::from(format!("side-head-{}", section.key())))
             .group(group.clone())
-            .h(px(24.))
+            .h(px(crate::density::metrics().side_head))
             .mt(px(top))
             .px(px(10.))
             .gap(px(6.))
@@ -335,7 +335,8 @@ impl Workspace {
         let hover = c.hover;
         h_flex()
             .id(id)
-            .h(px(28.))
+            // Fase 3: 22 px con la densidad compacta.
+            .h(px(crate::density::metrics().side_row))
             .flex_shrink_0()
             .px(px(10.))
             .gap(px(9.))
@@ -358,7 +359,8 @@ impl Workspace {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    // Un mínimo para que las marcas de la derecha (estado de git) no lo borren.
+                    .min_w(px(76.))
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .text_ellipsis()
@@ -382,18 +384,42 @@ impl Workspace {
     fn sidebar_sessions(&self, query: &str, rows: &[AgentRow], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let c = &self.colors;
         let active = self.sessions.active_id();
-        let ids: Vec<(u64, String, bool)> = self
+        // (sesión, nombre, remota, carpeta actual si es local).
+        let ids: Vec<(u64, String, bool, Option<String>)> = self
             .sessions
             .iter()
-            .map(|e| (e.id, e.name.clone(), e.value.remote.is_some()))
+            .map(|e| {
+                let remote = e.value.remote.is_some();
+                let cwd = (!remote)
+                    .then(|| e.value.view.read(cx).cwd())
+                    .flatten()
+                    .map(|p| p.to_string_lossy().into_owned());
+                (e.id, e.name.clone(), remote, cwd)
+            })
             .collect();
+        let labels: Vec<String> = ids.iter().map(|(id, ..)| self.tab_label(*id, cx)).collect();
+        let ids_order: Vec<u64> = ids.iter().map(|(id, ..)| *id).collect();
         ids.into_iter()
-            .filter_map(|(id, name, remote)| {
-                let label = self.tab_label(id, cx);
+            .zip(&labels)
+            .filter_map(|((id, name, remote, cwd), label)| {
+                let label = label.clone();
                 if !matches(query, &format!("{label} {name}")) {
                     return None;
                 }
                 let selected = Some(id) == active;
+                // Estado de git de la carpeta de la sesión (la rama, solo si aporta).
+                let repeated = labels.iter().filter(|l| **l == label).count() > 1;
+                let git = cwd.as_deref().and_then(|p| self.git_of(p));
+                let marks = git.and_then(|s| {
+                    let branch = s
+                        .branch
+                        .as_deref()
+                        .is_some_and(|b| crate::git_status::show_branch(b, repeated));
+                    self.git_marks(s, super::git_view::MarksPlace::Sidebar { branch, selected })
+                });
+                let tip: Option<SharedString> = cwd
+                    .as_deref()
+                    .and_then(|p| self.git_tip(p).map(|g| format!("{p}\n{g}").into()));
                 let badge = self.badges.get(&id).copied().unwrap_or(0);
                 let attention = rows.iter().any(|r| r.session_id == id && r.needs_user());
                 let trailing = if badge > 0 {
@@ -418,23 +444,55 @@ impl Workspace {
                     )
                 } else if attention {
                     Some(div().size(px(7.)).flex_shrink_0().rounded_full().bg(c.warn))
+                } else if self.inbox_unread(id) {
+                    // Fase 2: "Marcar como no leído".
+                    Some(div().size(px(7.)).flex_shrink_0().rounded_full().bg(if selected {
+                        white()
+                    } else {
+                        c.accent
+                    }))
                 } else {
                     None
                 };
+                // Fase 3: el compañero de un equipo (agent teams) va sangrado bajo su líder.
+                let leader = self.teammate_leader(id);
                 let icon = if remote {
                     IconName::Server
+                } else if leader.is_some() {
+                    IconName::CornerDownRight
                 } else {
                     IconName::SquareTerminal
                 };
+                let tip = tip.or_else(|| {
+                    let lead = leader.and_then(|l| labels.get(ids_order.iter().position(|&x| x == l)?))?;
+                    Some(format!("{} {lead}", t(T::TmuxTeammateTip)).into())
+                });
                 Some(
                     self.side_row(
                         ("side-session", usize::try_from(id).unwrap_or(usize::MAX)),
                         icon,
-                        c.accent,
+                        // Fase 3: el color de su carpeta.
+                        self.session_color(id, cx),
                         label,
                         selected,
                     )
+                    .when(leader.is_some(), |d| d.ml(px(14.)))
                     .on_click(cx.listener(move |this, _, window, cx| this.activate(id, window, cx)))
+                    // Fase 2: el mismo menú que la pestaña (plantilla, bandeja, worktree, PR, cerrar…).
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.open_tab_menu(id, ev.position, cx);
+                        }),
+                    )
+                    .when_some(tip, |this, tip| {
+                        this.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    })
+                    .children(marks)
+                    // Fase 2: prompts en cola de la sesión.
+                    .children(self.prompt_queue_mark(id, selected))
+                    .children(self.pr_chip(id, selected, cx))
                     .children(trailing)
                     .into_any_element(),
                 )
@@ -454,7 +512,7 @@ impl Workspace {
             .collect()
     }
 
-    /// "N esperando" junto al título de Agentes: clic muestra solo esos (otra vez, todos).
+    /// "N esperando" junto al título de Agentes: clic abre la bandeja de atención (Fase 2).
     fn waiting_chip(&self, rows: &[AgentRow], cx: &mut Context<Self>) -> Option<AnyElement> {
         let c = &self.colors;
         let n = counts(rows)[1];
@@ -478,10 +536,15 @@ impl Workspace {
                     let bg = c.warn.opacity(0.15);
                     move |s| s.bg(bg)
                 })
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .tooltip(|window, cx| Tooltip::new(t(T::InboxTip)).build(window, cx))
+                .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.agent_filter = if on { AgentFilter::All } else { AgentFilter::Waiting };
-                    cx.notify();
+                    if on {
+                        this.agent_filter = AgentFilter::All;
+                        cx.notify();
+                    } else {
+                        this.open_inbox(window, cx);
+                    }
                 }))
                 .child(format!("{n} {}", t(T::SideOnlyWaiting)))
                 .into_any_element(),
@@ -594,60 +657,109 @@ impl Workspace {
 
     // ── Carpetas ──
 
-    /// Favoritas y recientes; clic = ir a la sesión que ya está ahí o abrir una nueva. La estrella
-    /// (al pasar el mouse) la marca o desmarca como favorita.
+    /// Favoritas y recientes, cada grupo con su subtítulo (si hay favoritas); clic = ir a la sesión
+    /// que ya está ahí o abrir una nueva. La estrella (al pasar el mouse) la marca o desmarca como
+    /// favorita.
     fn sidebar_folders(&self, query: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let c = &self.colors;
-        let current = self.active_cwd(cx).map(|p| p.to_string_lossy().into_owned());
-        folder_rows(
+        let rows: Vec<_> = folder_rows(
             &self.settings.favorite_folders,
             &self.settings.recent_folders,
             SHOWN_RECENT,
         )
         .into_iter()
         .filter(|f| matches(query, &f.path))
-        .enumerate()
-        .map(|(i, f)| {
-            let here = current.as_deref().is_some_and(|cur| same_folder(cur, &f.path));
-            let group: SharedString = format!("side-folder-{i}").into();
-            let tip: SharedString = format!("{}\n{}", f.path, t(T::SideFolderTip)).into();
-            let star_tip = if f.favorite {
-                t(T::SideUnfavorite)
-            } else {
-                t(T::SideFavorite)
-            };
-            let (open_path, star_path) = (f.path.clone(), f.path.clone());
-            let accent = c.accent;
-            self.side_row(
-                ("side-folder", i),
-                if here { IconName::FolderOpen } else { IconName::Folder },
-                c.accent,
-                folder_label(&f.path),
-                false,
-            )
-            .group(group.clone())
-            .when(here, |this| this.font_weight(FontWeight::MEDIUM))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_folder(&open_path, window, cx)))
-            .child(
-                div()
-                    .id(("side-folder-star", i))
-                    .flex_shrink_0()
-                    .text_color(if f.favorite { accent } else { c.muted })
-                    .when(!f.favorite, |this| {
-                        this.opacity(0.).group_hover(group, |s| s.opacity(1.))
-                    })
-                    .hover(move |s| s.text_color(accent))
-                    .tooltip(move |window, cx| Tooltip::new(star_tip).build(window, cx))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.toggle_favorite_folder(&star_path, cx);
-                    }))
-                    .child(Icon::new(IconName::Star).size(px(12.))),
-            )
-            .into_any_element()
-        })
-        .collect()
+        .collect();
+        let favs = rows.iter().take_while(|f| f.favorite).count();
+        let mut items = self.folder_items(rows, cx);
+        if favs > 0 {
+            if items.len() > favs {
+                items.insert(favs, self.side_subtitle(t(T::SideRecent)).into_any_element());
+            }
+            items.insert(0, self.side_subtitle(t(T::SideFavorites)).into_any_element());
+        }
+        items
+    }
+
+    /// Subtítulo chico dentro de una sección (Favoritas, Recientes).
+    fn side_subtitle(&self, text: &'static str) -> Div {
+        div()
+            .px(px(10.))
+            .pt(px(6.))
+            .pb(px(2.))
+            .text_size(px(10.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(self.colors.muted)
+            .child(text)
+    }
+
+    fn folder_items(&self, rows: Vec<crate::sidebar::FolderRow>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let c = &self.colors;
+        let current = self.active_cwd(cx).map(|p| p.to_string_lossy().into_owned());
+        let labels: Vec<String> = rows.iter().map(|f| folder_label(&f.path)).collect();
+        rows.into_iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let here = current.as_deref().is_some_and(|cur| same_folder(cur, &f.path));
+                let group: SharedString = format!("side-folder-{i}").into();
+                // Estado de git (la rama, solo si no es main/master o si otra fila se llama igual).
+                let label = folder_label(&f.path);
+                let repeated = labels.iter().filter(|l| **l == label).count() > 1;
+                let marks = self.git_of(&f.path).and_then(|s| {
+                    let branch = s
+                        .branch
+                        .as_deref()
+                        .is_some_and(|b| crate::git_status::show_branch(b, repeated));
+                    self.git_marks(
+                        s,
+                        super::git_view::MarksPlace::Sidebar {
+                            branch,
+                            selected: false,
+                        },
+                    )
+                });
+                let tip: SharedString = match self.git_tip(&f.path) {
+                    Some(summary) => format!("{}\n{summary}\n{}", f.path, t(T::SideFolderTip)),
+                    None => format!("{}\n{}", f.path, t(T::SideFolderTip)),
+                }
+                .into();
+                let star_tip = if f.favorite {
+                    t(T::SideUnfavorite)
+                } else {
+                    t(T::SideFavorite)
+                };
+                let (open_path, star_path) = (f.path.clone(), f.path.clone());
+                let accent = c.accent;
+                self.side_row(
+                    ("side-folder", i),
+                    if here { IconName::FolderOpen } else { IconName::Folder },
+                    self.folder_color(&f.path),
+                    label,
+                    false,
+                )
+                .group(group.clone())
+                .when(here, |this| this.font_weight(FontWeight::MEDIUM))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_folder(&open_path, window, cx)))
+                .children(marks)
+                .child(
+                    div()
+                        .id(("side-folder-star", i))
+                        .flex_shrink_0()
+                        .text_color(if f.favorite { accent } else { c.muted })
+                        .when(!f.favorite, |this| {
+                            this.opacity(0.).group_hover(group, |s| s.opacity(1.))
+                        })
+                        .hover(move |s| s.text_color(accent))
+                        .tooltip(move |window, cx| Tooltip::new(star_tip).build(window, cx))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_favorite_folder(&star_path, cx);
+                        }))
+                        .child(Icon::new(IconName::Star).size(px(12.))),
+                )
+                .into_any_element()
+            })
+            .collect()
     }
 
     // ── Conexiones ──
@@ -746,7 +858,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn toggle_favorite_folder(&mut self, path: &str, cx: &mut Context<Self>) {
+    pub(super) fn toggle_favorite_folder(&mut self, path: &str, cx: &mut Context<Self>) {
         toggle_favorite(&mut self.settings.favorite_folders, path);
         self.persist();
         cx.notify();
@@ -754,7 +866,7 @@ impl Workspace {
 
     /// Clic en una carpeta: la sesión local que ya está ahí (primero la activa) o una nueva en ella.
     /// Si la carpeta ya no existe, sale de las recientes.
-    fn open_folder(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_folder(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.sessions.active_id();
         let mut local: Vec<(u64, String)> = self
             .sessions

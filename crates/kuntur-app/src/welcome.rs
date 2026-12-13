@@ -9,8 +9,9 @@ use kuntur_complete::folders::Folder;
 use kuntur_complete::history::dir_key;
 use kuntur_term::Mods;
 
-/// Carpetas recientes que se muestran como mucho.
-pub const MAX_FOLDERS: usize = 4;
+/// Carpetas recientes (sin contar las favoritas) que se muestran como mucho: las mismas que recuerda
+/// la barra lateral.
+pub const MAX_FOLDERS: usize = crate::sidebar::MAX_RECENT;
 /// Agentes instalados que se ofrecen como mucho.
 pub const MAX_AGENTS: usize = 4;
 
@@ -37,6 +38,55 @@ pub fn pick_recent(folders: &[Folder], cwd: Option<&str>, max: usize, exists: im
         }
     }
     out
+}
+
+/// Carpetas que ofrece la bienvenida, en orden: primero las favoritas (en su orden), después las
+/// recientes de la barra lateral y, si no alcanzan, las de la memoria de `cd`, hasta `max_recent`
+/// que no sean favoritas. Sin repetidas, sin `skip` (la carpeta donde arranca la sesión; una favorita
+/// sí se queda) y solo las que `exists` confirma.
+pub fn welcome_folders(
+    favorites: &[String],
+    recents: &[String],
+    remembered: &[Folder],
+    skip: Option<&str>,
+    max_recent: usize,
+    exists: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let skip = skip.map(dir_key);
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for path in favorites {
+        let key = dir_key(path);
+        if path.trim().is_empty() || seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        if exists(path) {
+            out.push(path.clone());
+        }
+    }
+    let favs = out.len();
+    let remembered = pick_recent(remembered, None, usize::MAX, |_| true);
+    for path in recents.iter().chain(&remembered) {
+        if out.len() - favs >= max_recent {
+            break;
+        }
+        let key = dir_key(path);
+        if path.trim().is_empty() || skip.as_deref() == Some(key.as_str()) || seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        if exists(path) {
+            out.push(path.clone());
+        }
+    }
+    out
+}
+
+/// ¿`path` está entre las favoritas? (misma carpeta aunque cambien mayúsculas o la barra final.)
+pub fn is_favorite(favorites: &[String], path: &str) -> bool {
+    let key = dir_key(path);
+    favorites.iter().any(|f| dir_key(f) == key)
 }
 
 /// Nombre que se ve de una carpeta: su último componente (`C:\` queda tal cual).
@@ -99,6 +149,8 @@ pub enum KeyEffect {
     Dismiss,
     /// Atajo de Kuntur (Ctrl+Shift+…, Ctrl+Tab, Ctrl+1…9, la acoplada…): la bienvenida se queda.
     Keep,
+    /// Alt+1…9: ir a la carpeta n.º `n` de la tarjeta (desde 0) y no seguir al shell.
+    Open(usize),
 }
 
 /// Efecto de una tecla (nombre de GPUI: `a`, `enter`, `escape`, `tab`…) con sus modificadores.
@@ -109,6 +161,13 @@ pub fn key_effect(key: &str, mods: Mods) -> KeyEffect {
     }
     if ctrl && shift {
         return KeyEffect::Keep;
+    }
+    if alt
+        && !ctrl
+        && !shift
+        && let Some(n) = key.parse::<usize>().ok().filter(|n| (1..=9).contains(n))
+    {
+        return KeyEffect::Open(n - 1);
     }
     // Ctrl + letra va al programa (Ctrl+C, Ctrl+L…); Ctrl + otra cosa es de Kuntur (Ctrl+Tab,
     // Ctrl+1, Ctrl+`, Ctrl+, Ctrl+= …).
@@ -152,6 +211,43 @@ mod tests {
         assert!(pick_recent(&[], None, MAX_FOLDERS, |_| true).is_empty());
         let only_here = [folder(r"C:\demo", 1, 1)];
         assert!(pick_recent(&only_here, Some(r"C:\demo"), MAX_FOLDERS, |_| true).is_empty());
+    }
+
+    fn list(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn favoritas_primero_y_recientes_hasta_el_maximo() {
+        let favorites = list(&[r"C:\demo\fav", r"C:\demo\borrado-fav", r"C:\inicio"]);
+        let recents = list(&[
+            r"C:\demo\a",
+            r"C:\DEMO\FAV\",
+            r"C:\inicio",
+            r"C:\demo\borrado",
+            r"C:\demo\b",
+        ]);
+        let remembered = [
+            folder(r"C:\demo\c", 1, 50),
+            folder(r"C:\demo\a", 9, 90),
+            folder(r"C:\demo\d", 1, 10),
+        ];
+        let exists = |p: &str| !p.contains("borrado");
+        let got = welcome_folders(&favorites, &recents, &remembered, Some(r"C:\inicio\"), 3, exists);
+        // La carpeta de inicio queda si es favorita; como reciente, no.
+        assert_eq!(
+            got,
+            [r"C:\demo\fav", r"C:\inicio", r"C:\demo\a", r"C:\demo\b", r"C:\demo\c"]
+        );
+        let all = welcome_folders(&[], &recents, &remembered, None, MAX_FOLDERS, exists);
+        assert_eq!(all.len(), 6);
+    }
+
+    #[test]
+    fn favorita_sin_importar_mayusculas() {
+        let favorites = list(&[r"C:\demo\Fav"]);
+        assert!(is_favorite(&favorites, r"c:\demo\fav\"));
+        assert!(!is_favorite(&favorites, r"C:\demo\otra"));
     }
 
     #[test]
@@ -233,5 +329,11 @@ mod tests {
         assert_eq!(key_effect("`", m("c")), KeyEffect::Keep);
         assert_eq!(key_effect("1", m("c")), KeyEffect::Keep);
         assert_eq!(key_effect(",", m("c")), KeyEffect::Keep);
+        // Alt+1…9 abre una carpeta; Alt+0, Alt+letra o AltGr+número siguen al shell.
+        assert_eq!(key_effect("1", m("a")), KeyEffect::Open(0));
+        assert_eq!(key_effect("9", m("a")), KeyEffect::Open(8));
+        assert_eq!(key_effect("0", m("a")), KeyEffect::Dismiss);
+        assert_eq!(key_effect("b", m("a")), KeyEffect::Dismiss);
+        assert_eq!(key_effect("2", m("ca")), KeyEffect::Dismiss);
     }
 }

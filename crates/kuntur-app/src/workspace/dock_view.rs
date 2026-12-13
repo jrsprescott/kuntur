@@ -37,6 +37,8 @@ impl Workspace {
     ) -> Entity<TerminalView> {
         // F5b: `KUNTUR_PIPE` y `KUNTUR_SESSION` para los ganchos de los agentes que corran ahí.
         let token = self.terminal_env(&mut opts);
+        // Fase 3: `TMUX`, `TMUX_PANE` y `tmux` en el PATH (compatibilidad tmux encendida).
+        self.tmux_env(&mut opts, &token);
         let palette = palette_from(&self.theme);
         let (family, size_pt, background) = (self.mono_font.clone(), self.settings.font_size, self.colors.terminal);
         let view = cx.new(|cx| {
@@ -227,7 +229,9 @@ impl Workspace {
             .on_any_mouse_down(cx.listener(move |this, _, _, _| this.remember_focus(id, Slot::Main)))
             .child(cached_terminal(entry.value.view.clone()))
             // Bienvenida de una sesión nueva (solo sobre la principal; ver `welcome_view.rs`).
-            .children(self.render_welcome(id, cx));
+            .children(self.render_welcome(id, cx))
+            // Fase 2: editor de prompt (Ctrl+Shift+G) y chip de la cola, sobre la parte baja.
+            .children(self.render_prompt_overlay(id, cx));
         let dock = entry
             .value
             .dock
@@ -265,6 +269,8 @@ impl Workspace {
                 cx.notify();
             }))
             .children(self.render_remote_banner(id, cx))
+            // Fase 3: la nota de la sesión, plegada sobre la terminal.
+            .children(self.render_session_note(id, cx))
             .child(main)
             .children(dock);
         div()

@@ -1,0 +1,6 @@
+{"pane":"#1","kind":"session_start","agent":"claude","chat":"0b5c9a3e-0000-4000-8000-00000000demo","cwd":"C:\\demo\\web"}
+{"pane":"#1","kind":"prompt","agent":"claude","delay_ms":900,"prompt":"Revisa por qué falla el test de inicio de sesión en Windows"}
+{"pane":"#1","kind":"prompt","agent":"claude","delay_ms":900,"prompt":"Ahora agrega una prueba para el caso sin red"}
+{"pane":"#1","kind":"prompt","agent":"claude","delay_ms":900,"prompt":"Corre cargo clippy y corrige las advertencias"}
+{"pane":"#1","kind":"prompt","agent":"claude","delay_ms":900,"prompt":"Explica el cambio en el CHANGELOG"}
+{"pane":"#1","kind":"prompt","agent":"claude","delay_ms":900,"prompt":"Perfecto. Ahora prepara el commit con un mensaje en español, sin hacer push,\ny dime qué archivos tocaste y por qué"}

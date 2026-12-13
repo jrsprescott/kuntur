@@ -208,6 +208,13 @@ impl Workspace {
 
         TitleBar::new()
             .h(TITLE_BAR_HEIGHT)
+            // Fase 1: el × pregunta antes si hay algo en marcha (en Windows llega por
+            // `on_window_should_close`, ver `close_confirm_view.rs`).
+            .on_close_window(cx.listener(|this, _, window, cx| {
+                if this.window_may_close(window, cx) {
+                    window.remove_window();
+                }
+            }))
             .bg(c.titlebar)
             .border_color(c.border)
             .pl(px(TITLE_PAD_LEFT))
@@ -341,7 +348,7 @@ impl Workspace {
             .and_then(|e| Self::session_title(&e.value.view, cx));
         let remote = self.remote_label(id);
         let icon = self.tab_icon_of(id, remote.is_some());
-        let tip = tab_tip(name, remote, title, alerts, progress, index);
+        let tip = self.sandbox_tip(id, tab_tip(name, remote, title, alerts, progress, index));
 
         let tab = h_flex()
             .id(("tab", id))
@@ -372,17 +379,34 @@ impl Workspace {
             })
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .map(|this| self.wire_tab(this, index, id, name, cx))
+            // Fase 3: el color de la carpeta, en una raya fina a la izquierda.
+            .child(
+                div()
+                    .absolute()
+                    .left(px(4.))
+                    .top(px((TAB_HEIGHT - 14.) / 2.))
+                    .w(px(2.5))
+                    .h(px(14.))
+                    .rounded(px(2.))
+                    .bg(self.session_color(id, cx)),
+            )
             .child(
                 Icon::new(icon.icon)
                     .size(px(15.))
                     .flex_shrink_0()
                     .text_color(rgb(icon.color)),
             )
+            // Fase 3: candado de la sesión en modo aislado.
+            .children(self.sandbox_lock(id))
             .child(self.render_tab_text(id, name, is_active, cx))
+            // Fase 3: insignia puesta por un script (`kuntur badge`).
+            .children(self.cli_badge_chip(id))
             .children(tab_status(c, state, alerts))
             .children(progress.map(|p| progress_bar(c, p)))
             .child(self.render_tab_close(id, is_active, group, cx))
-            .when(is_active, |this| this.child(accent_bar(c)));
+            .when(is_active, |this| this.child(accent_bar(c)))
+            // Fase 1: con Ctrl mantenido, el número de la pestaña (Ctrl+1…9).
+            .children(self.tab_number_chip(index));
         // La pestaña recién elegida enciende su fondo con un fundido corto.
         if is_active {
             crate::motion::highlight(tab, ("tab-highlight", id), c.terminal).into_any_element()
@@ -392,7 +416,7 @@ impl Workspace {
     }
 
     /// Ícono de la pestaña: el agente de su terminal principal, la conexión remota o su shell.
-    fn tab_icon_of(&self, id: u64, remote: bool) -> TabIcon {
+    pub(super) fn tab_icon_of(&self, id: u64, remote: bool) -> TabIcon {
         let shell = self.sessions.get(id).and_then(|e| e.value.shell.as_deref());
         let agent = self
             .running
@@ -448,19 +472,14 @@ impl Workspace {
                 MouseButton::Middle,
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.close_session(id, window, cx);
+                    this.request_close_session(id, window, cx);
                 }),
             )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    this.tab_menu = Some(TabMenu {
-                        id,
-                        position: ev.position,
-                    });
-                    this.menu_nav = crate::menu_nav::MenuNav::default();
-                    cx.notify();
+                    this.open_tab_menu(id, ev.position, cx);
                 }),
             )
     }
@@ -485,7 +504,7 @@ impl Workspace {
             .tooltip(|window, cx| Tooltip::new(crate::i18n::t(crate::i18n::T::TipCloseSession)).build(window, cx))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.close_session(id, window, cx);
+                this.request_close_session(id, window, cx);
             }))
             .child(Icon::new(IconName::Close).size(px(12.)))
     }
@@ -540,9 +559,9 @@ const REMOTE_GREEN: u32 = 0x4cc38a;
 
 /// Ícono de una pestaña y su color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct TabIcon {
-    icon: IconName,
-    color: u32,
+pub(super) struct TabIcon {
+    pub icon: IconName,
+    pub color: u32,
 }
 
 /// Ícono de la pestaña según lo que corre en ella: el agente de su terminal principal (con su color
@@ -758,20 +777,36 @@ impl Workspace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TabItem {
     Rename,
+    /// Fase 3: color de la carpeta y nota de la sesión.
+    Color,
+    Note,
     MoveLeft,
     MoveRight,
+    /// Fase 2: plantillas de sesión y bandeja de atención.
+    SaveTemplate,
+    MarkReview,
+    MarkDone,
+    MarkUnread,
     Close,
+    /// Fase 2: ciclo del worktree y PR (ver `worktree_view.rs`).
+    Wt(crate::worktree_flow::WtAction),
 }
 
 impl TabItem {
-    /// Texto, ícono y atajo.
+    /// Texto, ícono y atajo de las opciones fijas.
     pub(super) fn look(self) -> (crate::i18n::T, IconName, Option<&'static str>) {
         use crate::i18n::{T, t};
         match self {
             Self::Rename => (T::TabRename, IconName::Pencil, None),
+            Self::Color => (T::TabColor, IconName::Palette, None),
+            Self::Note => (T::TabNoteAdd, IconName::StickyNote, None),
             Self::MoveLeft => (T::TabMoveLeft, IconName::ArrowLeft, Some(t(T::TabMoveLeftKey))),
             Self::MoveRight => (T::TabMoveRight, IconName::ArrowRight, Some(t(T::TabMoveRightKey))),
-            Self::Close => (T::TabClose, IconName::Close, Some("Ctrl+Shift+W")),
+            Self::SaveTemplate => (T::TemplateSave, IconName::LayoutTemplate, None),
+            Self::MarkReview => (T::InboxMarkReview, IconName::Eye, None),
+            Self::MarkDone => (T::InboxMarkDone, IconName::CheckCheck, None),
+            Self::MarkUnread => (T::InboxMarkUnread, IconName::Mail, None),
+            Self::Close | Self::Wt(_) => (T::TabClose, IconName::Close, Some("Ctrl+Shift+W")),
         }
     }
 }
@@ -783,6 +818,30 @@ pub(super) struct TabMenu {
 }
 
 impl Workspace {
+    /// Abre el menú de la pestaña `id` en `position` (clic derecho en la pestaña o en su fila de
+    /// Sesiones).
+    pub(super) fn open_tab_menu(&mut self, id: u64, position: Point<Pixels>, cx: &mut Context<Self>) {
+        self.tab_menu = Some(TabMenu { id, position });
+        self.menu_nav = crate::menu_nav::MenuNav::default();
+        cx.notify();
+    }
+
+    /// Texto, ícono, dato a la derecha y si se puede usar una opción del menú de la pestaña.
+    pub(super) fn tab_item_look(&self, item: TabItem) -> (String, IconName, Option<String>, bool) {
+        if let (TabItem::Wt(action), Some(menu)) = (item, self.tab_menu.as_ref()) {
+            return self.wt_item_look(menu.id, action);
+        }
+        let (mut label, icon, hint) = item.look();
+        // Fase 3: con nota, "Editar la nota…".
+        if item == TabItem::Note
+            && let Some(menu) = self.tab_menu.as_ref()
+            && self.session_notes.of(menu.id).is_some()
+        {
+            label = crate::i18n::T::TabNoteEdit;
+        }
+        (crate::i18n::t(label).to_string(), icon, hint.map(str::to_string), true)
+    }
+
     /// Prueba de humo (`-TabMenu`): el menú de la pestaña activa, abierto bajo ella.
     pub(super) fn smoke_tab_menu(&mut self) {
         if let Some(id) = self.sessions.active_id() {
@@ -808,7 +867,7 @@ impl Workspace {
         let Some(index) = self.sessions.iter().position(|e| e.id == menu.id) else {
             return Vec::new();
         };
-        let mut items = vec![Some(TabItem::Rename)];
+        let mut items = vec![Some(TabItem::Rename), Some(TabItem::Color), Some(TabItem::Note)];
         if index > 0 {
             items.push(Some(TabItem::MoveLeft));
         }
@@ -816,7 +875,13 @@ impl Workspace {
             items.push(Some(TabItem::MoveRight));
         }
         items.push(None);
+        items.push(Some(TabItem::SaveTemplate));
+        items.push(None);
+        items.extend([TabItem::MarkReview, TabItem::MarkDone, TabItem::MarkUnread].map(Some));
+        items.push(None);
         items.push(Some(TabItem::Close));
+        // Fase 2: worktree (ver cambios, fusionar, PR, archivar) y PR (abrirlo, arreglar el CI).
+        items.extend(self.wt_menu_items(menu.id).into_iter().map(|a| a.map(TabItem::Wt)));
         items
     }
 
@@ -828,9 +893,16 @@ impl Workspace {
         let id = menu.id;
         match item {
             TabItem::Rename => self.start_rename(id, window, cx),
+            TabItem::Color => self.open_color_pick(id, menu.position, cx),
+            TabItem::Note => self.start_note(id, window, cx),
             TabItem::MoveLeft => self.shift_session(id, -1, cx),
             TabItem::MoveRight => self.shift_session(id, 1, cx),
-            TabItem::Close => self.close_session(id, window, cx),
+            TabItem::SaveTemplate => self.save_session_as_template(id, cx),
+            TabItem::MarkReview => self.inbox_toggle_mark(id, crate::inbox::Mark::Review, cx),
+            TabItem::MarkDone => self.inbox_toggle_mark(id, crate::inbox::Mark::Done, cx),
+            TabItem::MarkUnread => self.inbox_mark_unread(id, cx),
+            TabItem::Close => self.request_close_session(id, window, cx),
+            TabItem::Wt(action) => self.run_wt_action(id, action, window, cx),
         }
         cx.notify();
     }
@@ -847,12 +919,17 @@ impl Workspace {
                 let Some(item) = item else {
                     return menu::separator(c).into_any_element();
                 };
-                let (label, icon, hint) = item.look();
-                let mut row = Row::new(("tab-menu-item", n), crate::i18n::t(label)).icon(icon);
+                let (label, icon, hint, enabled) = self.tab_item_look(item);
+                let mut row = Row::new(("tab-menu-item", n), label).icon(icon);
                 if let Some(hint) = hint {
                     row = row.hint(hint);
                 }
+                // La marca de la bandeja que ya tiene la sesión (elegirla otra vez la quita).
+                if self.inbox_item_marked(menu.id, item) {
+                    row = row.hint("✓");
+                }
                 row.tracked(self.menu_nav.is_selected(n))
+                    .enabled(enabled)
                     .render(c)
                     .on_hover(cx.listener(move |this, inside: &bool, _, cx| this.hover_menu_row(n, *inside, cx)))
                     .on_click(cx.listener(move |this, _, window, cx| this.run_tab_item(item, window, cx)))

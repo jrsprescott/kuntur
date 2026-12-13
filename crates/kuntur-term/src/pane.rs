@@ -15,6 +15,7 @@ use crate::cwd::{CwdScanner, OscEvent};
 use crate::emulator::{Emulator, InputLine};
 use crate::paste::paste_bytes;
 use crate::progress::Progress;
+use crate::prompt_marks::{PromptMark, PromptMarks};
 use crate::shell::{Block, ShellPhase, ShellState};
 use crate::size::GridSize;
 use crate::transport::{LocalPty, Transport};
@@ -163,6 +164,8 @@ pub struct Pane {
     win32_input: Arc<AtomicBool>,
     /// Sonó la campana (BEL) y la UI todavía no lo vio.
     bell: Arc<AtomicBool>,
+    /// Prompts enviados al agente (hooks u OSC 7501 con `prompt=`), para la barra de desplazamiento.
+    prompts: Arc<Mutex<PromptMarks>>,
 }
 
 /// El transporte es un `dyn Transport`: se muestra si el programa sigue vivo y su carpeta.
@@ -296,6 +299,7 @@ impl Pane {
         let cwd = Arc::new(Mutex::new(None));
         let last_output = Arc::new(Mutex::new(Instant::now()));
         let agent_signal = Arc::new(Mutex::new(None));
+        let prompts = Arc::new(Mutex::new(PromptMarks::default()));
         let shell = Arc::new(Mutex::new(ShellState::default()));
         let win32_input = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(Mutex::new(None));
@@ -309,6 +313,7 @@ impl Pane {
             let win32_input = Arc::clone(&win32_input);
             let progress = Arc::clone(&progress);
             let agent_signal = Arc::clone(&agent_signal);
+            let prompts = Arc::clone(&prompts);
             let shell = Arc::clone(&shell);
             let bell = Arc::clone(&bell);
             let (emulator, transport, exited, title, clipboard, cwd, last_output) = (
@@ -369,6 +374,15 @@ impl Pane {
                                     *p = req.apply(*p);
                                 }
                                 OscEvent::Agent(signal) => {
+                                    // Un prompt al agente: se marca donde quedó el cursor.
+                                    if let Some(text) = &signal.prompt {
+                                        emu.feed(&chunk[fed..end]);
+                                        fed = end;
+                                        prompts
+                                            .lock()
+                                            .expect("mutex envenenado: otro hilo entró en pánico")
+                                            .push(emu.cursor_abs().line, text);
+                                    }
                                     *agent_signal
                                         .lock()
                                         .expect("mutex envenenado: otro hilo entró en pánico") = Some(signal);
@@ -412,7 +426,27 @@ impl Pane {
             progress,
             win32_input,
             bell,
+            prompts,
         })
+    }
+
+    /// El usuario mandó un prompt al agente (evento de los hooks): se marca la línea del cursor.
+    pub fn add_prompt_mark(&self, text: &str) {
+        let line = self.with_emulator(|e| e.cursor_abs().line);
+        self.prompts
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .push(line, text);
+    }
+
+    /// Copia de las marcas de prompts (para la vista previa).
+    pub fn prompt_marks(&self) -> Vec<PromptMark> {
+        self.prompts
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .iter()
+            .cloned()
+            .collect()
     }
 
     /// ¿Sonó la campana desde la última vez que se preguntó?
@@ -520,7 +554,21 @@ impl Pane {
             .iter()
             .map(|b| (b.start, b.exit))
             .collect();
-        self.with_emulator(|e| e.scroll_map(&starts))
+        let prompts: Vec<i64> = self
+            .prompts
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .iter()
+            .map(|m| m.line)
+            .collect();
+        self.with_emulator(|e| {
+            let mut map = e.scroll_map(&starts);
+            map.prompts = prompts
+                .into_iter()
+                .filter_map(|l| usize::try_from(l).ok().filter(|&l| l < map.total))
+                .collect();
+            map
+        })
     }
 
     /// Desplaza el historial para que `line` (desde la más vieja, como en [`crate::ScrollMap`])

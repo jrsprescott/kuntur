@@ -148,9 +148,10 @@ pub fn parse_reader(
                     chat: None,
                     host: LOCAL_HOST,
                     folder: folder.or_else(|| cwd.clone()),
-                    command: command.into_boxed_str(),
+                    command: crate::model::clean_command(command),
                     tool,
                     key: text_of("call_id").map(Into::into),
+                    alert: None,
                 });
             }
             _ => {}
