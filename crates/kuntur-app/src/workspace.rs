@@ -16,6 +16,7 @@ mod dock_view;
 mod files_panel;
 mod git_view;
 mod guard_view;
+mod hotkey_view;
 mod image_paste_view;
 mod inbox_view;
 mod local_ai_view;
@@ -213,6 +214,8 @@ pub struct Workspace {
     inbox: inbox_view::InboxState,
     /// Fase 3: insignias que ponen los scripts (`kuntur badge`).
     cli: control_view::CliState,
+    /// Fase 3: atajo global del sistema (terminal desplegable).
+    hotkey: hotkey_view::HotkeyState,
     _monitor: Task<()>,
     _activation: Subscription,
     /// Modo claro/oscuro y acento de Windows leídos por última vez (tema automático, acento).
@@ -327,6 +330,7 @@ impl Workspace {
             templates: templates_view::TemplatesState::default(),
             inbox: inbox_view::InboxState::default(),
             cli: control_view::CliState::default(),
+            hotkey: hotkey_view::HotkeyState::default(),
             _monitor: Self::spawn_monitor(cx),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
@@ -589,6 +593,8 @@ impl Workspace {
         this.smoke_prompt_editor(window, cx);
         // Ajustes v0.2: buscar versiones nuevas (10 s después de abrir y cada 24 h).
         this.start_updates(cx);
+        // Fase 3: atajo global del sistema (apagado por defecto).
+        this.apply_global_hotkey(window, cx);
         // Punto 5: los shells instalados, para "+" y la paleta.
         Self::detect_shells(cx);
         this

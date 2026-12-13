@@ -11,7 +11,7 @@
 //! la sección la sigue), ←/→ cambian el valor, Enter (o Espacio sin búsqueda) alterna, Esc borra la
 //! búsqueda o cierra.
 
-use kuntur_config::{GuardMode, Language, NotificationSettings, WindowEffect};
+use kuntur_config::{GlobalHotkey, GuardMode, Language, NotificationSettings, WindowEffect};
 
 use super::*;
 use crate::i18n::{self, Lang, T, t, tr};
@@ -47,6 +47,9 @@ pub(super) enum Row {
     ConfirmClose,
     Guard,
     PromptCtrlEnter,
+    /// Fase 3: atajo global del sistema y su modo desplegable.
+    GlobalHotkey,
+    HotkeyDropdown,
     Language,
     Notify,
     Waiting,
@@ -61,7 +64,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 28] = [
+    const ALL: [Row; 30] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -82,6 +85,8 @@ impl Row {
         Row::ConfirmClose,
         Row::Guard,
         Row::PromptCtrlEnter,
+        Row::GlobalHotkey,
+        Row::HotkeyDropdown,
         // Notificaciones
         Row::Notify,
         Row::Waiting,
@@ -144,6 +149,8 @@ impl Row {
             Row::ConfirmClose => (T::ConfirmClose, Some(T::ConfirmCloseHint)),
             Row::Guard => (T::Guard, Some(T::GuardHint)),
             Row::PromptCtrlEnter => (T::PromptCtrlEnter, Some(T::PromptCtrlEnterHint)),
+            Row::GlobalHotkey => (T::GlobalHotkey, Some(T::GlobalHotkeyHint)),
+            Row::HotkeyDropdown => (T::HotkeyDropdown, Some(T::HotkeyDropdownHint)),
             Row::Notify => (T::NotifyEnabled, Some(T::NotifyEnabledHint)),
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
@@ -202,6 +209,7 @@ impl Section {
                 &[Row::CtrlTabRecent, Row::ConfirmClose],
                 &[Row::Guard],
                 &[Row::PromptCtrlEnter],
+                &[Row::GlobalHotkey, Row::HotkeyDropdown],
             ],
             Section::Notifications => &[
                 &[Row::Notify],
@@ -407,6 +415,20 @@ fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) ->
 const EFFECTS: [WindowEffect; 3] = [WindowEffect::Mica, WindowEffect::MicaAlt, WindowEffect::None];
 /// Modos del guardarraíl de comandos peligrosos (Fase 2), en el orden del control.
 const GUARD_MODES: [GuardMode; 3] = [GuardMode::Ask, GuardMode::Block, GuardMode::Off];
+/// Opciones del atajo global (Fase 3), en el orden del control segmentado.
+const HOTKEYS: [GlobalHotkey; 3] = [
+    GlobalHotkey::Off,
+    GlobalHotkey::WinBacktick,
+    GlobalHotkey::CtrlAltBacktick,
+];
+
+fn hotkey_label(h: GlobalHotkey) -> &'static str {
+    match h {
+        GlobalHotkey::Off => t(T::HotkeyOff),
+        GlobalHotkey::WinBacktick => "Win+`",
+        GlobalHotkey::CtrlAltBacktick => "Ctrl+Alt+`",
+    }
+}
 
 /// Temas claros (`light`) u oscuros, para el tema automático.
 fn mode_themes(light: bool) -> Vec<ThemeId> {
@@ -528,6 +550,8 @@ impl Workspace {
             || (row.needs_auto() && !self.settings.auto_theme)
             || (row.windows_only() && !cfg!(windows))
             || (row == Row::ResumeAgents && !self.settings.bienvenida)
+            || (matches!(row, Row::GlobalHotkey | Row::HotkeyDropdown) && !cfg!(windows))
+            || (row == Row::HotkeyDropdown && self.settings.global_hotkey == GlobalHotkey::Off)
             || (super::update_view::STORE_BUILD && matches!(row, Row::UpdatesAuto | Row::UpdatesNow))
     }
 
@@ -613,6 +637,11 @@ impl Workspace {
                 self.settings.prompt_ctrl_enter = !self.settings.prompt_ctrl_enter;
                 self.persist();
             }
+            Row::GlobalHotkey => {
+                let next = crate::keynav::cycle(&HOTKEYS, self.settings.global_hotkey, forward);
+                self.set_global_hotkey(next, window, cx);
+            }
+            Row::HotkeyDropdown => self.set_global_hotkey_dropdown(!self.settings.global_hotkey_dropdown, window, cx),
             Row::Language => {
                 let lang = crate::keynav::cycle(&LANGUAGES, self.settings.language, forward);
                 self.set_language(lang, cx);
@@ -1101,6 +1130,33 @@ impl Workspace {
                 self.setting_row(row, None, control, cx)
             }
             Row::PromptCtrlEnter => self.switch_row(row, self.settings.prompt_ctrl_enter, true, cx),
+            Row::GlobalHotkey => {
+                let enabled = !self.row_disabled(row);
+                let options = HOTKEYS
+                    .iter()
+                    .map(|&h| (hotkey_label(h).into(), enabled && self.settings.global_hotkey == h))
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, window, cx| {
+                        if let Some(&h) = HOTKEYS.get(i) {
+                            this.set_global_hotkey(h, window, cx);
+                        }
+                    },
+                    enabled,
+                    cx,
+                );
+                let hint = if enabled {
+                    self.global_hotkey_status()
+                } else {
+                    Some(t(T::WindowsOnly))
+                };
+                self.setting_row(row, hint, control, cx)
+            }
+            Row::HotkeyDropdown => {
+                self.switch_row(row, self.settings.global_hotkey_dropdown, !self.row_disabled(row), cx)
+            }
             Row::Language => {
                 let options = LANGUAGES
                     .iter()

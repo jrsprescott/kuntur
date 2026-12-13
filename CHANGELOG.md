@@ -16,6 +16,11 @@ Spanish, are in [`docs/plans/`](docs/plans/).
   the path of `kuntur-hook.exe`. Requests are size-checked, replies only go to `kuntur-cli-*` pipes, and the pipe
   now only admits the current user and SYSTEM (the default DACL also gave read access to Everyone). See
   `docs/cli.md`.
+- **Global drop-down hotkey ("Quake mode"):** Settings → Terminal → "Atajo global" (`atajo_global`: `desactivado`
+  by default, `win_acento`, `ctrl_alt_acento`) registers a system-wide hotkey (Win or Ctrl+Alt + the key below
+  Esc; if Win is taken it falls back to Ctrl+Alt) that brings Kuntur to the front even when minimized, or
+  minimizes it when it already has focus. "Desplegable desde arriba" (`atajo_global_desplegable`) places it at the
+  top of the mouse's screen, full width and 45 % tall. A dedicated thread waits in `GetMessageW` (no polling).
 - **Dangerous command guardrail:** Claude Code's `PreToolUse` hook (`kuntur-hook`) now analyzes every Bash /
   PowerShell command before it runs: recursive deletes (`rm -rf`, `Remove-Item -Recurse -Force`, `del /s`, `rd /s`)
   of a drive root, the home or system folders, the whole session folder, paths outside the session folder or

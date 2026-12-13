@@ -61,6 +61,24 @@ pub enum GuardMode {
     Ask,
 }
 
+/// Atajo global del sistema para mostrar u ocultar Kuntur (Fase 3, terminal desplegable / "modo
+/// Quake"). Apagado por defecto: un atajo global se le quita a todas las demás apps (Windows
+/// Terminal usa Win + la tecla bajo Esc para lo mismo; los juegos y otros programas también pueden usarlo).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GlobalHotkey {
+    /// Win + la tecla bajo Esc (acento grave en EE. UU., º en el teclado español). Si Windows no lo deja registrar,
+    /// se usa Ctrl+Alt + esa tecla.
+    #[serde(rename = "win_acento")]
+    WinBacktick,
+    /// Ctrl+Alt + la tecla bajo Esc.
+    #[serde(rename = "ctrl_alt_acento")]
+    CtrlAltBacktick,
+    /// Sin atajo. Va al final: serde exige que `#[serde(other)]` sea la última variante.
+    #[default]
+    #[serde(rename = "desactivado", other)]
+    Off,
+}
+
 /// Notificaciones del sistema de las alertas (§12). La insignia de la pestaña sale siempre; esto
 /// solo decide cuándo además aparece la notificación.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -286,6 +304,13 @@ pub struct Settings {
     /// al revés (Enter envía y Ctrl+Enter o Shift+Enter, línea nueva).
     #[serde(rename = "prompt_ctrl_enter_envia")]
     pub prompt_ctrl_enter: bool,
+    /// Atajo global del sistema que muestra u oculta Kuntur aunque esté minimizado (Fase 3).
+    #[serde(rename = "atajo_global")]
+    pub global_hotkey: GlobalHotkey,
+    /// Con el atajo global, Kuntur aparece arriba de la pantalla donde está el mouse, a lo ancho y
+    /// con el 45 % del alto ("desplegable"). Apagado, vuelve a donde estaba.
+    #[serde(rename = "atajo_global_desplegable")]
+    pub global_hotkey_dropdown: bool,
     /// Claude Code: además de `--mcp-config`, `--strict-mcp-config` (ignora los MCP del usuario y del
     /// proyecto; solo los de la sesión).
     pub mcp_exclusivo: bool,
@@ -352,6 +377,8 @@ impl Default for Settings {
             ctrl_tab_reciente: true,
             confirmar_cierre: true,
             prompt_ctrl_enter: true,
+            global_hotkey: GlobalHotkey::Off,
+            global_hotkey_dropdown: false,
             mcp_exclusivo: false,
             mcp_opencode_v2: false,
             mcp_perfil_inicial: None,
@@ -420,6 +447,21 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atajo_global_apagado_por_defecto_y_con_claves_en_espanol() {
+        let s = Settings::default();
+        assert_eq!(s.global_hotkey, GlobalHotkey::Off);
+        assert!(!s.global_hotkey_dropdown);
+        let s: Settings = toml::from_str("atajo_global = \"win_acento\"\natajo_global_desplegable = true").unwrap();
+        assert_eq!(s.global_hotkey, GlobalHotkey::WinBacktick);
+        assert!(s.global_hotkey_dropdown);
+        let s: Settings = toml::from_str("atajo_global = \"ctrl_alt_acento\"").unwrap();
+        assert_eq!(s.global_hotkey, GlobalHotkey::CtrlAltBacktick);
+        // Un valor desconocido (de una versión futura) apaga el atajo.
+        let s: Settings = toml::from_str("atajo_global = \"f12\"").unwrap();
+        assert_eq!(s.global_hotkey, GlobalHotkey::Off);
+    }
 
     fn tmp(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("kuntur-test-{}-{name}", std::process::id()));
