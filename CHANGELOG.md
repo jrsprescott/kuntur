@@ -49,6 +49,25 @@ Spanish, are in [`docs/plans/`](docs/plans/).
   offers to remove them. Claude Code and OpenCode were tested working isolated (Codex was not installed to
   test). It does not restrict reading or network access. Details in `docs/sandbox.md`. Kuntur's hook pipe now
   carries a low-integrity label so isolated agents' hooks still reach it.
+- **Sessions survive closing the window (system tray):** Settings → Terminal → "Al cerrar la ventana" (`al_cerrar_ventana`:
+  `salir` by default, or `bandeja`). In tray mode the window's × and Alt+F4 hide the window instead of closing it:
+  shells, agents and agent notifications keep running, and nothing is drawn while hidden. A notification-area icon
+  brings it back (double-click or "Mostrar Kuntur"); its "Salir" goes through the close warning when something is
+  still running. The icon is re-added if Explorer restarts.
+- **Panels fit short windows:** the welcome card (5 folders, then 3 and no "Atajos útiles" when there is no room),
+  the attention inbox, the command palette and its Ctrl+K panel, the close warning, the hooks installer, the worktree
+  dialogs and the SSH / MCP panels now cap their height to the window and scroll inside instead of being cut off.
+- **Compact density:** Settings → Appearance → "Densidad" (`densidad`: `comoda` / `compacta`): 22 px rows in the
+  side panel and menus, smaller menu padding.
+- **Folder colors:** every folder (or session without a folder) gets a color derived from its name — a thin bar on
+  the tab, the icon of its row in the side panel and in the welcome card — always with at least 3:1 contrast. "Color
+  de la carpeta…" in the tab menu picks another one (`colores_carpetas`).
+- **Keyboard shortcut sheet (Ctrl+Shift+H):** every shortcut grouped in two columns, with a search box; "Ver todos" in the
+  welcome card opens it.
+- **Reopen the last closed tab (Ctrl+Shift+Z):** remembers folder, shell, name, agent and note of the last 10 closed
+  tabs (in memory); a reopened tab with an agent offers to resume it in the welcome card.
+- **Session notes:** "Agregar una nota…" in the tab menu; the note is shown folded above the terminal (click to
+  expand), saved with the session (`nota`) and shown on the overview card.
 - **Dangerous command guardrail:** Claude Code's `PreToolUse` hook (`kuntur-hook`) now analyzes every Bash /
   PowerShell command before it runs: recursive deletes (`rm -rf`, `Remove-Item -Recurse -Force`, `del /s`, `rd /s`)
   of a drive root, the home or system folders, the whole session folder, paths outside the session folder or

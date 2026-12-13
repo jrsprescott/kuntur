@@ -269,6 +269,8 @@ impl Workspace {
                 cx.notify();
             }))
             .children(self.render_remote_banner(id, cx))
+            // Fase 3: la nota de la sesión, plegada sobre la terminal.
+            .children(self.render_session_note(id, cx))
             .child(main)
             .children(dock);
         div()

@@ -14,10 +14,15 @@ use gpui_kit::*;
 
 use crate::theme_bridge::UiColors;
 
-/// Alto de una fila.
-pub const ROW_H: f32 = 30.0;
-/// Margen interior del panel.
-pub const PAD: f32 = 5.0;
+/// Alto de una fila con la densidad en uso (30 px, o 22 px en la compacta; Fase 3).
+pub fn row_h() -> f32 {
+    crate::density::metrics().menu_row
+}
+
+/// Margen interior del panel con la densidad en uso.
+pub fn pad() -> f32 {
+    crate::density::metrics().menu_pad
+}
 /// Alto que ocupa un separador (la raya de 1 px y su aire).
 pub const SEP_H: f32 = 9.0;
 /// Esquinas del panel.
@@ -79,7 +84,7 @@ pub fn row_look(c: &UiColors, state: RowState) -> RowLook {
 pub fn panel(id: impl Into<ElementId>, c: &UiColors) -> Stateful<Div> {
     v_flex()
         .id(id)
-        .p(px(PAD))
+        .p(px(pad()))
         .bg(c.popover)
         .border_1()
         .border_color(c.border)
@@ -206,7 +211,7 @@ impl Row {
         h_flex()
             .id(self.id)
             .group(ROW_GROUP)
-            .h(px(ROW_H))
+            .h(px(row_h()))
             .flex_shrink_0()
             .px(px(9.))
             .gap(px(9.))

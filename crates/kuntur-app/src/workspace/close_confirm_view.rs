@@ -63,11 +63,25 @@ impl Workspace {
         if self.close_confirm.allow_window {
             return true;
         }
+        // Fase 3: en el modo bandeja, el × solo oculta la ventana (ver `tray_view.rs`).
+        if self.tray_takes_close(window, cx) {
+            return false;
+        }
         if !must_confirm(self.settings.confirmar_cierre, self.active_work(cx).len()) {
             return true;
         }
         self.open_close_confirm(CloseTarget::Window, window, cx);
         false
+    }
+
+    /// "Salir" desde el ícono de la bandeja (Fase 3): pregunta si hay algo en marcha; si no, cierra.
+    pub(super) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if must_confirm(self.settings.confirmar_cierre, self.active_work(cx).len()) {
+            self.open_close_confirm(CloseTarget::Window, window, cx);
+        } else {
+            self.close_confirm.allow_window = true;
+            window.remove_window();
+        }
     }
 
     /// Engancha el aviso de cierre de la ventana (una vez, al crearla).
@@ -242,8 +256,12 @@ impl Workspace {
                 dialog_button("close-anyway", t(T::CloseAnyway), &c, ButtonKind::Danger)
                     .on_click(cx.listener(|this, _, window, cx| this.confirm_close(window, cx))),
             );
+        // Fase 3: en una ventana baja, sube y la lista se desplaza por dentro.
+        let top = crate::fit::dialog_top(self.viewport_h, 60.);
+        let max_h = crate::fit::dialog_max(self.viewport_h, top);
         let panel = v_flex()
             .id("close-confirm")
+            .max_h(px(max_h))
             .track_focus(&self.focus)
             .w(px(DIALOG_WIDTH))
             .max_w(relative(0.94))
@@ -270,8 +288,17 @@ impl Workspace {
                     )
                     .child(div().text_size(px(12.)).text_color(c.muted).child(body)),
             )
-            .child(v_flex().px(px(14.)).py(px(12.)).gap(px(4.)).children(list))
-            .child(footer);
+            .child(
+                v_flex()
+                    .id("close-confirm-list")
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(14.))
+                    .py(px(12.))
+                    .gap(px(4.))
+                    .children(list),
+            )
+            .child(footer.flex_shrink_0());
         Some(
             deferred(
                 div()
@@ -284,7 +311,7 @@ impl Workspace {
                     .flex()
                     .items_start()
                     .justify_center()
-                    .pt(px(60.))
+                    .pt(px(top))
                     .bg(hsla(0., 0., 0., 0.25))
                     .occlude()
                     .child(crate::motion::appear(panel, "close-confirm-appear")),

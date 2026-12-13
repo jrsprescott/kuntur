@@ -326,9 +326,13 @@ impl Workspace {
                         )
                     }))
             });
+        // Fase 3: nunca más alto que la paleta (en una ventana baja se desplaza por dentro).
+        let max_h = self.palette_fit().list_max + 56. - 12.;
         let panel = v_flex()
             .id("palette-actions")
             .w(px(ACTIONS_WIDTH))
+            .max_h(px(max_h))
+            .overflow_y_scroll()
             .p(px(6.))
             .gap(px(1.))
             .bg(c.popover)

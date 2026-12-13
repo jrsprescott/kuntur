@@ -1918,7 +1918,7 @@ impl Workspace {
         let open = self.files.menu.as_ref()?;
         let c = &self.colors;
         let entries = build_menu(self.menu_context(&open.entry));
-        let mut share_offset = menu::PAD;
+        let mut share_offset = menu::pad();
         let mut found = false;
         for e in &entries {
             match e {
@@ -1926,7 +1926,7 @@ impl Workspace {
                     found = true;
                     break;
                 }
-                MenuEntry::Item(_) => share_offset += menu::ROW_H,
+                MenuEntry::Item(_) => share_offset += menu::row_h(),
                 MenuEntry::Separator => share_offset += menu::SEP_H,
             }
         }
@@ -1944,7 +1944,7 @@ impl Workspace {
             anchored()
                 .position(point(
                     open.position.x + px(MENU_W - 6.),
-                    open.position.y + px(share_offset - menu::PAD),
+                    open.position.y + px(share_offset - menu::pad()),
                 ))
                 .snap_to_window_with_margin(px(8.))
                 .child(crate::motion::appear(

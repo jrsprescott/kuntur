@@ -5,7 +5,8 @@
 
 use std::time::Duration;
 
-use gpui_kit::component::{TITLE_BAR_HEIGHT, h_flex, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, TITLE_BAR_HEIGHT, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use kuntur_agents::AgentState;
@@ -146,6 +147,8 @@ struct Card {
     status: SessionStatus,
     /// Color del agente que corre en la sesión o, sin agente, del shell (remoto o local).
     color: Hsla,
+    /// Fase 3: la nota de la sesión (su primera línea).
+    note: Option<String>,
 }
 
 /// Anillo de la tarjeta elegida: borde de acento y un halo suave alrededor.
@@ -270,6 +273,7 @@ impl Workspace {
             lines: view.last_lines(SNAPSHOT_LINES),
             status: session_status(self.exact_session_state(id, cx), phase, last_exit),
             color: agent_color.unwrap_or(shell_color),
+            note: self.session_notes.of(id).map(crate::session_note::summary),
         })
     }
 
@@ -328,6 +332,23 @@ impl Workspace {
                     .text_color(card.status.color(c))
                     .child(card.status.label()),
             );
+        let note = card.note.map(|n| {
+            h_flex()
+                .min_w_0()
+                .gap(px(6.))
+                .items_center()
+                .text_size(px(11.5))
+                .text_color(c.muted)
+                .child(Icon::new(IconName::StickyNote).size(px(12.)).flex_shrink_0())
+                .child(
+                    div()
+                        .min_w_0()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(n),
+                )
+        });
         v_flex()
             .id(("overview-card", index))
             .min_w_0()
@@ -336,6 +357,7 @@ impl Workspace {
             .on_click(cx.listener(move |this, _, window, cx| this.choose_overview(id, window, cx)))
             .child(snapshot)
             .child(caption)
+            .children(note)
             .into_any_element()
     }
 

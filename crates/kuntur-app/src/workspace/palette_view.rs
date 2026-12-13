@@ -231,7 +231,7 @@ impl Workspace {
                 .flex()
                 .items_start()
                 .justify_center()
-                .pt(px(PALETTE_TOP))
+                .pt(px(self.palette_fit().top))
                 .bg(dim)
                 .occlude()
                 .on_mouse_down(
@@ -242,6 +242,17 @@ impl Workspace {
         )
         .with_priority(1)
         .into_any_element()
+    }
+
+    /// Fase 3: aire de arriba y alto de la lista según el alto de la ventana (en una ventana baja la
+    /// paleta entra entera y la lista se desplaza).
+    pub(super) fn palette_fit(&self) -> crate::fit::Fit {
+        crate::fit::fit(
+            self.viewport_h,
+            PALETTE_TOP,
+            SEARCH_HEIGHT + FOOTER_HEIGHT + 16.,
+            LIST_MAX,
+        )
     }
 
     /// Campo de búsqueda de 56 px: lupa, texto de 20 px (o guía tenue), cursor y "Esc".
@@ -327,7 +338,7 @@ impl Workspace {
         v_flex()
             .id("palette-list")
             .track_scroll(&self.palette_scroll)
-            .max_h(px(LIST_MAX))
+            .max_h(px(self.palette_fit().list_max))
             .overflow_y_scroll()
             .p(px(8.))
             .children(children)

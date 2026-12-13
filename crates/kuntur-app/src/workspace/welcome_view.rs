@@ -199,6 +199,8 @@ impl Workspace {
             return (Vec::new(), Vec::new());
         };
         let favorites = &self.settings.favorite_folders;
+        // Fase 3: en una ventana baja, menos carpetas (ver `crate::fit::welcome_fit`).
+        let max = self.welcome_fit().max_folders;
         let favs = favorites
             .iter()
             .filter_map(|p| {
@@ -206,11 +208,12 @@ impl Workspace {
                     .iter()
                     .find(|f| welcome::is_favorite(std::slice::from_ref(p), &f.path))
             })
+            .take(max)
             .collect();
         let recents = folders
             .iter()
             .filter(|f| !welcome::is_favorite(favorites, &f.path))
-            .take(welcome::MAX_FOLDERS)
+            .take(max)
             .collect();
         (favs, recents)
     }
@@ -275,10 +278,15 @@ impl Workspace {
             .gap(px(16.))
             .children(self.welcome_folders(id, card, cx))
             .child(self.welcome_agents(id, cx).children(self.welcome_templates(id, cx)))
-            .child(self.welcome_shortcuts());
+            .when(self.welcome_fit().shortcuts, |this| {
+                this.child(self.welcome_shortcuts(cx))
+            });
         let content = v_flex()
             .id(("welcome", id))
             .w_full()
+            // Fase 3: centrada si entra; si no, desde arriba y se desplaza (nada se corta).
+            .my_auto()
+            .flex_shrink_0()
             .max_w(px(4. * PANEL_WIDTH + 3. * 16.))
             .items_center()
             .gap(px(22.))
@@ -290,17 +298,17 @@ impl Workspace {
             .child(panels);
         Some(
             div()
+                .id(("welcome-scroll", id))
                 .absolute()
                 .inset_0()
                 .flex()
                 .flex_col()
                 .items_center()
-                .justify_center()
                 // Arriba deja libre la línea del prompt.
                 .pt(px(44.))
                 .px(px(20.))
                 .pb(px(16.))
-                .overflow_hidden()
+                .overflow_y_scroll()
                 .child(crate::motion::appear(content, ("welcome-in", id)))
                 .into_any_element(),
         )
@@ -389,7 +397,8 @@ impl Workspace {
                     Icon::new(IconName::Folder)
                         .size(px(16.))
                         .flex_shrink_0()
-                        .text_color(accent),
+                        // Fase 3: el color propio de la carpeta.
+                        .text_color(self.folder_color(&f.path)),
                 )
                 .child(
                     v_flex()
@@ -466,7 +475,14 @@ impl Workspace {
         }))
     }
 
-    fn welcome_shortcuts(&self) -> Div {
+    /// Qué entra en la bienvenida con el alto actual (Fase 3): la terminal es la ventana menos la
+    /// barra de título, la línea de estado y los márgenes.
+    fn welcome_fit(&self) -> crate::fit::WelcomeFit {
+        let terminal_h = self.viewport_h - crate::fit::TITLE_BAR - STATUS_LINE - 12.;
+        crate::fit::welcome_fit(terminal_h, welcome::MAX_FOLDERS)
+    }
+
+    fn welcome_shortcuts(&self, cx: &mut Context<Self>) -> Div {
         let c = &self.colors;
         let space = format!("Ctrl+Shift+{}", t(T::WelcomeSpace));
         let rows: [(&str, String); 6] = [
@@ -477,6 +493,8 @@ impl Workspace {
             (t(T::WelcomeSearch), "Ctrl+Shift+F".into()),
             (t(T::Settings), "Ctrl+,".into()),
         ];
+        let accent = c.accent;
+        let hover = c.hover;
         welcome_panel(c, t(T::WelcomeShortcuts))
             .gap(px(8.))
             .children(rows.into_iter().map(|(label, keys)| {
@@ -500,6 +518,23 @@ impl Workspace {
                             .child(keys),
                     )
             }))
+            // Fase 3: la hoja con todos los atajos (Ctrl+Shift+H).
+            .child(
+                h_flex()
+                    .id("welcome-all-shortcuts")
+                    .px(px(6.))
+                    .py(px(2.))
+                    .gap(px(6.))
+                    .items_center()
+                    .rounded(px(5.))
+                    .cursor_pointer()
+                    .text_color(accent)
+                    .hover(move |s| s.bg(hover))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_shortcuts(window, cx)))
+                    .child(Icon::new(IconName::Keyboard).size(px(13.)))
+                    .child(div().flex_1().child(t(T::WelcomeSeeAll)))
+                    .child(div().text_size(px(11.)).text_color(c.muted).child("Ctrl+Shift+H")),
+            )
     }
 }
 

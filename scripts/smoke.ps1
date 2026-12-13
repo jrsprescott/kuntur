@@ -92,6 +92,16 @@
   .\scripts\smoke.ps1 -Sessions 2 -Panel full -AgentTeam -Commands '$a = tmux split-window -h -P -F ''#{pane_id}''; tmux select-pane -t $a -T investigador','$b = tmux split-window -P -F ''#{pane_id}''; tmux select-pane -t $b -T revisor' -Out target\smoke-equipo.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 3 -Commands 'cls' -AgentEvents scripts\smoke-movil.jsonl -Mobile -MobilePage target\smoke-pagina-movil.png -Settings open -SettingsSection agentes -Out target\smoke-movil.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 2 -Tray hide -Measure -Out target\smoke-bandeja-oculta.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Welcome -Height 500 -Out target\smoke-ventana-baja.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 4 -Panel full -Density compacta -Colors pick -Out target\smoke-colores.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Shortcuts ' ' -Out target\smoke-atajos.png
+.EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 3 -Notes 'revisar el login\nfalta el test|subir la versión|edit' -Out target\smoke-notas.png
 #>
 param(
     [string[]]$Commands = @('Write-Host rojo -ForegroundColor Red; Write-Host verde -ForegroundColor Green', 'Get-ChildItem | Select-Object -First 5'),
@@ -304,7 +314,21 @@ param(
     # Medición (F11): tiempo hasta la primera ventana (sondeo cada 10 ms), memoria privada, CPU en
     # reposo durante -IdleSec segundos después de la captura y RAM de los procesos hijos (shells).
     [switch]$Measure,
-    [int]$IdleSec = 10
+    [int]$IdleSec = 10,
+    # Fase 3: alto de la ventana en px (prueba de ventanas bajas: paneles que se desplazan por dentro).
+    [int]$Height = 0,
+    # Fase 3: modo bandeja ('on') o, además, ocultar la ventana a los 5 s como el × ('hide'; con
+    # -Measure mide la RAM y la CPU con la ventana oculta). El ícono aparece en el área de notificación.
+    [ValidateSet('', 'on', 'hide')][string]$Tray = '',
+    # Fase 3: notas SINTÉTICAS por sesión, separadas por '|' ('\n' = otra línea); '|edit' al final abre
+    # la caja de la segunda sesión.
+    [string]$Notes = '',
+    # Fase 3: colores por carpeta con carpetas SINTÉTICAS ('on'), y el selector abierto ('pick').
+    [ValidateSet('', 'on', 'pick')][string]$Colors = '',
+    # Fase 3: densidad de la prueba.
+    [ValidateSet('', 'compacta')][string]$Density = '',
+    # Fase 3: hoja de atajos (Ctrl+Shift+H) abierta con ese texto en el buscador (' ' = sin texto).
+    [string]$Shortcuts = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
@@ -586,6 +610,12 @@ if ($Mobile) {
     $smokeEnv.KUNTUR_SMOKE_MOBILE = '1'
     $smokeEnv.KUNTUR_SMOKE_MOBILE_URL = $mobileUrlFile
 }
+if ($Height -gt 0) { $smokeEnv.KUNTUR_SMOKE_HEIGHT = "$Height" }
+if ($Tray) { $smokeEnv.KUNTUR_SMOKE_TRAY = $Tray }
+if ($Notes) { $smokeEnv.KUNTUR_SMOKE_NOTES = $Notes }
+if ($Colors) { $smokeEnv.KUNTUR_SMOKE_COLORS = $Colors }
+if ($Density) { $smokeEnv.KUNTUR_SMOKE_DENSITY = $Density }
+if ($Shortcuts) { $smokeEnv.KUNTUR_SMOKE_SHORTCUTS = $Shortcuts }
 if ($CloseConfirm) { $smokeEnv.KUNTUR_SMOKE_CLOSE = $CloseConfirm }
 if ($History.Count -gt 0) { $smokeEnv.KUNTUR_SMOKE_HISTORY = ($History -join '\n') }
 if ($Files) { $smokeEnv.KUNTUR_SMOKE_FILES = $Files }
@@ -653,12 +683,18 @@ $r = New-Object KunturSmoke+RECT
 $hwnd = [KunturSmoke]::Largest([uint32]$p.Id, $p.MainWindowHandle)
 # Si quedó minimizada (pasa a veces sin que nadie la toque), se restaura SIN activarla
 # (SW_SHOWNOACTIVATE): no le quita el foco a lo que el usuario esté usando.
-if ([KunturSmoke]::IsIconic($hwnd)) {
+if ($Tray -eq 'hide') {
+    # Oculta en la bandeja: no se captura (PrintWindow sobre una ventana oculta la deja pidiendo
+    # WM_PAINT sin fin y falsea la medida de CPU); queda una imagen vacía.
+    $bmp = New-Object System.Drawing.Bitmap 1, 1
+    "Ventana oculta en la bandeja: sin captura."
+} elseif ([KunturSmoke]::IsIconic($hwnd)) {
     [KunturSmoke]::ShowWindow($hwnd, 4) | Out-Null
     Start-Sleep -Milliseconds 1000
     "Ventana minimizada: restaurada sin foco para la captura."
 }
-if ($Screen) {
+if ($Tray -eq 'hide') {
+} elseif ($Screen) {
     # HWND_TOPMOST, sin mover ni cambiar el tamaño ni activar (SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).
     [KunturSmoke]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x13) | Out-Null
     Start-Sleep -Milliseconds 800

@@ -916,8 +916,11 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.confirm_install(cx))),
                 )
             });
+        // Fase 3: en una ventana baja, sube y el contenido se desplaza por dentro.
+        let top = crate::fit::dialog_top(self.viewport_h, 40.);
         let panel = v_flex()
             .id("installer")
+            .max_h(px(crate::fit::dialog_max(self.viewport_h, top)))
             .w(px(620.))
             .max_w(relative(0.94))
             .bg(c.popover)
@@ -943,8 +946,8 @@ impl Workspace {
                         "Con los ganchos, Kuntur sabe al instante si cada agente trabaja, pide permiso o terminó, y ve sus subagentes.",
                     )),
             )
-            .child(body)
-            .child(footer);
+            .child(div().id("installer-body").min_h_0().overflow_y_scroll().child(body))
+            .child(footer.flex_shrink_0());
         deferred(
             div()
                 .id("installer-backdrop")
@@ -956,7 +959,7 @@ impl Workspace {
                 .flex()
                 .items_start()
                 .justify_center()
-                .pt(px(40.))
+                .pt(px(top))
                 .bg(hsla(0., 0., 0., 0.25))
                 .occlude()
                 .child(crate::motion::appear(panel, "exact-appear")),

@@ -379,6 +379,17 @@ impl Workspace {
             })
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .map(|this| self.wire_tab(this, index, id, name, cx))
+            // Fase 3: el color de la carpeta, en una raya fina a la izquierda.
+            .child(
+                div()
+                    .absolute()
+                    .left(px(4.))
+                    .top(px((TAB_HEIGHT - 14.) / 2.))
+                    .w(px(2.5))
+                    .h(px(14.))
+                    .rounded(px(2.))
+                    .bg(self.session_color(id, cx)),
+            )
             .child(
                 Icon::new(icon.icon)
                     .size(px(15.))
@@ -766,6 +777,9 @@ impl Workspace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TabItem {
     Rename,
+    /// Fase 3: color de la carpeta y nota de la sesión.
+    Color,
+    Note,
     MoveLeft,
     MoveRight,
     /// Fase 2: plantillas de sesión y bandeja de atención.
@@ -784,6 +798,8 @@ impl TabItem {
         use crate::i18n::{T, t};
         match self {
             Self::Rename => (T::TabRename, IconName::Pencil, None),
+            Self::Color => (T::TabColor, IconName::Palette, None),
+            Self::Note => (T::TabNoteAdd, IconName::StickyNote, None),
             Self::MoveLeft => (T::TabMoveLeft, IconName::ArrowLeft, Some(t(T::TabMoveLeftKey))),
             Self::MoveRight => (T::TabMoveRight, IconName::ArrowRight, Some(t(T::TabMoveRightKey))),
             Self::SaveTemplate => (T::TemplateSave, IconName::LayoutTemplate, None),
@@ -815,7 +831,14 @@ impl Workspace {
         if let (TabItem::Wt(action), Some(menu)) = (item, self.tab_menu.as_ref()) {
             return self.wt_item_look(menu.id, action);
         }
-        let (label, icon, hint) = item.look();
+        let (mut label, icon, hint) = item.look();
+        // Fase 3: con nota, "Editar la nota…".
+        if item == TabItem::Note
+            && let Some(menu) = self.tab_menu.as_ref()
+            && self.session_notes.of(menu.id).is_some()
+        {
+            label = crate::i18n::T::TabNoteEdit;
+        }
         (crate::i18n::t(label).to_string(), icon, hint.map(str::to_string), true)
     }
 
@@ -844,7 +867,7 @@ impl Workspace {
         let Some(index) = self.sessions.iter().position(|e| e.id == menu.id) else {
             return Vec::new();
         };
-        let mut items = vec![Some(TabItem::Rename)];
+        let mut items = vec![Some(TabItem::Rename), Some(TabItem::Color), Some(TabItem::Note)];
         if index > 0 {
             items.push(Some(TabItem::MoveLeft));
         }
@@ -870,6 +893,8 @@ impl Workspace {
         let id = menu.id;
         match item {
             TabItem::Rename => self.start_rename(id, window, cx),
+            TabItem::Color => self.open_color_pick(id, menu.position, cx),
+            TabItem::Note => self.start_note(id, window, cx),
             TabItem::MoveLeft => self.shift_session(id, -1, cx),
             TabItem::MoveRight => self.shift_session(id, 1, cx),
             TabItem::SaveTemplate => self.save_session_as_template(id, cx),
