@@ -707,6 +707,11 @@ texts! {
     EditRedo => "Rehacer (Ctrl+Y)", "Redo (Ctrl+Y)";
     EditDone => "Terminar de editar (volver a la vista previa)", "Stop editing (back to the preview)";
     EditSaved => "Archivo guardado", "File saved";
+    TableShow => "Ver como tabla", "Show as table";
+    TableShowText => "Ver como texto", "Show as text";
+    RemoteOpenFailed => "No se pudo abrir el archivo remoto", "Could not open the remote file";
+    RemoteUploaded => "Subido a", "Uploaded to";
+    RemoteUploadFailed => "No se subió al servidor", "Not uploaded to the server";
     EditSaveFailed => "No se pudo guardar", "Could not save";
     EditOpenFailed => "No se puede editar este archivo", "This file cannot be edited";
     EditUnsaved => "Sin guardar", "Unsaved";
@@ -763,6 +768,9 @@ texts! {
     EdAutosaveDelay => "Pausa antes de guardar", "Pause before saving";
     EdSecrets => "Ocultar secretos", "Hide secrets";
     EdSecretsHint => "Tapa los valores de .env, claves y tokens; se ven en la línea del cursor", "Masks .env values, keys and tokens; visible on the cursor line";
+    EditSavedNotFormatted => "Guardado sin formatear", "Saved without formatting";
+    EdFormat => "Formatear al guardar", "Format on save";
+    EdFormatHint => "Con el formateador del lenguaje si está instalado: rustfmt, prettier, ruff o black, gofmt, taplo, clang-format", "With the language's formatter if installed: rustfmt, prettier, ruff or black, gofmt, taplo, clang-format";
     EdPosition => "Recordar la posición", "Remember position";
     EdPositionHint => "Cada archivo se abre en la línea donde lo dejaste", "Each file opens at the line where you left it";
 }

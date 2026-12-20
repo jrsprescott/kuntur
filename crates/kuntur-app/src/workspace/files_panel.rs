@@ -486,6 +486,9 @@ impl Workspace {
             // Se muestra dentro de Kuntur (vista previa, con formato y colores), nunca con otro
             // programa: un clic la abre como provisional y el doble clic la fija.
             self.open_from_files(PathBuf::from(&entry.path), ev.click_count() >= 2, window, cx);
+        } else if let Some(fs) = self.files.fs.clone() {
+            // 0.7.0: remoto (SFTP): se baja una copia, se edita y al guardar se sube.
+            self.open_remote_file(fs, entry, ev.click_count() >= 2, window, cx);
         }
         cx.notify();
     }
@@ -602,6 +605,12 @@ impl Workspace {
                 }
                 Some(e) if !self.files.remote => {
                     self.open_preview(PathBuf::from(&e.path), None, window, cx);
+                    None
+                }
+                Some(e) if !e.is_dir => {
+                    if let Some(fs) = self.files.fs.clone() {
+                        self.open_remote_file(fs, &e, true, window, cx);
+                    }
                     None
                 }
                 _ => None,
@@ -863,6 +872,8 @@ impl Workspace {
             MenuAction::OpenPreview => {
                 if !ctx.remote {
                     self.open_preview(PathBuf::from(&entry.path), None, window, cx);
+                } else if let Some(fs) = fs.clone() {
+                    self.open_remote_file(fs, &entry, true, window, cx);
                 }
             }
             MenuAction::NewFile => self.start_new(&entry, false, window, cx),

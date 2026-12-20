@@ -6,6 +6,38 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.7.0] — Formatear al guardar, archivos por SFTP, tablas y más agentes con consumo
+
+### Added
+- **Format on save** (Settings → Editor, off by default): `.rs` with rustfmt, JS/TS/JSON/CSS/HTML/Markdown/YAML with
+  the project's Prettier (or the global one), Python with Ruff or Black, Go with gofmt, TOML with Taplo and C/C++/
+  Java with clang-format, if installed. It runs in the background (10 s limit); if the formatter fails the file is
+  saved as typed and a notice says why.
+- **Paste an image into Markdown:** Ctrl+V with an image (or an image file path) on the clipboard while editing a
+  `.md` saves it as PNG in `imagenes/` next to the document and inserts the relative link.
+- **Edit remote files (SFTP):** clicking a file of a remote folder in the Files panel opens it in the preview
+  (up to 10 MB); saving uploads it again. If the file changed on the server since it was opened, the upload is
+  refused instead of overwriting it.
+- **Table view for CSV, TSV and `.env`:** CSV/TSV open as a table (header, row numbers, horizontal scroll; up to
+  5000 rows and 50 columns); `.env` can switch to a key/value table whose values stay hidden unless revealed.
+  The toolbar button switches between table and text.
+- **Token usage of more agents:** Gemini CLI, Qwen Code, GitHub Copilot CLI and Factory Droid are read from their
+  local session files (cache tokens separated from input, as each tool reports them), and appear in "Uso de
+  agentes" and in the installed-agent card. Copilot CLI and Factory Droid are now in the agent catalog.
+- **Codex hooks:** `kuntur-hook install-codex` adds Kuntur's hook to `~/.codex/hooks.json` (keeps the user's hooks,
+  makes a backup) so Codex sessions report state, tools and permissions like Claude Code. Codex asks to approve
+  new hooks with `/hooks`. `kuntur-hook install-claude` does the same for Claude Code from the command line.
+- **Claude Code events:** `PostCompact` (the context % is cleared after compacting) and `TaskCreated` /
+  `TaskCompleted` ("tareas 2/5" in the agents panel).
+- Prices for `gpt-6.3-astra`, `gpt-6.2-astra` and `gpt-6.2-sol` (official page, standard short-context rate).
+
+### Changed
+- `sysinfo` is built with only its process support (Kuntur never used disks, GPU, network or users).
+
+### Fixed
+- The sandbox test that checks the low integrity level no longer fails on PCs where Git's `whoami` comes first in
+  `PATH` or the console code page is not UTF-8.
+
 ## [0.6.1] — Uso de hoy al pasar el mouse por el agente
 
 ### Added

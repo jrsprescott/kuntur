@@ -77,6 +77,8 @@ pub struct PaneAgent {
     pub context_pct: Option<u8>,
     /// El último turno terminó por un error de la API (`rate_limit`, `billing_error`…).
     pub failure: Option<String>,
+    /// Tareas de la sesión (`TaskCreated` / `TaskCompleted`, 0.7.0): id y si se completó.
+    pub tasks: Vec<(String, bool)>,
 }
 
 impl PaneAgent {
@@ -93,7 +95,21 @@ impl PaneAgent {
             model: None,
             context_pct: None,
             failure: None,
+            tasks: Vec::new(),
         }
+    }
+
+    /// Anota una tarea creada o completada. `false` si no cambió nada.
+    fn track_task(&mut self, id: Option<&str>, done: bool) -> bool {
+        let Some(id) = id else { return false };
+        if let Some(t) = self.tasks.iter_mut().find(|(t, _)| t == id) {
+            t.1 = done;
+        } else if self.tasks.len() < MAX_TASKS {
+            self.tasks.push((id.to_string(), done));
+        } else {
+            return false;
+        }
+        true
     }
 
     fn set_state(&mut self, state: ExactState, now: u64) {
@@ -187,6 +203,21 @@ impl ExactTracker {
         }
     }
 
+    /// Línea de estado: modelo y contexto del agente que ya se conoce (no crea uno).
+    fn apply_status_line(&mut self, ev: &HookEvent) -> bool {
+        let Some(p) = self.panes.get_mut(&ev.pane) else {
+            return false;
+        };
+        let before = (p.model.clone(), p.context_pct);
+        if ev.model.is_some() {
+            p.model.clone_from(&ev.model);
+        }
+        if let Some(pct) = ev.context_pct {
+            p.context_pct = Some(percent(pct));
+        }
+        before != (p.model.clone(), p.context_pct)
+    }
+
     /// Aplica un evento de un hook. `now`: segundos Unix. Devuelve `true` si algo cambió.
     pub fn apply(&mut self, ev: &HookEvent, now: u64) -> bool {
         if ev.pane.is_empty() {
@@ -194,17 +225,7 @@ impl ExactTracker {
         }
         // Línea de estado: modelo y contexto del agente que ya se conoce (no crea uno).
         if ev.kind == EventKind::StatusLine {
-            let Some(p) = self.panes.get_mut(&ev.pane) else {
-                return false;
-            };
-            let before = (p.model.clone(), p.context_pct);
-            if ev.model.is_some() {
-                p.model.clone_from(&ev.model);
-            }
-            if let Some(pct) = ev.context_pct {
-                p.context_pct = Some(percent(pct));
-            }
-            return before != (p.model.clone(), p.context_pct);
+            return self.apply_status_line(ev);
         }
         if ev.kind == EventKind::SessionEnd {
             return self.panes.remove(&ev.pane).is_some();
@@ -338,6 +359,14 @@ impl ExactTracker {
                 }
                 p.model.clone_from(&ev.model);
             }
+            EventKind::Compacted => {
+                if p.context_pct.take().is_none() {
+                    return false;
+                }
+            }
+            EventKind::TaskCreated | EventKind::TaskCompleted => {
+                return p.track_task(ev.detail.as_deref(), ev.kind == EventKind::TaskCompleted);
+            }
             // Sin `agent_id`: se ignoran (no hay a quién atribuirlos).
             EventKind::SubagentStart | EventKind::SubagentStop | EventKind::SessionEnd | EventKind::StatusLine => {
                 return false;
@@ -385,6 +414,9 @@ impl ExactTracker {
     }
 }
 
+/// Tareas que se recuerdan por agente.
+const MAX_TASKS: usize = 200;
+
 /// Porcentaje de 0 a 100, redondeado.
 #[expect(
     clippy::cast_possible_truncation,
@@ -415,6 +447,33 @@ mod tests {
             detail: Some(detail.into()),
             ..ev(kind, ts)
         }
+    }
+
+    #[test]
+    fn compactado_y_tareas() {
+        let mut t = ExactTracker::default();
+        assert!(t.apply(&ev(EventKind::Prompt, 1), 100));
+        let status = HookEvent {
+            context_pct: Some(73.2),
+            ..ev(EventKind::StatusLine, 2)
+        };
+        assert!(t.apply(&status, 101));
+        assert_eq!(t.get("k1").unwrap().context_pct, Some(73));
+        // Tras compactar, el porcentaje anterior ya no vale.
+        assert!(t.apply(&ev(EventKind::Compacted, 3), 102));
+        assert_eq!(t.get("k1").unwrap().context_pct, None);
+        let task = |kind, ts, id: &str| HookEvent {
+            detail: Some(id.into()),
+            ..ev(kind, ts)
+        };
+        assert!(t.apply(&task(EventKind::TaskCreated, 4, "a"), 103));
+        assert!(t.apply(&task(EventKind::TaskCreated, 5, "b"), 104));
+        assert!(t.apply(&task(EventKind::TaskCompleted, 6, "a"), 105));
+        assert_eq!(
+            t.get("k1").unwrap().tasks,
+            [("a".to_string(), true), ("b".to_string(), false)]
+        );
+        assert!(!t.apply(&ev(EventKind::TaskCreated, 7), 106));
     }
 
     fn sub(mut e: HookEvent, id: &str, kind: &str) -> HookEvent {

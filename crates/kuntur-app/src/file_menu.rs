@@ -115,8 +115,11 @@ pub fn build_menu(ctx: MenuContext) -> Vec<MenuEntry> {
     use MenuAction as A;
     let local = !ctx.remote;
     let mut out = Vec::new();
-    if !ctx.is_dir && local {
-        out.push(item(A::Open, T::MenuOpen, None, true));
+    if !ctx.is_dir {
+        if local {
+            out.push(item(A::Open, T::MenuOpen, None, true));
+        }
+        // 0.7.0: también un archivo remoto (SFTP) se abre y edita en la vista previa.
         out.push(item(A::OpenPreview, T::MenuOpenPreview, None, true));
         out.push(MenuEntry::Separator);
     }

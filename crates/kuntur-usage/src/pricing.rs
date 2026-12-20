@@ -183,6 +183,8 @@ mod tests {
         assert!(t.find("claude-sonnet-5-5").is_some());
         assert!(t.find("claude-haiku-4-5-20251001").is_some());
         assert!(t.find("gpt-5.5").is_some());
+        assert_eq!(t.find("gpt-6.3-astra").map(|p| p.input), Some(8.0));
+        assert_eq!(t.find("gpt-6.2-sol").map(|p| p.output), Some(10.0));
         // Sin precio publicado: no se inventa.
         assert!(t.find("kimi-k3").is_none());
         assert!(t.find("glm-5.3-flash-free").is_none());

@@ -268,6 +268,17 @@ fn uses_hard_tabs(text: &str) -> bool {
     tabs > spaces
 }
 
+/// Lo que vuelve del guardado (en segundo plano).
+struct Saved {
+    /// El texto del editor al guardar.
+    typed: String,
+    /// Lo que se escribió (formateado, si se formateó).
+    written: String,
+    /// El formateador falló: se guardó sin formatear.
+    format_error: Option<String>,
+    result: Result<FileStamp, SaveError>,
+}
+
 impl PreviewTab {
     /// ¿Se puede editar? Archivos de texto leídos enteros.
     fn editable(&self) -> bool {
@@ -431,7 +442,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn editor_changed(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn editor_changed(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.tab_index(id) else {
             return;
         };
@@ -596,14 +607,25 @@ impl Workspace {
         let format = ed.format;
         let stamp = ed.stamp;
         let base = ed.base.clone();
+        // 0.7.0: formatear al guardar (no en el autoguardado: movería el texto mientras se escribe).
+        let pretty = self.settings.editor.format_on_save && !ed.autosaving;
         ed.saving = true;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let written = text.clone();
-            let result = cx
+            let typed = text.clone();
+            let saved = cx
                 .background_executor()
                 .spawn(async move {
-                    match kuntur_preview::edit::save(&path, &written, format, stamp) {
+                    let mut written = text;
+                    let mut format_error = None;
+                    if pretty {
+                        match kuntur_preview::format::format(&path, &written) {
+                            Ok(Some(f)) => written = f,
+                            Ok(None) => {}
+                            Err(e) => format_error = Some(e.to_string()),
+                        }
+                    }
+                    let result = match kuntur_preview::edit::save(&path, &written, format, stamp) {
                         // Cambió la fecha pero no el contenido (lo tocó otro programa sin cambiarlo,
                         // o es lo mismo que ya se tenía): no hay nada que perder.
                         Err(SaveError::ChangedOnDisk)
@@ -612,23 +634,27 @@ impl Workspace {
                             kuntur_preview::edit::save(&path, &written, format, None)
                         }
                         other => other,
+                    };
+                    Saved {
+                        typed,
+                        written,
+                        format_error,
+                        result,
                     }
                 })
                 .await;
-            let _ = this.update_in(cx, |w, window, cx| w.after_save(id, text, result, then, window, cx));
+            let _ = this.update_in(cx, |w, window, cx| w.after_save(id, saved, then, window, cx));
         })
         .detach();
     }
 
-    fn after_save(
-        &mut self,
-        id: u64,
-        text: String,
-        result: Result<FileStamp, SaveError>,
-        then: Option<Then>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn after_save(&mut self, id: u64, saved: Saved, then: Option<Then>, window: &mut Window, cx: &mut Context<Self>) {
+        let Saved {
+            typed,
+            written: text,
+            format_error,
+            result,
+        } = saved;
         let Some(i) = self.tab_index(id) else {
             return;
         };
@@ -639,9 +665,11 @@ impl Workspace {
         let auto = std::mem::take(&mut ed.autosaving);
         match result {
             Ok(stamp) => {
-                if let Some(path) = self.preview.tabs[i].file() {
+                if let Some(path) = self.preview.tabs[i].file().map(Path::to_path_buf) {
+                    // 0.7.0: la copia de un archivo remoto se sube al servidor.
+                    self.upload_if_remote(&path, cx);
                     super::versions::record_version(
-                        path.to_path_buf(),
+                        path.clone(),
                         text.clone(),
                         kuntur_preview::history::Origin::Mine,
                         // El autoguardado no llena el historial: una versión cada 5 minutos.
@@ -652,6 +680,12 @@ impl Workspace {
                 let Some(ed) = self.preview.tabs[i].editor.as_mut() else {
                     return;
                 };
+                // Formateado: el editor muestra lo que se guardó, salvo que se haya seguido
+                // escribiendo mientras tanto (se puede deshacer con Ctrl+Z).
+                if text != typed && ed.state.read(cx).value().as_ref() == typed {
+                    let formatted = text.clone();
+                    ed.state.update(cx, |s, cx| s.replace_all(formatted, window, cx));
+                }
                 ed.dirty = ed.state.read(cx).value().as_ref() != text;
                 ed.base = text;
                 ed.conflict = false;
@@ -660,7 +694,9 @@ impl Workspace {
                 if clean {
                     self.remove_backup(id, cx);
                 }
-                if !auto {
+                if let Some(e) = format_error {
+                    self.show_toast(Toast::confirm(format!("{}: {e}", t(T::EditSavedNotFormatted))), cx);
+                } else if !auto {
                     self.show_toast(Toast::confirm(t(T::EditSaved)), cx);
                 }
                 if clean && let Some(then) = then {
@@ -884,6 +920,8 @@ impl Workspace {
             (false, "s") => self.save_editor(id, None, window, cx),
             // Copiar un valor tapado: no, sin «Mostrar valores» antes.
             (false, "c" | "x") => return self.copy_blocked(id, cx),
+            // 0.7.0: una imagen en un `.md` se guarda en `imagenes\` y se enlaza.
+            (false, "v") => return self.paste_markdown_image(id, window, cx),
             // 0.6.0: las líneas elegidas van al editor de prompt (`@ruta#L10-24`).
             (true, "g") => self.ask_agent_about(id, window, cx),
             (true, "z") => self.editor_history(id, true, window, cx),

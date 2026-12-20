@@ -93,6 +93,13 @@ fn run() {
         event::from_claude(&input, &pane)
     };
     let Some(mut ev) = ev else { return };
+    // `kuntur-hook codex`: el gancho de Codex (mismo stdin que Claude Code).
+    if std::env::args()
+        .nth(1)
+        .is_some_and(|a| a == kuntur_hook::install::CODEX_ARG)
+    {
+        ev.agent = Some("codex".into());
+    }
     if !statusline && let Some(req) = guard_ask(&input, &ev) {
         let reason = req.reason.clone();
         ev.guard = Some(req);
@@ -209,8 +216,100 @@ fn cli_main(args: &[String]) -> i32 {
     }
 }
 
+/// `kuntur-hook install-claude [--settings RUTA] [--hook-exe RUTA] [--dry-run]` (0.7.0): instala los ganchos y la
+/// línea de estado de Kuntur en el `settings.json` de Claude Code, como el diálogo de Kuntur (con
+/// copia de seguridad), apuntando a este `kuntur-hook.exe` (o al de `--hook-exe`). Sale con 0 si quedó instalado.
+fn install_claude(args: &[String], codex: bool) -> i32 {
+    let mut settings = None;
+    let mut dry_run = false;
+    let mut hook_exe = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--settings" => settings = it.next().map(std::path::PathBuf::from),
+            "--hook-exe" => hook_exe = it.next().map(std::path::PathBuf::from),
+            "--dry-run" => dry_run = true,
+            other => {
+                complain(&format!("opción desconocida: {other}"));
+                return 2;
+            }
+        }
+    }
+    let home = env("USERPROFILE").or_else(|| env("HOME"));
+    // Codex: `$CODEX_HOME/hooks.json` o `~/.codex/hooks.json`.
+    let default = if codex {
+        env("CODEX_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| home.map(|h| std::path::Path::new(&h).join(".codex")))
+            .map(|d| d.join("hooks.json"))
+    } else {
+        home.map(|h| std::path::Path::new(&h).join(".claude").join("settings.json"))
+    };
+    let Some(settings) = settings.or(default) else {
+        complain("no se encontró la carpeta personal");
+        return 1;
+    };
+    let Some(exe) = hook_exe
+        .or_else(|| std::env::current_exe().ok())
+        .filter(|p| p.is_file())
+    else {
+        complain("no se encontró la ruta de kuntur-hook.exe");
+        return 1;
+    };
+    let existing = std::fs::read_to_string(&settings).ok();
+    let planned = if codex {
+        kuntur_hook::install::plan_codex(existing.as_deref(), &exe)
+    } else {
+        kuntur_hook::install::plan(existing.as_deref(), &exe)
+    };
+    let plan = match planned {
+        Ok(p) => p,
+        Err(e) => {
+            complain(&e);
+            return 1;
+        }
+    };
+    say(&format!("archivo: {}", settings.display()));
+    say(&format!("comando: {}", plan.command));
+    say(&format!("eventos nuevos: {}", plan.added_events.join(", ")));
+    say(&format!("eventos actualizados: {}", plan.updated_events.join(", ")));
+    say(&format!("línea de estado: {:?}", plan.statusline));
+    if !plan.changes() {
+        say("ya estaba instalado: no hay cambios");
+        return 0;
+    }
+    if dry_run {
+        say("--dry-run: no se escribió nada");
+        return 0;
+    }
+    let stamp = event::now_micros().to_string();
+    match kuntur_hook::install::apply(&settings, &plan, &stamp) {
+        Ok(backup) => {
+            if let Some(b) = backup {
+                say(&format!("copia de seguridad: {}", b.display()));
+            }
+            say(if codex {
+                "instalado: en Codex, revisa y aprueba los ganchos con /hooks (Codex no ejecuta ganchos sin aprobar)"
+            } else {
+                "instalado: reinicia Claude Code para que tome los ganchos"
+            });
+            0
+        }
+        Err(e) => {
+            complain(&format!("no se pudo escribir: {e}"));
+            1
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "install-claude") {
+        std::process::exit(install_claude(&args[1..], false));
+    }
+    if args.first().is_some_and(|a| a == "install-codex") {
+        std::process::exit(install_claude(&args[1..], true));
+    }
     // `kuntur-hook.exe aislar …`: el envoltorio del modo aislado (no es un gancho: sale con el código
     // del programa aislado). Ver docs/sandbox.md.
     if args.first().is_some_and(|a| a == kuntur_sandbox::SUBCOMMAND) {

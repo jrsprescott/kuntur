@@ -133,7 +133,9 @@ gpui_kit::assets::icon_assets!(
         Undo2,
         Redo2,
         Eye,
-        EyeOff
+        EyeOff,
+        // 0.7.0: vista de tabla (CSV / .env).
+        Sheet
     ]
 );
 

@@ -199,6 +199,31 @@ const BUILTINS: &[Builtin] = &[
         ide: false,
         native_image_paste: false,
     },
+    // 0.7.0: GitHub Copilot CLI y Factory Droid, con su consumo leído de sus sesiones locales.
+    Builtin {
+        id: "copilot",
+        name: "Copilot CLI",
+        command: "copilot",
+        args: &[],
+        script_names: &["copilot"],
+        color: 0x8957E5,
+        letter: 'P',
+        usage: Some(AgentKind::Copilot),
+        ide: false,
+        native_image_paste: false,
+    },
+    Builtin {
+        id: "droid",
+        name: "Factory Droid",
+        command: "droid",
+        args: &[],
+        script_names: &["droid"],
+        color: 0xF26B1D,
+        letter: 'F',
+        usage: Some(AgentKind::Droid),
+        ide: false,
+        native_image_paste: false,
+    },
     // Kimi CLI (Moonshot AI): se instala como herramienta de Python (`kimi.exe`).
     Builtin {
         id: "kimi",
@@ -581,6 +606,8 @@ mod tests {
                 "qwen",
                 "gemini",
                 "agy",
+                "copilot",
+                "droid",
                 "kimi",
                 "deepseek",
                 "antigravity"

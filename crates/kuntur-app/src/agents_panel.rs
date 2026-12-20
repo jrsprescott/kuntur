@@ -88,6 +88,11 @@ impl AgentRow {
         if let Some(pct) = e.context_pct {
             parts.push(format!("{pct} % ctx"));
         }
+        // 0.7.0: tareas completadas / creadas.
+        if !e.tasks.is_empty() {
+            let done = e.tasks.iter().filter(|(_, d)| *d).count();
+            parts.push(format!("tareas {done}/{}", e.tasks.len()));
+        }
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
 

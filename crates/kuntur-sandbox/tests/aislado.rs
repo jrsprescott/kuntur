@@ -103,9 +103,14 @@ fn el_proceso_aislado_tiene_integridad_baja() {
     let root = TempDir::new("integridad");
     mark_dir(&root.0).unwrap();
     let out = root.0.join("whoami.txt");
-    let script = format!("whoami /groups /fo list > {}", out.display());
+    // Ruta completa: con Git en el PATH, `whoami` puede ser el de Git (no entiende `/groups`).
+    let script = format!(
+        "%SystemRoot%\\System32\\whoami.exe /groups /fo list > {}",
+        out.display()
+    );
     run_isolated(&cmd(&script), &[], Limits::default()).unwrap();
-    let text = std::fs::read_to_string(&out).unwrap();
+    // La salida viene en la página de códigos de la consola (con tildes en español): no es UTF-8.
+    let text = String::from_utf8_lossy(&std::fs::read(&out).unwrap()).into_owned();
     assert!(text.contains("S-1-16-4096"), "nivel obligatorio bajo: {text}");
     unmark(&root.0).unwrap();
 }

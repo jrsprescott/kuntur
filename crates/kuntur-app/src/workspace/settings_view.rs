@@ -76,15 +76,16 @@ pub(super) enum Row {
     Mobile,
     MobileIdle,
     MobilePair,
-    /// Editor de archivos (0.6.0): autoguardado, su pausa, ocultar secretos y posición.
+    /// Editor de archivos (0.6.0): autoguardado, su pausa, formatear, ocultar secretos y posición.
     EditorAutosave,
     EditorAutosaveDelay,
     EditorSecrets,
+    EditorFormat,
     EditorPosition,
 }
 
 impl Row {
-    const ALL: [Row; 43] = [
+    const ALL: [Row; 44] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -131,6 +132,7 @@ impl Row {
         // Editor (0.6.0)
         Row::EditorAutosave,
         Row::EditorAutosaveDelay,
+        Row::EditorFormat,
         Row::EditorSecrets,
         Row::EditorPosition,
         // Actualizaciones
@@ -210,6 +212,7 @@ impl Row {
             Row::EditorAutosave => (T::EdAutosave, Some(T::EdAutosaveHint)),
             Row::EditorAutosaveDelay => (T::EdAutosaveDelay, None),
             Row::EditorSecrets => (T::EdSecrets, Some(T::EdSecretsHint)),
+            Row::EditorFormat => (T::EdFormat, Some(T::EdFormatHint)),
             Row::EditorPosition => (T::EdPosition, Some(T::EdPositionHint)),
         }
     }
@@ -276,7 +279,7 @@ impl Section {
             Section::Agents => &[&[Row::TmuxCompat], &[Row::Mobile, Row::MobileIdle, Row::MobilePair]],
             Section::Editor => &[
                 &[Row::EditorAutosave, Row::EditorAutosaveDelay],
-                &[Row::EditorSecrets, Row::EditorPosition],
+                &[Row::EditorFormat, Row::EditorSecrets, Row::EditorPosition],
             ],
             Section::Updates => &[&[Row::UpdatesAuto, Row::UpdatesNow]],
         }
@@ -781,7 +784,11 @@ impl Workspace {
                     crate::keynav::cycle(&crate::mobile::IDLE_HOURS, self.settings.mobile_idle_hours, forward);
                 self.persist();
             }
-            Row::EditorAutosave | Row::EditorAutosaveDelay | Row::EditorSecrets | Row::EditorPosition => {
+            Row::EditorAutosave
+            | Row::EditorAutosaveDelay
+            | Row::EditorFormat
+            | Row::EditorSecrets
+            | Row::EditorPosition => {
                 self.activate_editor_row(row, forward, cx);
             }
             Row::UpdatesNow => {
@@ -1418,9 +1425,11 @@ impl Workspace {
                 self.setting_row(row, None, control, cx)
             }
             Row::MobilePair => self.mobile_pair_card(cx),
-            Row::EditorAutosave | Row::EditorAutosaveDelay | Row::EditorSecrets | Row::EditorPosition => {
-                self.editor_row(row, cx)
-            }
+            Row::EditorAutosave
+            | Row::EditorAutosaveDelay
+            | Row::EditorFormat
+            | Row::EditorSecrets
+            | Row::EditorPosition => self.editor_row(row, cx),
         }
     }
 
@@ -1473,6 +1482,7 @@ impl Workspace {
                 self.setting_row(row, None, control, cx)
             }
             Row::EditorSecrets => self.switch_row(row, self.settings.editor.hide_secrets, true, cx),
+            Row::EditorFormat => self.switch_row(row, self.settings.editor.format_on_save, true, cx),
             Row::EditorPosition => self.switch_row(row, self.settings.editor.remember_position, true, cx),
             _ => div().into_any_element(),
         }
@@ -1487,6 +1497,7 @@ impl Workspace {
                 e.autosave_secs = crate::keynav::cycle(&AUTOSAVE_SECS, e.autosave_secs, forward);
             }
             Row::EditorSecrets => e.hide_secrets = !e.hide_secrets,
+            Row::EditorFormat => e.format_on_save = !e.format_on_save,
             Row::EditorPosition => e.remember_position = !e.remember_position,
             _ => return,
         }

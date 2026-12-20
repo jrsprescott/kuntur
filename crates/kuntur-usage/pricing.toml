@@ -62,7 +62,32 @@ cache_lectura = 0.10
 cache_escritura = 1.25
 
 # OpenAI — https://developers.openai.com/api/docs/pricing (Standard, contexto corto; verificado 2026-11-23)
-# OpenAI no cobra la escritura de caché.
+# OpenAI no cobra la escritura de caché en los modelos anteriores a GPT-6.2.
+#
+# GPT-6.3 Astra, GPT-6.2 Astra y GPT-6.2 Sol (verificado 2026-12-20): cobran la escritura de caché
+# (cache_escritura = la de 30 min). Por encima de 272 000 tokens de entrada se aplica la tarifa
+# "Long", más cara (Astra 16/60, Sol 4/15).
+[[precio]]
+modelo = "gpt-6.3-astra"
+entrada = 8.0
+salida = 40.0
+cache_lectura = 0.40
+cache_escritura = 10.0
+
+[[precio]]
+modelo = "gpt-6.2-astra"
+entrada = 8.0
+salida = 40.0
+cache_lectura = 0.40
+cache_escritura = 10.0
+
+[[precio]]
+modelo = "gpt-6.2-sol"
+entrada = 2.0
+salida = 10.0
+cache_lectura = 0.10
+cache_escritura = 2.50
+
 [[precio]]
 modelo = "gpt-6-astra"
 entrada = 10.0
