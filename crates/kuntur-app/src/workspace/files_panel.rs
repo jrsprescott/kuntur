@@ -482,8 +482,10 @@ impl Workspace {
         self.files.selected = Some(entry.path.clone());
         if entry.is_dir {
             self.toggle_dir(&entry.path, cx);
-        } else if ev.click_count() >= 2 && !self.files.remote {
-            cx.open_with_system(std::path::Path::new(&entry.path));
+        } else if !self.files.remote {
+            // Se muestra dentro de Kuntur (vista previa, con formato y colores), nunca con otro
+            // programa: un clic la abre como provisional y el doble clic la fija.
+            self.open_from_files(PathBuf::from(&entry.path), ev.click_count() >= 2, window, cx);
         }
         cx.notify();
     }

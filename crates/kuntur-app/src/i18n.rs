@@ -700,6 +700,25 @@ texts! {
     KeysSearch => "Buscar un atajo", "Search shortcuts";
     KeysNone => "Ningún atajo coincide", "No shortcut matches";
     WelcomeSeeAll => "Ver todos", "See all";
+    // ── Editor de archivos en la vista previa ──
+    EditStart => "Editar el archivo", "Edit the file";
+    EditSave => "Guardar (Ctrl+S)", "Save (Ctrl+S)";
+    EditUndo => "Deshacer (Ctrl+Z)", "Undo (Ctrl+Z)";
+    EditRedo => "Rehacer (Ctrl+Y)", "Redo (Ctrl+Y)";
+    EditDone => "Terminar de editar (volver a la vista previa)", "Stop editing (back to the preview)";
+    EditSaved => "Archivo guardado", "File saved";
+    EditSaveFailed => "No se pudo guardar", "Could not save";
+    EditOpenFailed => "No se puede editar este archivo", "This file cannot be edited";
+    EditUnsaved => "Sin guardar", "Unsaved";
+    EditUnsavedAsk => "tiene cambios sin guardar.", "has unsaved changes.";
+    EditDiscard => "Descartar", "Discard";
+    EditCancel => "Cancelar", "Cancel";
+    EditSaveButton => "Guardar", "Save";
+    EditConflict => "El archivo cambió en el disco (¿un agente?) y aquí hay cambios sin guardar.",
+        "The file changed on disk (an agent?) and there are unsaved changes here.";
+    EditReloadDisk => "Usar la del disco", "Use the disk version";
+    EditKeepMine => "Mantener la mía", "Keep mine";
+    EditRestored => "Se recuperaron archivos sin guardar", "Unsaved files were recovered";
 }
 
 #[cfg(test)]

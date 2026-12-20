@@ -6,6 +6,28 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.5.0] — Editar archivos dentro de Kuntur, colores para ~200 lenguajes y respaldo de lo no guardado
+
+### Added
+- **Edit files in the preview:** clicking a file in the Files panel opens it in the preview (a single click
+  replaces the previous "transient" tab, shown in italics; a double click pins it) and never in an external
+  program. "Editar" (pencil) turns the tab into an editor with line numbers, search, Undo / Redo / Save buttons,
+  Ctrl+S and a "● Sin guardar" marker. The file keeps its encoding (UTF-8, UTF-8 BOM, UTF-16, Windows-1252) and
+  line endings; it is written through a temporary file and a rename. Closing a tab, the preview or the window with
+  unsaved changes asks first (Guardar / Descartar / Cancelar).
+- **Never overwrite an agent's change:** saving checks that the file still has the date and size it had when it
+  was read; if an agent changed it, nothing is written and a banner offers "Recargar del disco" or "Mantener la
+  mía". If the file changes on disk with no local edits, the editor reloads it.
+- **Unsaved changes survive a crash:** while a file has unsaved changes its text is copied every second to
+  `respaldos-editor\` in Kuntur's local folder; on the next start those files reopen in the editor with the
+  unsaved text. Saving or discarding deletes the copy.
+- **Syntax colors for ~200 languages** (syntect with the `bat` grammars via `two-face`: HTML with embedded CSS/JS,
+  Vue, Svelte, Dockerfile, PowerShell, Go, Kotlin…), mapped to the theme's eight `[syntax]` colors. The editor
+  re-highlights incrementally (only from the edited line until the parser state matches again) with a 6 ms budget
+  per key; the rest finishes in short slices between frames. Measured in `kuntur-preview/tests/rendimiento.rs`
+  (release, `--ignored`): worst key on a 1 MB file ~1 ms, opening `/*` at the top ~8 ms.
+- **Windows-1252 (Latin-1) files** are shown and edited correctly instead of with replacement characters.
+
 ## [0.4.0] — Bienvenida al abrir, favoritas aparte y mejoras para agentes en tres fases
 
 ### Added

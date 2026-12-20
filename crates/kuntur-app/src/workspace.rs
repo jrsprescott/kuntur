@@ -625,6 +625,12 @@ impl Workspace {
 
         // Prueba de humo de la vista previa (F8): archivos abiertos y enlaces subrayados.
         this.smoke_preview(Duration::from_millis(2_500 + 600 * smoke_commands + 1_500), window, cx);
+        // Archivos editados que quedaron sin guardar (Kuntur se cerró de golpe). En las pruebas de
+        // humo solo con `KUNTUR_SMOKE_RESTORE`.
+        let smoke = std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("KUNTUR_SMOKE"));
+        if !smoke || std::env::var_os("KUNTUR_SMOKE_RESTORE").is_some() {
+            Self::restore_editor_backups(window, cx);
+        }
 
         // Prueba de humo del árbol remoto y la cola de transferencias (datos sintéticos, F7).
         this.smoke_files(window, cx);
@@ -1746,6 +1752,11 @@ impl Workspace {
         }
         // Fase 2: editor de prompt con el foco (Alt+Enter encola, Ctrl+Shift+G lo cierra).
         if self.prompt_editor_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        // Editor de archivos en la vista previa: Ctrl+S guarda; Esc cierra la pregunta.
+        if self.file_editor_key(ev, window, cx) {
             cx.stop_propagation();
             return;
         }
