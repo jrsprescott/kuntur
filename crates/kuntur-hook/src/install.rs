@@ -30,6 +30,8 @@ pub const HOOK_EVENTS: &[(&str, bool)] = &[
     ("PostCompact", false),
     ("TaskCreated", false),
     ("TaskCompleted", false),
+    // 0.7.2: un compañero del equipo de agentes queda libre.
+    ("TeammateIdle", false),
 ];
 
 /// Segundos máximos que Claude Code espera al gancho (tarda milisegundos).
@@ -40,7 +42,8 @@ pub const GUARD_HOOK_TIMEOUT: u64 = crate::ask::WAIT_SECS + 10;
 
 /// Tiempo de espera del gancho de Kuntur en ese evento.
 pub fn timeout_for(event: &str) -> u64 {
-    if event == "PreToolUse" {
+    // `BeforeTool`: el mismo momento en Gemini CLI.
+    if matches!(event, "PreToolUse" | "BeforeTool") {
         GUARD_HOOK_TIMEOUT
     } else {
         HOOK_TIMEOUT
@@ -102,12 +105,10 @@ fn is_kuntur(command: &str) -> bool {
 
 /// ¿Algún gancho del evento ya llama a kuntur-hook?
 fn has_kuntur_hook(groups: &Value) -> bool {
+    let ours = |h: &Value| h.get("command").and_then(Value::as_str).is_some_and(is_kuntur);
     groups.as_array().into_iter().flatten().any(|g| {
-        g.get("hooks")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .any(|h| h.get("command").and_then(Value::as_str).is_some_and(is_kuntur))
+        // Un grupo con `hooks`, o (Antigravity) el comando directo en la lista del evento.
+        ours(g) || g.get("hooks").and_then(Value::as_array).into_iter().flatten().any(ours)
     })
 }
 
@@ -146,15 +147,7 @@ fn hook_group(command: &str, event: &str, matcher: bool) -> Value {
 /// Plan de instalación sobre el contenido actual (`None` = el archivo no existe). Error si el archivo
 /// no es un objeto JSON válido (no se toca).
 pub fn plan(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, String> {
-    // Los editores de Windows suelen guardar con BOM: no es parte del JSON.
-    let mut root: Map<String, Value> = match existing.map(|t| t.trim_start_matches('\u{feff}').trim()) {
-        None | Some("") => Map::new(),
-        Some(text) => match serde_json::from_str::<Value>(text) {
-            Ok(Value::Object(m)) => m,
-            Ok(_) => return Err("settings.json no es un objeto JSON".into()),
-            Err(e) => return Err(format!("settings.json no es JSON válido: {e}")),
-        },
-    };
+    let mut root = parse_root(existing, "settings.json")?;
     let command = command_for(hook_exe, None);
     let mut preview_hooks = Map::new();
     let mut added_events = Vec::new();
@@ -236,6 +229,27 @@ pub const CODEX_EVENTS: &[&str] = &[
 /// Argumento con el que Codex llama al gancho: así el evento queda a nombre de Codex.
 pub const CODEX_ARG: &str = "codex";
 
+/// Eventos de Gemini CLI que usa Kuntur (`~/.gemini/settings.json`, 0.7.2). Nombres de
+/// <https://geminicli.com/docs/hooks/reference/>. Sin `BeforeModel` / `AfterModel`: llegan en cada
+/// fragmento de la respuesta.
+pub const GEMINI_EVENTS: &[&str] = &[
+    "SessionStart",
+    "BeforeAgent",
+    "BeforeTool",
+    "AfterTool",
+    "AfterAgent",
+    "Notification",
+    "PreCompress",
+    "SessionEnd",
+];
+
+/// Eventos de Antigravity CLI que usa Kuntur (`~/.gemini/config/hooks.json`, 0.7.2). Nombres de
+/// <https://antigravity.google/docs/hooks/>.
+pub const ANTIGRAVITY_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"];
+
+/// Nombre del grupo de ganchos de Kuntur en `hooks.json` de Antigravity (la clave de primer nivel).
+pub const ANTIGRAVITY_GROUP: &str = "kuntur";
+
 /// Codex corta `SessionEnd` e `Interrupt` a 3 s como máximo.
 fn codex_timeout(event: &str) -> u64 {
     match event {
@@ -244,39 +258,114 @@ fn codex_timeout(event: &str) -> u64 {
     }
 }
 
-/// Plan para `hooks.json` de Codex: lo mismo que [`plan`] pero sin `matcher` (Codex lo toma como
-/// expresión regular; sin él, el grupo vale para todas las herramientas) y sin línea de estado.
+/// Dónde y cómo se registran los ganchos de un agente.
+struct Layout {
+    /// Nombre del archivo, para los errores.
+    file: &'static str,
+    /// Clave de primer nivel que guarda los eventos (`hooks`, o el nombre del grupo en Antigravity).
+    container: &'static str,
+    events: &'static [&'static str],
+    /// La entrada de la lista del evento para un comando.
+    entry: fn(command: &str, event: &str) -> Value,
+}
+
+/// Codex: sin `matcher` (lo toma como expresión regular; sin él, vale para todas las herramientas).
+fn codex_entry(command: &str, event: &str) -> Value {
+    json!({ "hooks": [{ "type": "command", "command": command, "timeout": codex_timeout(event) }] })
+}
+
+/// Gemini CLI: tiempo de espera en milisegundos; con nombre, para `/hooks enable|disable kuntur`.
+fn gemini_entry(command: &str, event: &str) -> Value {
+    let ms = timeout_for(event).saturating_mul(1000);
+    json!({ "hooks": [{ "name": "kuntur", "type": "command", "command": command, "timeout": ms }] })
+}
+
+/// Antigravity: `matcher` solo en los eventos de herramientas; en los demás, el comando va directo.
+fn antigravity_entry(command: &str, event: &str) -> Value {
+    let handler = json!({ "type": "command", "command": command, "timeout": timeout_for(event) });
+    if event.ends_with("ToolUse") {
+        json!({ "matcher": "*", "hooks": [handler] })
+    } else {
+        handler
+    }
+}
+
+const CODEX: Layout = Layout {
+    file: "hooks.json",
+    container: "hooks",
+    events: CODEX_EVENTS,
+    entry: codex_entry,
+};
+const GEMINI: Layout = Layout {
+    file: "settings.json",
+    container: "hooks",
+    events: GEMINI_EVENTS,
+    entry: gemini_entry,
+};
+const ANTIGRAVITY: Layout = Layout {
+    file: "hooks.json",
+    container: ANTIGRAVITY_GROUP,
+    events: ANTIGRAVITY_EVENTS,
+    entry: antigravity_entry,
+};
+
+/// Plan para `hooks.json` de Codex (`~/.codex/hooks.json`). Sin línea de estado: Codex no tiene una
+/// para programas externos.
 pub fn plan_codex(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, String> {
-    let mut root: Map<String, Value> = match existing.map(|t| t.trim_start_matches('\u{feff}').trim()) {
-        None | Some("") => Map::new(),
+    plan_layout(existing, &CODEX, &command_for(hook_exe, Some(CODEX_ARG)))
+}
+
+/// Plan para `~/.gemini/settings.json` de Gemini CLI (solo la clave `hooks`; el resto no se toca).
+pub fn plan_gemini(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, String> {
+    plan_layout(existing, &GEMINI, &command_for(hook_exe, Some("gemini")))
+}
+
+/// Plan para `~/.gemini/config/hooks.json` de Antigravity CLI: un grupo `kuntur` propio.
+pub fn plan_antigravity(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, String> {
+    plan_layout(existing, &ANTIGRAVITY, &command_for(hook_exe, Some("agy")))
+}
+
+/// Objeto JSON del archivo (`None` o vacío: uno nuevo). Error si no es un objeto (no se toca).
+fn parse_root(existing: Option<&str>, file: &str) -> Result<Map<String, Value>, String> {
+    // Los editores de Windows suelen guardar con BOM: no es parte del JSON.
+    match existing.map(|t| t.trim_start_matches('\u{feff}').trim()) {
+        None | Some("") => Ok(Map::new()),
         Some(text) => match serde_json::from_str::<Value>(text) {
-            Ok(Value::Object(m)) => m,
-            Ok(_) => return Err("hooks.json no es un objeto JSON".into()),
-            Err(e) => return Err(format!("hooks.json no es JSON válido: {e}")),
+            Ok(Value::Object(m)) => Ok(m),
+            Ok(_) => Err(format!("{file} no es un objeto JSON")),
+            Err(e) => Err(format!("{file} no es JSON válido: {e}")),
         },
-    };
-    let command = command_for(hook_exe, Some(CODEX_ARG));
+    }
+}
+
+/// Agrega el gancho de Kuntur a cada evento de `layout` que no lo tenga. Lo del usuario se conserva.
+fn plan_layout(existing: Option<&str>, layout: &Layout, command: &str) -> Result<InstallPlan, String> {
+    let file = layout.file;
+    let mut root = parse_root(existing, file)?;
     let mut preview_hooks = Map::new();
     let mut added_events = Vec::new();
     let mut updated_events = Vec::new();
-    let hooks = root.entry("hooks").or_insert_with(|| Value::Object(Map::new()));
-    let Some(hooks) = hooks.as_object_mut() else {
-        return Err("\"hooks\" de hooks.json no es un objeto".into());
+    let container = root
+        .entry(layout.container)
+        .or_insert_with(|| Value::Object(Map::new()));
+    let Some(events) = container.as_object_mut() else {
+        return Err(format!("\"{}\" de {file} no es un objeto", layout.container));
     };
-    for &event in CODEX_EVENTS {
-        let groups = hooks.entry(event).or_insert_with(|| Value::Array(Vec::new()));
+    for &event in layout.events {
+        let groups = events.entry(event).or_insert_with(|| Value::Array(Vec::new()));
         if has_kuntur_hook(groups) {
-            if event == "PreToolUse" && raise_timeout(groups, codex_timeout(event)) {
+            // El guardarraíl de Codex espera la decisión del usuario: su tiempo se alarga.
+            if layout.events == CODEX_EVENTS && event == "PreToolUse" && raise_timeout(groups, codex_timeout(event)) {
                 updated_events.push(event.to_string());
             }
             continue;
         }
         let Some(list) = groups.as_array_mut() else {
-            return Err(format!("\"hooks.{event}\" de hooks.json no es una lista"));
+            return Err(format!("\"{}.{event}\" de {file} no es una lista", layout.container));
         };
-        let group = json!({ "hooks": [{ "type": "command", "command": command, "timeout": codex_timeout(event) }] });
-        list.push(group.clone());
-        preview_hooks.insert(event.into(), Value::Array(vec![group]));
+        let entry = (layout.entry)(command, event);
+        list.push(entry.clone());
+        preview_hooks.insert(event.into(), Value::Array(vec![entry]));
         added_events.push(event.to_string());
     }
     let mut new_text = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
@@ -284,13 +373,48 @@ pub fn plan_codex(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan
     let preview = if preview_hooks.is_empty() {
         String::new()
     } else {
-        serde_json::to_string_pretty(&json!({ "hooks": preview_hooks })).map_err(|e| e.to_string())?
+        serde_json::to_string_pretty(&json!({ layout.container: preview_hooks })).map_err(|e| e.to_string())?
     };
     Ok(InstallPlan {
         added_events,
         updated_events,
-        // Codex no tiene línea de estado para programas externos.
         statusline: StatusLineChange::AlreadyKuntur,
+        command: command.to_string(),
+        preview,
+        new_text,
+    })
+}
+
+/// Plan para la línea de estado de Antigravity CLI (`~/.gemini/antigravity-cli/settings.json`,
+/// <https://antigravity.google/docs/cli/statusline/>): se agrega solo si no hay otra. Trae el modelo
+/// y el % de contexto con los mismos nombres que la de Claude Code.
+pub fn plan_antigravity_statusline(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, String> {
+    let mut root = parse_root(existing, "settings.json")?;
+    let command = command_for(hook_exe, Some("statusline agy"));
+    let statusline = match root
+        .get("statusLine")
+        .and_then(|s| s.get("command"))
+        .and_then(Value::as_str)
+    {
+        Some(c) if is_kuntur(c) => StatusLineChange::AlreadyKuntur,
+        Some(c) => StatusLineChange::KeptExisting(c.to_string()),
+        // Hay una línea de estado sin comando de texto (otro tipo o a medio escribir): es del
+        // usuario y no se toca.
+        None if root.contains_key("statusLine") => StatusLineChange::KeptExisting("(sin comando)".into()),
+        None => StatusLineChange::Added,
+    };
+    let mut preview = String::new();
+    if statusline == StatusLineChange::Added {
+        let value = json!({ "type": "command", "command": command, "padding": 0 });
+        preview = serde_json::to_string_pretty(&json!({ "statusLine": value })).map_err(|e| e.to_string())?;
+        root.insert("statusLine".into(), value);
+    }
+    let mut new_text = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
+    new_text.push('\n');
+    Ok(InstallPlan {
+        added_events: Vec::new(),
+        updated_events: Vec::new(),
+        statusline,
         command,
         preview,
         new_text,
@@ -349,6 +473,55 @@ mod tests {
         // Segunda vez: nada que hacer.
         let again = plan_codex(Some(&p.new_text), &exe()).unwrap();
         assert!(!again.changes());
+    }
+
+    #[test]
+    fn gemini_en_settings_con_milisegundos_y_sin_tocar_lo_demas() {
+        let existing = r#"{"theme":"Dracula","hooks":{"BeforeTool":[{"matcher":"write_file","hooks":[{"type":"command","command":"check.sh"}]}]}}"#;
+        let p = plan_gemini(Some(existing), &exe()).unwrap();
+        assert_eq!(p.added_events.len(), GEMINI_EVENTS.len());
+        let v: Value = serde_json::from_str(&p.new_text).unwrap();
+        assert_eq!(v["theme"], "Dracula");
+        let before = v["hooks"]["BeforeTool"].as_array().unwrap();
+        assert_eq!(before.len(), 2, "el gancho del usuario se conserva");
+        let ours = &before[1]["hooks"][0];
+        assert_eq!(ours["command"], "C:/Programas/Kuntur/kuntur-hook.exe gemini");
+        assert_eq!(ours["timeout"], GUARD_HOOK_TIMEOUT * 1000);
+        assert_eq!(
+            v["hooks"]["SessionStart"][0]["hooks"][0]["timeout"],
+            HOOK_TIMEOUT * 1000
+        );
+        assert!(!plan_gemini(Some(&p.new_text), &exe()).unwrap().changes());
+    }
+
+    #[test]
+    fn antigravity_grupo_propio_y_linea_de_estado() {
+        let p = plan_antigravity(None, &exe()).unwrap();
+        let v: Value = serde_json::from_str(&p.new_text).unwrap();
+        let group = &v[ANTIGRAVITY_GROUP];
+        assert_eq!(group["PreToolUse"][0]["matcher"], "*");
+        assert_eq!(
+            group["PreToolUse"][0]["hooks"][0]["command"],
+            "C:/Programas/Kuntur/kuntur-hook.exe agy"
+        );
+        assert_eq!(group["Stop"][0]["command"], "C:/Programas/Kuntur/kuntur-hook.exe agy");
+        assert!(group["Stop"][0].get("matcher").is_none());
+        assert!(!plan_antigravity(Some(&p.new_text), &exe()).unwrap().changes());
+
+        let s = plan_antigravity_statusline(Some(r#"{"model":"x"}"#), &exe()).unwrap();
+        assert_eq!(s.statusline, StatusLineChange::Added);
+        let v: Value = serde_json::from_str(&s.new_text).unwrap();
+        assert_eq!(
+            v["statusLine"]["command"],
+            "C:/Programas/Kuntur/kuntur-hook.exe statusline agy"
+        );
+        let mine = r#"{"statusLine":{"type":"command","command":"mi-linea.sh"}}"#;
+        let kept = plan_antigravity_statusline(Some(mine), &exe()).unwrap();
+        assert_eq!(kept.statusline, StatusLineChange::KeptExisting("mi-linea.sh".into()));
+        assert!(!kept.changes());
+        let odd = plan_antigravity_statusline(Some(r#"{"statusLine":{"type":"otro"}}"#), &exe()).unwrap();
+        assert!(matches!(odd.statusline, StatusLineChange::KeptExisting(_)));
+        assert!(!odd.changes(), "una statusLine sin comando no se pisa");
     }
 
     #[test]

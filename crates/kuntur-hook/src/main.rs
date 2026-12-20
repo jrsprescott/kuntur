@@ -13,11 +13,13 @@
 //! sale con 0 (bien), 1 (Kuntur rechazó el pedido o no respondió) o 2 (argumentos inválidos).
 
 use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use kuntur_hook::cli::{self, Cli};
 use kuntur_hook::ctl::{self, Op, Reply, Request};
 use kuntur_hook::event::{self, MAX_GUARD_COMMAND, clip};
+use kuntur_hook::source::Source;
 use kuntur_hook::{ENV_PIPE, ENV_SESSION, EventKind, GuardAsk, GuardReply, HookEvent, ask, guard, send};
 use serde_json::Value;
 
@@ -40,13 +42,14 @@ fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-/// Pedido del guardarraíl si `ev` es un comando de Bash o PowerShell peligroso.
-fn guard_ask(input: &Value, ev: &HookEvent) -> Option<GuardAsk> {
+/// Pedido del guardarraíl si `ev` es un comando de terminal peligroso (Bash o PowerShell en Claude
+/// Code y Codex, `run_shell_command` en Gemini CLI, `run_command` en Antigravity).
+fn guard_ask(source: Source, input: &Value, ev: &HookEvent) -> Option<GuardAsk> {
     if ev.kind != EventKind::PreTool {
         return None;
     }
-    let tool = ev.tool.as_deref().filter(|t| matches!(*t, "Bash" | "PowerShell"))?;
-    let command = input.get("tool_input")?.get("command")?.as_str()?;
+    let tool = ev.tool.as_deref().filter(|t| source.is_shell_tool(t))?;
+    let command = source.shell_command(input)?;
     let cwd = input.get("cwd").and_then(Value::as_str).filter(|c| !c.is_empty());
     // La carpeta del proyecto de Claude Code; si no, la del agente.
     let root = env("CLAUDE_PROJECT_DIR");
@@ -72,46 +75,58 @@ fn guard_ask(input: &Value, ev: &HookEvent) -> Option<GuardAsk> {
     })
 }
 
+/// `kuntur-hook [agente]` (gancho) o `kuntur-hook statusline [agente]` (línea de estado). El agente:
+/// nada (Claude Code), `codex`, `gemini` o `agy`.
 fn run() {
-    let statusline = std::env::args()
-        .nth(1)
-        .is_some_and(|a| a.eq_ignore_ascii_case("statusline"));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let statusline = args.first().is_some_and(|a| a.eq_ignore_ascii_case("statusline"));
+    let source = Source::from_arg(args.get(usize::from(statusline)).map(String::as_str));
     let input = read_input();
     if statusline {
         // La línea de estado se muestra aunque Kuntur no esté.
         let text = input.as_ref().map(event::statusline_text).unwrap_or_default();
-        let mut out = std::io::stdout().lock();
-        let _ = writeln!(out, "{text}");
-        let _ = out.flush();
-    }
-    let (Some(input), Some((pipe, pane))) = (input, target()) else {
-        return;
-    };
-    let ev = if statusline {
-        event::from_statusline(&input, &pane)
-    } else {
-        event::from_claude(&input, &pane)
-    };
-    let Some(mut ev) = ev else { return };
-    // `kuntur-hook codex`: el gancho de Codex (mismo stdin que Claude Code).
-    if std::env::args()
-        .nth(1)
-        .is_some_and(|a| a == kuntur_hook::install::CODEX_ARG)
-    {
-        ev.agent = Some("codex".into());
-    }
-    if !statusline && let Some(req) = guard_ask(&input, &ev) {
-        let reason = req.reason.clone();
-        ev.guard = Some(req);
-        // Sin respuesta (Kuntur cerrado o el usuario no contestó a tiempo): decide el agente.
-        if ask::ask(&pipe, &ev, Duration::from_secs(ask::WAIT_SECS)) == Some(GuardReply::Deny) {
-            let mut out = std::io::stdout().lock();
-            let _ = writeln!(out, "{}", event::deny_output(&reason));
-            let _ = out.flush();
+        write_out(&text);
+        if let Some(input) = input {
+            forward_statusline(source, &input);
         }
         return;
     }
-    let _ = send(&pipe, &ev.encode());
+    let reply = input.and_then(|input| forward_hook(source, &input));
+    if let Some(text) = reply.as_deref().or_else(|| source.quiet_output()) {
+        write_out(text);
+    }
+}
+
+/// Manda a Kuntur el modelo y el contexto de la línea de estado.
+fn forward_statusline(source: Source, input: &Value) {
+    let Some((pipe, pane)) = target() else { return };
+    if let Some(mut ev) = event::from_statusline(input, &pane) {
+        ev.agent = Some(source.agent_id().into());
+        let _ = send(&pipe, &ev.encode());
+    }
+}
+
+/// Manda el evento del gancho a Kuntur. Devuelve la respuesta para el agente si el usuario rechazó
+/// en Kuntur un comando peligroso.
+fn forward_hook(source: Source, input: &Value) -> Option<String> {
+    let (pipe, pane) = target()?;
+    let mut ev = source.event(input, &pane)?;
+    let Some(req) = guard_ask(source, input, &ev) else {
+        let _ = send(&pipe, &ev.encode());
+        return None;
+    };
+    let reason = req.reason.clone();
+    ev.guard = Some(req);
+    // Sin respuesta (Kuntur cerrado o el usuario no contestó a tiempo): decide el agente.
+    (ask::ask(&pipe, &ev, Duration::from_secs(ask::WAIT_SECS)) == Some(GuardReply::Deny))
+        .then(|| source.deny_output(&reason))
+}
+
+/// Escribe una línea en la salida estándar (lo que lee el agente).
+fn write_out(text: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{text}");
+    let _ = out.flush();
 }
 
 /// Escribe en la salida estándar (la CLI; el gancho nunca).
@@ -216,18 +231,22 @@ fn cli_main(args: &[String]) -> i32 {
     }
 }
 
-/// `kuntur-hook install-claude [--settings RUTA] [--hook-exe RUTA] [--dry-run]` (0.7.0): instala los ganchos y la
-/// línea de estado de Kuntur en el `settings.json` de Claude Code, como el diálogo de Kuntur (con
-/// copia de seguridad), apuntando a este `kuntur-hook.exe` (o al de `--hook-exe`). Sale con 0 si quedó instalado.
-fn install_claude(args: &[String], codex: bool) -> i32 {
+/// Archivos que escribe `install-<agente>`: dónde (por defecto) y con qué plan.
+type Planner = fn(Option<&str>, &std::path::Path) -> Result<kuntur_hook::install::InstallPlan, String>;
+
+/// `kuntur-hook install-claude|install-codex|install-gemini|install-agy [--settings RUTA]
+/// [--hook-exe RUTA] [--dry-run]`: agrega el gancho de Kuntur a la configuración del agente sin tocar
+/// lo demás y con copia de seguridad. `--settings` cambia el primer archivo (el de los ganchos).
+fn install_agent(args: &[String], source: Source) -> i32 {
+    use kuntur_hook::install;
     let mut settings = None;
     let mut dry_run = false;
     let mut hook_exe = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--settings" => settings = it.next().map(std::path::PathBuf::from),
-            "--hook-exe" => hook_exe = it.next().map(std::path::PathBuf::from),
+            "--settings" => settings = it.next().map(PathBuf::from),
+            "--hook-exe" => hook_exe = it.next().map(PathBuf::from),
             "--dry-run" => dry_run = true,
             other => {
                 complain(&format!("opción desconocida: {other}"));
@@ -235,20 +254,37 @@ fn install_claude(args: &[String], codex: bool) -> i32 {
             }
         }
     }
-    let home = env("USERPROFILE").or_else(|| env("HOME"));
-    // Codex: `$CODEX_HOME/hooks.json` o `~/.codex/hooks.json`.
-    let default = if codex {
-        env("CODEX_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| home.map(|h| std::path::Path::new(&h).join(".codex")))
-            .map(|d| d.join("hooks.json"))
-    } else {
-        home.map(|h| std::path::Path::new(&h).join(".claude").join("settings.json"))
-    };
-    let Some(settings) = settings.or(default) else {
+    let Some(home) = env("USERPROFILE").or_else(|| env("HOME")).map(PathBuf::from) else {
         complain("no se encontró la carpeta personal");
         return 1;
     };
+    let gemini = home.join(".gemini");
+    let mut files: Vec<(PathBuf, Planner)> = match source {
+        Source::Claude => vec![(home.join(".claude").join("settings.json"), install::plan as Planner)],
+        // `$CODEX_HOME/hooks.json` o `~/.codex/hooks.json`.
+        Source::Codex => vec![(
+            env("CODEX_HOME")
+                .map_or_else(|| home.join(".codex"), PathBuf::from)
+                .join("hooks.json"),
+            install::plan_codex,
+        )],
+        Source::Gemini => vec![(gemini.join("settings.json"), install::plan_gemini)],
+        Source::Antigravity => vec![
+            (gemini.join("config").join("hooks.json"), install::plan_antigravity),
+            (
+                gemini.join("antigravity-cli").join("settings.json"),
+                install::plan_antigravity_statusline,
+            ),
+        ],
+    };
+    // `--settings`: solo ese archivo (el de los ganchos). Los demás del agente no se tocan, para que
+    // una prueba con otra ruta nunca escriba la configuración real.
+    if let Some(path) = settings {
+        files.truncate(1);
+        if let Some(first) = files.first_mut() {
+            first.0 = path;
+        }
+    }
     let Some(exe) = hook_exe
         .or_else(|| std::env::current_exe().ok())
         .filter(|p| p.is_file())
@@ -256,59 +292,76 @@ fn install_claude(args: &[String], codex: bool) -> i32 {
         complain("no se encontró la ruta de kuntur-hook.exe");
         return 1;
     };
-    let existing = std::fs::read_to_string(&settings).ok();
-    let planned = if codex {
-        kuntur_hook::install::plan_codex(existing.as_deref(), &exe)
-    } else {
-        kuntur_hook::install::plan(existing.as_deref(), &exe)
-    };
-    let plan = match planned {
-        Ok(p) => p,
-        Err(e) => {
-            complain(&e);
-            return 1;
-        }
-    };
-    say(&format!("archivo: {}", settings.display()));
-    say(&format!("comando: {}", plan.command));
-    say(&format!("eventos nuevos: {}", plan.added_events.join(", ")));
-    say(&format!("eventos actualizados: {}", plan.updated_events.join(", ")));
-    say(&format!("línea de estado: {:?}", plan.statusline));
-    if !plan.changes() {
-        say("ya estaba instalado: no hay cambios");
-        return 0;
-    }
-    if dry_run {
-        say("--dry-run: no se escribió nada");
-        return 0;
-    }
     let stamp = event::now_micros().to_string();
-    match kuntur_hook::install::apply(&settings, &plan, &stamp) {
-        Ok(backup) => {
-            if let Some(b) = backup {
-                say(&format!("copia de seguridad: {}", b.display()));
+    let mut wrote = false;
+    for (path, planner) in files {
+        let existing = std::fs::read_to_string(&path).ok();
+        let plan = match planner(existing.as_deref(), &exe) {
+            Ok(p) => p,
+            Err(e) => {
+                complain(&format!("{}: {e}", path.display()));
+                return 1;
             }
-            say(if codex {
-                "instalado: en Codex, revisa y aprueba los ganchos con /hooks (Codex no ejecuta ganchos sin aprobar)"
-            } else {
-                "instalado: reinicia Claude Code para que tome los ganchos"
-            });
-            0
+        };
+        say(&format!("archivo: {}", path.display()));
+        say(&format!("comando: {}", plan.command));
+        if !plan.added_events.is_empty() {
+            say(&format!("eventos nuevos: {}", plan.added_events.join(", ")));
         }
-        Err(e) => {
-            complain(&format!("no se pudo escribir: {e}"));
-            1
+        if !plan.updated_events.is_empty() {
+            say(&format!("eventos actualizados: {}", plan.updated_events.join(", ")));
+        }
+        // Los archivos que solo llevan ganchos no tienen línea de estado que informar.
+        if source == Source::Claude || plan.statusline != install::StatusLineChange::AlreadyKuntur {
+            say(&format!("línea de estado: {:?}", plan.statusline));
+        }
+        if !plan.changes() {
+            say("ya estaba instalado: no hay cambios");
+            continue;
+        }
+        if dry_run {
+            say("--dry-run: no se escribió nada");
+            continue;
+        }
+        match install::apply(&path, &plan, &stamp) {
+            Ok(backup) => {
+                if let Some(b) = backup {
+                    say(&format!("copia de seguridad: {}", b.display()));
+                }
+                wrote = true;
+            }
+            Err(e) => {
+                complain(&format!("no se pudo escribir {}: {e}", path.display()));
+                return 1;
+            }
         }
     }
+    if wrote {
+        say(match source {
+            Source::Claude => "instalado: reinicia Claude Code para que tome los ganchos",
+            Source::Codex => {
+                "instalado: en Codex, revisa y aprueba los ganchos con /hooks (no ejecuta ganchos sin aprobar)"
+            }
+            Source::Gemini => "instalado: reinicia Gemini CLI; con /hooks se ven y se activan o desactivan",
+            Source::Antigravity => "instalado: reinicia Antigravity CLI; con /hooks se ven los ganchos activos",
+        });
+    }
+    0
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == "install-claude") {
-        std::process::exit(install_claude(&args[1..], false));
-    }
-    if args.first().is_some_and(|a| a == "install-codex") {
-        std::process::exit(install_claude(&args[1..], true));
+    // `install-claude`, `install-codex`, `install-gemini`, `install-agy`.
+    if let Some(agent) = args.first().and_then(|a| a.strip_prefix("install-")) {
+        let source = match agent {
+            "claude" => Some(Source::Claude),
+            other => Some(Source::from_arg(Some(other))).filter(|s| *s != Source::Claude),
+        };
+        let Some(source) = source else {
+            complain(&format!("agente desconocido: {agent} (claude, codex, gemini o agy)"));
+            std::process::exit(2);
+        };
+        std::process::exit(install_agent(&args[1..], source));
     }
     // `kuntur-hook.exe aislar …`: el envoltorio del modo aislado (no es un gancho: sale con el código
     // del programa aislado). Ver docs/sandbox.md.

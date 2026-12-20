@@ -6,6 +6,29 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.7.2] — Ganchos de Gemini CLI y Antigravity, consumo de Kimi y Amp
+
+### Added
+- **Gemini CLI hooks:** `kuntur-hook install-gemini` adds Kuntur's hooks to `~/.gemini/settings.json` (timeouts in
+  milliseconds, the user's own hooks kept, with a backup). Gemini events (`BeforeAgent`, `BeforeTool`, `AfterAgent`,
+  `Notification`, `PreCompress`…) are translated to Kuntur's agent states; the hook always answers JSON, as Gemini
+  requires.
+- **Antigravity CLI hooks:** `kuntur-hook install-agy` adds a `kuntur` group to `~/.gemini/config/hooks.json` and,
+  only if there is none, the status line in `~/.gemini/antigravity-cli/settings.json` (model and context %).
+- **Guard rail** for the shell tools of Gemini CLI (`run_shell_command`) and Antigravity (`run_command`): a
+  dangerous command asks in Kuntur, and a denial is returned in each agent's own format.
+- **Usage of Kimi CLI / Kimi Code** (`~/.kimi`, `~/.kimi-code`) and **Amp** (`~/.local/share/amp/threads`), with
+  formats checked against ccusage's readers. Amp is now in the agent catalog.
+- **`TeammateIdle`** (Claude Code agent teams): the teammate's row stops showing as working.
+
+### Changed
+- `kuntur-hook install-<agent>` shares one installer for Claude Code, Codex, Gemini CLI and Antigravity.
+  `--settings` now changes only the hooks file, so a test path never touches the real configuration.
+
+### Tests
+- SFTP editing end to end against the in-process SSH server: save shorter in place, detect a change made by someone
+  else, delete. (The real servers were not reachable from this network.)
+
 ## [0.7.1] — Correcciones del editor remoto y del formateador
 
 ### Fixed

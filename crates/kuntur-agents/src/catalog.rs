@@ -224,6 +224,19 @@ const BUILTINS: &[Builtin] = &[
         ide: false,
         native_image_paste: false,
     },
+    // Amp (Sourcegraph, 0.7.2): consumo leído de sus hilos locales.
+    Builtin {
+        id: "amp",
+        name: "Amp",
+        command: "amp",
+        args: &[],
+        script_names: &["amp"],
+        color: 0xF34E3F,
+        letter: 'A',
+        usage: Some(AgentKind::Amp),
+        ide: false,
+        native_image_paste: false,
+    },
     // Kimi CLI (Moonshot AI): se instala como herramienta de Python (`kimi.exe`).
     Builtin {
         id: "kimi",
@@ -233,7 +246,7 @@ const BUILTINS: &[Builtin] = &[
         script_names: &["kimi", "kimi-cli"],
         color: 0x1E88E5,
         letter: 'K',
-        usage: None,
+        usage: Some(AgentKind::Kimi),
         ide: false,
         native_image_paste: false,
     },
@@ -608,6 +621,7 @@ mod tests {
                 "agy",
                 "copilot",
                 "droid",
+                "amp",
                 "kimi",
                 "deepseek",
                 "antigravity"
@@ -622,7 +636,7 @@ mod tests {
         assert!(c.get("antigravity").unwrap().ide);
         assert_eq!(c.get("antigravity").unwrap().args, ["."]);
         assert_eq!(c.get("codex").unwrap().usage, Some(AgentKind::Codex));
-        assert_eq!(c.get("kimi").unwrap().usage, None);
+        assert_eq!(c.get("kimi").unwrap().usage, Some(AgentKind::Kimi));
         assert_eq!(brand_color(AgentKind::ClaudeCode), Some(0xD97757));
         assert_eq!(brand_color(AgentKind::Other), None);
     }

@@ -56,6 +56,8 @@ pub enum EventKind {
     TaskCreated,
     /// Se completó una tarea (`TaskCompleted`; `detail` = su id).
     TaskCompleted,
+    /// Un compañero del equipo de agentes va a quedar libre (`TeammateIdle`, 0.7.2).
+    TeammateIdle,
 }
 
 /// Límites de uso de Claude que llegan por la línea de estado.
@@ -318,6 +320,7 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
         "PostCompact" => EventKind::Compacted,
         "TaskCreated" => EventKind::TaskCreated,
         "TaskCompleted" => EventKind::TaskCompleted,
+        "TeammateIdle" => EventKind::TeammateIdle,
         _ => return None,
     };
     let tool = text(input, "tool_name");
@@ -488,6 +491,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!((e.kind, e.detail.as_deref()), (EventKind::TaskCompleted, Some("t7")));
+        let e = from_claude(
+            &json!({"hook_event_name": "TeammateIdle", "teammate_name": "tester", "agent_id": "a1"}),
+            "k",
+        )
+        .unwrap();
+        assert_eq!((e.kind, e.agent_id.as_deref()), (EventKind::TeammateIdle, Some("a1")));
         let e = from_claude(&json!({"hook_event_name": "PostCompact", "trigger": "auto"}), "k").unwrap();
         assert_eq!(e.kind, EventKind::Compacted);
         // Sin límites, pero con modelo y contexto: igual hay evento.

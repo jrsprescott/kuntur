@@ -31,6 +31,9 @@ pub struct Sources {
     pub qwen_dir: PathBuf,
     pub copilot_root: PathBuf,
     pub droid_root: PathBuf,
+    /// 0.7.2: `~/.kimi` y `~/.kimi-code` (Kimi CLI y Kimi Code), y `~/.local/share/amp/threads`.
+    pub kimi_dirs: Vec<PathBuf>,
+    pub amp_root: PathBuf,
 }
 
 impl Sources {
@@ -44,6 +47,8 @@ impl Sources {
             qwen_dir: home.join(".qwen"),
             copilot_root: home.join(".copilot").join("session-state"),
             droid_root: home.join(".factory").join("sessions"),
+            kimi_dirs: vec![home.join(".kimi"), home.join(".kimi-code")],
+            amp_root: home.join(".local").join("share").join("amp").join("threads"),
         }
     }
 }
@@ -68,6 +73,8 @@ enum Kind {
     Qwen,
     Copilot,
     Droid,
+    Kimi,
+    Amp,
 }
 
 struct Unit {
@@ -165,6 +172,15 @@ impl UsageStore {
                 Kind::Qwen => others::qwen_read_file(&unit.path),
                 Kind::Copilot => others::copilot_read_file(&unit.path),
                 Kind::Droid => others::droid_read_file(&unit.path),
+                Kind::Kimi => {
+                    let model = sources
+                        .kimi_dirs
+                        .iter()
+                        .find(|d| unit.path.starts_with(d))
+                        .and_then(|d| others::kimi_model(d));
+                    others::kimi_read_file(&unit.path, model.as_deref())
+                }
+                Kind::Amp => others::amp_read_file(&unit.path),
             };
             tx.execute("DELETE FROM records WHERE file = ?1", [&path])?;
             {
@@ -296,6 +312,11 @@ fn units(s: &Sources) -> Vec<Unit> {
         (others::qwen_files(&s.qwen_dir), Kind::Qwen),
         (others::copilot_files(&s.copilot_root), Kind::Copilot),
         (others::droid_files(&s.droid_root), Kind::Droid),
+        (
+            s.kimi_dirs.iter().flat_map(|d| others::kimi_files(d)).collect(),
+            Kind::Kimi,
+        ),
+        (others::amp_files(&s.amp_root), Kind::Amp),
     ];
     for (paths, kind) in more {
         for path in paths {
@@ -334,6 +355,8 @@ fn agent_code(kind: AgentKind) -> i64 {
         AgentKind::Gemini => 5,
         AgentKind::Copilot => 6,
         AgentKind::Droid => 7,
+        AgentKind::Kimi => 8,
+        AgentKind::Amp => 9,
         AgentKind::Other => 0,
     }
 }
@@ -347,6 +370,8 @@ fn agent_from_code(code: i64) -> AgentKind {
         5 => AgentKind::Gemini,
         6 => AgentKind::Copilot,
         7 => AgentKind::Droid,
+        8 => AgentKind::Kimi,
+        9 => AgentKind::Amp,
         _ => AgentKind::Other,
     }
 }

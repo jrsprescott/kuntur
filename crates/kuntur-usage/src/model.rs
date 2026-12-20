@@ -13,6 +13,10 @@ pub enum AgentKind {
     Copilot,
     /// Factory Droid (0.7.0).
     Droid,
+    /// Kimi CLI / Kimi Code (0.7.2).
+    Kimi,
+    /// Amp (0.7.2).
+    Amp,
     Other,
 }
 
@@ -27,6 +31,8 @@ impl AgentKind {
             AgentKind::Gemini => "Gemini CLI",
             AgentKind::Copilot => "Copilot CLI",
             AgentKind::Droid => "Factory Droid",
+            AgentKind::Kimi => "Kimi",
+            AgentKind::Amp => "Amp",
             AgentKind::Other => "Otro",
         }
     }

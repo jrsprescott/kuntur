@@ -3,6 +3,13 @@
 > Última actualización: 2026-12-20. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
 
 ## Para retomar (2026-12-20)
+- **0.7.2** (rama `fix/0.7.2`): ganchos de Gemini CLI (`install-gemini`) y Antigravity (`install-agy`, con línea de
+  estado), traductor en `kuntur-hook/src/source.rs` (enum `Source`), guardarraíl para `run_shell_command` /
+  `run_command`; consumo de Kimi y Amp (`others.rs`, códigos 8 y 9 en la base); `TeammateIdle`. Revisado con
+  `beautiful-rust:rust-review` (4 correcciones aplicadas). El SFTP se probó de punta a punta con el servidor de
+  pruebas (`sftp_editar_en_sitio_como_el_editor`): los servidores reales (172.16.0.30–32) no responden desde la red
+  de casa (192.168.18.x); falta probarlo con VPN o en la oficina.
+  - Pendiente: ideas de rendimiento por medir y la Fase C (libghostty-vt).
 - **0.7.1** (rama `fix/0.7.1`): correcciones de la revisión con la skill `beautiful-rust:rust-review` (subida
   remota que se perdía al guardar dos veces, reintento tras una subida cortada, borrar las copias remotas,
   error de espera del formateador, deduplicación lineal de Gemini). La subida remota sigue escribiendo en el
