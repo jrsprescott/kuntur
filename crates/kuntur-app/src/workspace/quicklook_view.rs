@@ -137,7 +137,7 @@ impl Workspace {
         };
         look.body = match result {
             Ok(r) => {
-                let lines = preview_view::TextLines::new(r.lines, r.spans);
+                let lines = preview_view::TextLines::new(r.lines, r.spans, r.masked);
                 LookBody::Ready {
                     image: r
                         .image
@@ -452,9 +452,14 @@ impl Workspace {
             LookBody::Loading => message(t(T::FilesLoading).to_string()),
             LookBody::Error(e) => message(format!("{}: {e}", t(T::QuickLookReadError))),
             LookBody::Ready { content, lines, image } => match content {
-                Content::Markdown(_) | Content::Text(_) => {
-                    self.render_text_lines(TEXT_ID_BASE + look.generation, lines.clone(), None, c)
-                }
+                Content::Markdown(_) | Content::Text(_) => self.render_text_lines(
+                    TEXT_ID_BASE + look.generation,
+                    lines.visible(!self.settings.editor.hide_secrets),
+                    None,
+                    None,
+                    &UniformListScrollHandle::new(),
+                    c,
+                ),
                 Content::Image => match image {
                     Some(image) => div()
                         .size_full()

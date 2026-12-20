@@ -57,6 +57,56 @@ pub enum CloseAction {
     Quit,
 }
 
+/// Autoguardado del editor de la vista previa (0.6.0). Apagado por defecto: con un agente escribiendo
+/// el mismo archivo, guardar solo podría pisar sus cambios (Kuntur nunca guarda si el archivo cambió
+/// en el disco desde que se abrió).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AutoSave {
+    /// Al dejar el editor (clic en otro lado, otra pestaña).
+    #[serde(rename = "al_salir")]
+    OnBlur,
+    /// Un rato después de la última tecla.
+    #[serde(rename = "tras_pausa")]
+    AfterDelay,
+    /// Va al final: serde exige que `#[serde(other)]` sea la última variante.
+    #[default]
+    #[serde(rename = "desactivado", other)]
+    Off,
+}
+
+/// Opciones del editor de archivos de la vista previa (0.6.0).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EditorSettings {
+    #[serde(rename = "autoguardado")]
+    pub autosave: AutoSave,
+    /// Segundos sin teclear antes de guardar (con `tras_pausa`).
+    #[serde(rename = "autoguardado_segundos")]
+    pub autosave_secs: u32,
+    /// Formatear al guardar con el formateador del lenguaje, si está instalado (rustfmt, prettier,
+    /// ruff…). Apagado por defecto.
+    #[serde(rename = "formatear_al_guardar")]
+    pub format_on_save: bool,
+    /// Tapar los valores de `.env`, claves y tokens (se ven en la línea del cursor o con «Mostrar»).
+    #[serde(rename = "ocultar_secretos")]
+    pub hide_secrets: bool,
+    /// Volver a la línea donde se dejó cada archivo al abrirlo otra vez.
+    #[serde(rename = "recordar_posicion")]
+    pub remember_position: bool,
+}
+
+impl Default for EditorSettings {
+    fn default() -> Self {
+        Self {
+            autosave: AutoSave::Off,
+            autosave_secs: 2,
+            format_on_save: false,
+            hide_secrets: true,
+            remember_position: true,
+        }
+    }
+}
+
 /// Densidad de la interfaz (Fase 3): filas de 28-30 px (cómoda) o de 22 px y márgenes menores
 /// (compacta) en la barra lateral y los menús.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -404,6 +454,8 @@ pub struct Settings {
     /// Cuándo se muestran las notificaciones (con `alertas = true`).
     #[serde(rename = "notificaciones")]
     pub notifications: NotificationSettings,
+    /// Editor de archivos de la vista previa (0.6.0).
+    pub editor: EditorSettings,
     /// Modo aislado para agentes (Fase 3, experimental).
     #[serde(rename = "aislamiento")]
     pub sandbox: SandboxSettings,
@@ -470,6 +522,7 @@ impl Default for Settings {
             mobile_port: 8765,
             mobile_idle_hours: 2,
             notifications: NotificationSettings::default(),
+            editor: EditorSettings::default(),
             sandbox: SandboxSettings::default(),
             folder_colors: BTreeMap::new(),
             sessions: Vec::new(),

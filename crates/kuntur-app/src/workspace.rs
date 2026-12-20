@@ -132,6 +132,9 @@ pub struct Workspace {
     palette: Option<PaletteState>,
     /// Desplazamiento de la lista de la paleta (lleva a la vista la fila elegida con el teclado).
     palette_scroll: ScrollHandle,
+    /// Archivos de la carpeta de la sesión activa para la paleta (0.6.0): carpeta, cuándo se
+    /// leyeron y las rutas relativas.
+    palette_files: Option<(PathBuf, std::time::Instant, std::rc::Rc<[String]>)>,
     /// Vista general de las sesiones abierta (Ctrl+Shift+Espacio).
     overview: Option<overview_view::OverviewState>,
     /// Menú de un bloque (comando terminado) de una terminal, ver `block_menu_view.rs`.
@@ -314,6 +317,7 @@ impl Workspace {
             settings,
             palette: None,
             palette_scroll: ScrollHandle::new(),
+            palette_files: None,
             overview: None,
             block_menu: None,
             taskbar: None,
@@ -631,6 +635,8 @@ impl Workspace {
         if !smoke || std::env::var_os("KUNTUR_SMOKE_RESTORE").is_some() {
             Self::restore_editor_backups(window, cx);
         }
+        // 0.6.0: versiones viejas del historial del editor (en segundo plano).
+        preview_view::prune_history(cx);
 
         // Prueba de humo del árbol remoto y la cola de transferencias (datos sintéticos, F7).
         this.smoke_files(window, cx);
@@ -1472,6 +1478,7 @@ impl Workspace {
             .with_shells(self.shell_items())
             .with_recent(recent);
         self.palette = Some(self.with_palette_extras(state, cx));
+        self.refresh_palette_files(cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -1757,6 +1764,11 @@ impl Workspace {
         }
         // Editor de archivos en la vista previa: Ctrl+S guarda; Esc cierra la pregunta.
         if self.file_editor_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        // 0.6.0: Ctrl+Shift+K, Markdown con formato o su código.
+        if self.markdown_key(ev, cx) {
             cx.stop_propagation();
             return;
         }

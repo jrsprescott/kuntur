@@ -10,11 +10,21 @@ license.workspace = true
 notify = { workspace = true }
 similar = { workspace = true }
 thiserror = "2"
-# Colores de ~200 lenguajes (gramáticas de Sublime/bat), con regex en Rust puro (sin Oniguruma).
+# Colores de ~200 lenguajes (gramáticas de Sublime/bat), con Oniguruma: el estado del parser no es
+# `Send`, así que el editor colorea por tramos en el hilo de la interfaz.
 syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-onig"] }
 two-face = { version = "0.4.5", default-features = false, features = ["syntect-onig"] }
 # Archivos en Windows-1252 / Latin-1 (y otras codificaciones de un byte).
 encoding_rs = "0.8"
+zstd = { workspace = true }
+toml = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+saphyr-parser = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+# Guardar conservando permisos (ACL), atributos y fecha de creación del archivo (ReplaceFileW).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tempfile = "3"

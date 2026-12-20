@@ -263,14 +263,26 @@ pub struct PaletteFolder {
     pub favorite: bool,
 }
 
+/// Un archivo de la carpeta de la sesión activa (0.6.0: abrir rápido desde la paleta).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaletteFile {
+    /// Ruta relativa a la carpeta, con `/`.
+    pub rel: String,
+    /// Ruta completa.
+    pub path: String,
+}
+
 /// Sesiones y carpetas que se muestran como máximo (solo al buscar).
 pub const MAX_FOUND: usize = 6;
+/// Archivos que se muestran como máximo (solo al buscar).
+pub const MAX_FILES_FOUND: usize = 8;
 
 /// Grupos de la lista, en el orden en que se muestran.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaletteGroup {
     Recent,
     Sessions,
+    Files,
     Folders,
     Actions,
 }
@@ -281,6 +293,7 @@ pub enum PaletteEntry<'a> {
     Recent(&'a RecentCommand),
     Session(&'a PaletteSession),
     Folder(&'a PaletteFolder),
+    File(&'a PaletteFile),
     Action(&'a PaletteItem),
 }
 
@@ -291,6 +304,7 @@ impl PaletteEntry<'_> {
             PaletteEntry::Recent(_) => ItemKind::Recent,
             PaletteEntry::Session(_) => ItemKind::Session,
             PaletteEntry::Folder(_) => ItemKind::Folder,
+            PaletteEntry::File(_) => ItemKind::File,
             PaletteEntry::Action(i) if matches!(i.action, PaletteAction::OpenTemplate(_)) => ItemKind::Template,
             PaletteEntry::Action(_) => ItemKind::Action,
         }
@@ -320,6 +334,7 @@ pub enum PaletteChoice {
     Action(PaletteAction),
     Session(u64),
     Folder(String),
+    File(String),
 }
 
 /// Detalle a la derecha de un comando reciente: "0,1 s" si salió bien; "código 1 · 0,1 s" si falló.
@@ -359,6 +374,8 @@ pub struct PaletteState {
     /// Sesiones abiertas y carpetas (favoritas primero): se muestran al buscar (Fase 2).
     sessions: Vec<PaletteSession>,
     folders: Vec<PaletteFolder>,
+    /// Archivos de la carpeta de la sesión activa (llegan en segundo plano).
+    pub files: Vec<PaletteFile>,
     /// Panel de acciones (Ctrl+K) abierto sobre el elemento elegido, con su fila elegida.
     pub actions: Option<usize>,
 }
@@ -381,6 +398,7 @@ impl PaletteState {
             extra: Vec::new(),
             recent: Vec::new(),
             sessions: Vec::new(),
+            files: Vec::new(),
             folders: Vec::new(),
             actions: None,
         }
@@ -433,6 +451,25 @@ impl PaletteState {
     }
 
     /// Carpetas que coinciden con lo escrito (solo buscando; como mucho [`MAX_FOUND`]).
+    /// Archivos que coinciden con lo escrito: primero los que tienen todo en el nombre, después los
+    /// que lo tienen en la ruta; los de ruta más corta antes.
+    pub fn filtered_files(&self) -> Vec<&PaletteFile> {
+        if self.mode != PaletteMode::Search || self.query.trim().len() < 2 {
+            return Vec::new();
+        }
+        let mut found: Vec<(bool, usize, &PaletteFile)> = self
+            .files
+            .iter()
+            .filter(|f| matches(&self.query, &f.rel))
+            .map(|f| {
+                let name = f.rel.rsplit('/').next().unwrap_or(&f.rel);
+                (!matches(&self.query, name), f.rel.len(), f)
+            })
+            .collect();
+        found.sort_by_key(|&(in_path, len, _)| (in_path, len));
+        found.into_iter().take(MAX_FILES_FOUND).map(|(_, _, f)| f).collect()
+    }
+
     pub fn filtered_folders(&self) -> Vec<&PaletteFolder> {
         if self.mode != PaletteMode::Search || self.query.trim().is_empty() {
             return Vec::new();
@@ -565,6 +602,7 @@ impl PaletteState {
             .into_iter()
             .map(PaletteEntry::Recent)
             .chain(self.filtered_sessions().into_iter().map(PaletteEntry::Session))
+            .chain(self.filtered_files().into_iter().map(PaletteEntry::File))
             .chain(self.filtered_folders().into_iter().map(PaletteEntry::Folder))
             .chain(self.filtered().into_iter().map(PaletteEntry::Action))
             .collect()
@@ -575,6 +613,7 @@ impl PaletteState {
         [
             (PaletteGroup::Recent, self.filtered_recent().len()),
             (PaletteGroup::Sessions, self.filtered_sessions().len()),
+            (PaletteGroup::Files, self.filtered_files().len()),
             (PaletteGroup::Folders, self.filtered_folders().len()),
             (PaletteGroup::Actions, self.filtered().len()),
         ]
@@ -603,6 +642,7 @@ impl PaletteState {
             PaletteEntry::Recent(r) => PaletteChoice::Command(r.command.clone()),
             PaletteEntry::Session(s) => PaletteChoice::Session(s.id),
             PaletteEntry::Folder(f) => PaletteChoice::Folder(f.path.clone()),
+            PaletteEntry::File(f) => PaletteChoice::File(f.path.clone()),
             PaletteEntry::Action(i) => PaletteChoice::Action(i.action),
         })
     }

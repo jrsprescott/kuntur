@@ -7,7 +7,7 @@
 //! (`workspace/git_view.rs`) pide las lecturas en segundo plano y dibuja lo que hay en la caché.
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -328,6 +328,115 @@ pub fn read(dir: &Path, timeout: Duration) -> Outcome {
     Outcome::Repo(status)
 }
 
+/// ¿Git ignora un archivo de secretos? (0.6.0, aviso en la vista previa).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SecretHygiene {
+    /// Raíz del repositorio.
+    pub root: PathBuf,
+    pub ignored: bool,
+    /// Ya está en el repositorio (ignorarlo ahora no lo saca de git).
+    pub tracked: bool,
+}
+
+/// `None` si el archivo no está en un repositorio o `git` no está instalado.
+pub(crate) fn secret_hygiene(path: &Path) -> Option<SecretHygiene> {
+    let dir = path.parent()?;
+    let timeout = Duration::from_secs(3);
+    let root = run_git(dir, &["rev-parse", "--show-toplevel"], timeout).ok()??;
+    let root = PathBuf::from(root.trim());
+    let file = path.to_str()?;
+    let ignored = matches!(run_git(dir, &["check-ignore", "-q", file], timeout), Ok(Some(_)));
+    let tracked = matches!(
+        run_git(dir, &["ls-files", "--error-unmatch", file], timeout),
+        Ok(Some(_))
+    );
+    Some(SecretHygiene { root, ignored, tracked })
+}
+
+/// Línea de `.gitignore` para `path` (relativa a la raíz, con `/`), o `None` si está fuera.
+pub(crate) fn gitignore_line(root: &Path, path: &Path) -> Option<String> {
+    let norm = |p: &Path| p.to_string_lossy().replace('\\', "/").to_lowercase();
+    let (r, p) = (norm(root), norm(path));
+    let rest = p.strip_prefix(r.trim_end_matches('/'))?.strip_prefix('/')?;
+    // Con las mayúsculas originales del archivo.
+    let original = path.to_string_lossy().replace('\\', "/");
+    let tail = &original[original.len() - rest.len()..];
+    Some(format!("/{tail}"))
+}
+
+/// Agrega el archivo al `.gitignore` de la raíz del repositorio.
+pub(crate) fn add_to_gitignore(root: &Path, path: &Path) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let line =
+        gitignore_line(root, path).ok_or_else(|| std::io::Error::other("el archivo está fuera del repositorio"))?;
+    let gi = root.join(".gitignore");
+    let current = std::fs::read_to_string(&gi).unwrap_or_default();
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&gi)?;
+    if !current.is_empty() && !current.ends_with('\n') {
+        writeln!(f)?;
+    }
+    writeln!(f, "{line}")
+}
+
+/// Archivos que se buscan desde la paleta, como mucho.
+pub(crate) const MAX_PROJECT_FILES: usize = 20_000;
+
+/// Carpetas que no se recorren sin git (dependencias y compilados).
+const SKIP_DIRS: [&str; 9] = [
+    ".git",
+    "node_modules",
+    "target",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "dist",
+    "build",
+    ".next",
+];
+
+/// Archivos de `root` (rutas relativas con `/`) para buscar desde la paleta (0.6.0): los de git
+/// (los del repositorio y los nuevos no ignorados) o, fuera de un repositorio, un recorrido de
+/// hasta 8 niveles que salta dependencias y compilados. Como mucho [`MAX_PROJECT_FILES`].
+pub(crate) fn project_files(root: &Path) -> Vec<String> {
+    let git = run_git(
+        root,
+        &["ls-files", "--cached", "--others", "--exclude-standard"],
+        Duration::from_secs(5),
+    );
+    if let Ok(Some(out)) = git {
+        return out
+            .lines()
+            .filter(|l| !l.is_empty())
+            .take(MAX_PROJECT_FILES)
+            .map(str::to_owned)
+            .collect();
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Ok(kind) = e.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                if depth < 8 && !SKIP_DIRS.contains(&name.as_str()) {
+                    stack.push((e.path(), depth + 1));
+                }
+            } else if let Ok(rel) = e.path().strip_prefix(root) {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
+                if out.len() >= MAX_PROJECT_FILES {
+                    return out;
+                }
+            }
+        }
+    }
+    out
+}
+
 enum RunError {
     Missing,
     Failed,
@@ -387,6 +496,22 @@ fn run_git(dir: &Path, args: &[&str], timeout: Duration) -> Result<Option<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linea_de_gitignore() {
+        assert_eq!(
+            gitignore_line(Path::new(r"C:\Repo"), Path::new(r"c:\repo\api\.env.Local")).as_deref(),
+            Some("/api/.env.Local")
+        );
+        assert_eq!(gitignore_line(Path::new(r"C:\Repo"), Path::new(r"C:\otro\.env")), None);
+        let dir = std::env::temp_dir().join(format!("kuntur-gitignore-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".gitignore"), "target").unwrap();
+        add_to_gitignore(&dir, &dir.join(".env")).unwrap();
+        let written = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(written, "target\n/.env\n");
+    }
 
     const STATUS: &str = "# branch.oid 6b8aa59c0ffee\n\
         # branch.head feat/pagos\n\

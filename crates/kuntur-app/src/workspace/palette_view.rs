@@ -87,6 +87,7 @@ fn section_header(group: PaletteGroup, first: bool, c: &UiColors) -> AnyElement 
         PaletteGroup::Recent => "COMANDOS RECIENTES",
         PaletteGroup::Sessions => crate::i18n::t(crate::i18n::T::PaletteSessions),
         PaletteGroup::Folders => crate::i18n::t(crate::i18n::T::PaletteFolders),
+        PaletteGroup::Files => crate::i18n::t(crate::i18n::T::PaletteFiles),
         PaletteGroup::Actions => "ACCIONES",
     };
     div()
@@ -123,6 +124,10 @@ impl Workspace {
             Some(PaletteChoice::Folder(path)) => {
                 self.close_palette(window, cx);
                 self.open_folder(&path, window, cx);
+            }
+            Some(PaletteChoice::File(path)) => {
+                self.close_palette(window, cx);
+                self.open_from_files(std::path::PathBuf::from(path), true, window, cx);
             }
             None => {}
         }
@@ -330,6 +335,7 @@ impl Workspace {
                     PaletteEntry::Recent(r) => self.recent_row(index, r, selected, cx),
                     PaletteEntry::Session(s) => self.palette_session_row(index, s, selected, cx),
                     PaletteEntry::Folder(f) => self.palette_folder_row(index, f, selected, cx),
+                    PaletteEntry::File(f) => self.palette_file_row(index, f, selected, cx),
                     PaletteEntry::Action(item) => self.action_row(index, item, selected, cx),
                 });
                 index += 1;

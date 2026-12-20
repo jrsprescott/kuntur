@@ -2,7 +2,20 @@
 
 > Última actualización: 2026-12-19. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
 
-## Para retomar (2026-12-19)
+## Para retomar (2026-12-20)
+- **0.6.0** (rama `fase/0.6.0`), fases A (editor) y B (agentes): secretos tapados y aviso de `.gitignore`,
+  historial local de versiones, «Comparar» por bloques en el conflicto, marca del agente y líneas cambiadas,
+  Markdown formato/código (Ctrl+Shift+K), posición recordada, «Preguntar al agente» (`@ruta#Lx-y`), errores de
+  JSON/TOML/YAML, autoguardado opcional, archivos en la paleta, guardado con `ReplaceFileW`; modelo y % de contexto
+  por agente, eventos `StopFailure`/`Interrupt`/`PostModelSwitch`, `agy` en el catálogo.
+  - Medido (Teros, `smoke.ps1 -Measure`): reposo 517 ms, 70 MB, 2 hijos; con editor 309 ms, 78 MB (igual que 0.5.0).
+  - **Pendiente para mañana:** 9 (editar por SFTP), 14 (ganchos de Codex, Gemini CLI y Antigravity: verificar sus
+    formatos oficiales), precios de `gpt-6.3-astra` y `gpt-6.2-sol` (solo de páginas oficiales), formatear al
+    guardar (`editor.formatear_al_guardar` existe en la configuración, sin interfaz ni efecto todavía), vista de tabla para `.env`/CSV, pegar
+    imagen en Markdown, eventos `PostCompact`/`TaskCreated`/`TaskCompleted`/`TeammateIdle`. Fase C (libghostty-vt,
+    17, 18, 20) espera el permiso para instalar Zig.
+  - La prueba `kuntur-sandbox` `el_proceso_aislado_tiene_integridad_baja` falló en esta PC (`whoami` vacío); no se
+    tocó ese crate.
 - **0.5.0** (rama `fase/editor-archivos`): los archivos se abren y editan dentro de Kuntur, nunca en programas
   externos.
   - Clic en el panel Archivos → vista previa (pestaña transitoria en cursiva; doble clic la fija). «Editar» (lápiz) →

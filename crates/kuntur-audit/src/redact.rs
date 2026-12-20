@@ -247,6 +247,29 @@ pub fn redact_text(text: &str) -> Cow<'_, str> {
     redact(text).0
 }
 
+/// Dónde están los secretos (rangos de bytes de la parte que [`redact`] ocultaría, sin el
+/// prefijo que deja a la vista), en orden. Para tapar los valores en el editor sin cambiar el
+/// texto.
+pub fn secret_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    if !maybe_secret(text) {
+        return out;
+    }
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i < text.len() {
+        if let Some((keep, skip)) = secret_at(text, i) {
+            if skip > keep {
+                out.push(i + keep..i + skip);
+            }
+            i += skip.max(1);
+            continue;
+        }
+        i += utf8_len(bytes[i]);
+    }
+    out
+}
+
 fn utf8_len(first: u8) -> usize {
     match first {
         0xC0..0xE0 => 2,
@@ -488,6 +511,20 @@ pub fn is_sensitive_file(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rangos_de_secretos() {
+        let text = "ANTHROPIC_API_KEY=sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\nhash=0123abcd";
+        let r = secret_ranges(text);
+        assert_eq!(r.len(), 1, "{r:?}");
+        // Deja a la vista el prefijo, como `redact`.
+        assert!(text[r[0].clone()].starts_with("api03"), "{}", &text[r[0].clone()]);
+        assert!(text[..r[0].start].ends_with("sk-ant-"));
+        assert!(secret_ranges("hola mundo").is_empty());
+        let pwd = "db: postgres://yo:clave-secreta@host/x";
+        let r = secret_ranges(pwd);
+        assert_eq!(r.iter().map(|r| &pwd[r.clone()]).collect::<Vec<_>>(), ["clave-secreta"]);
+    }
 
     // Secretos FALSOS armados con `concat!` para que ningún escáner de secretos los tome por reales.
     const GHP: &str = concat!("gh", "p_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789");

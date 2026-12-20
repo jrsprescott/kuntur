@@ -139,6 +139,40 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Agrega `text` al final del editor de prompt de la sesión activa (lo abre si hace falta) y le
+    /// da el foco (0.6.0: «Preguntar al agente» desde el editor de archivos). `rel` recibe la
+    /// carpeta de la sesión y arma el texto (rutas relativas a ella).
+    pub(super) fn add_to_prompt(
+        &mut self,
+        rel: impl FnOnce(Option<&std::path::Path>) -> String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.sessions.active_id() else {
+            return;
+        };
+        if self.prompt.editor.as_ref().is_none_or(|e| e.session != session) {
+            self.open_prompt_editor(session, window, cx);
+        }
+        let Some(ed) = &self.prompt.editor else {
+            return;
+        };
+        let text = rel(ed.cwd.as_deref());
+        ed.input.update(cx, |s, cx| {
+            let current = s.value().to_string();
+            let sep = if current.is_empty() || current.ends_with(char::is_whitespace) {
+                ""
+            } else {
+                " "
+            };
+            let end = s.text().offset_to_position(current.len());
+            s.set_cursor_position(end, window, cx);
+            s.insert(format!("{sep}{text} "), window, cx);
+            s.focus(window, cx);
+        });
+        cx.notify();
+    }
+
     /// Cierra el editor; `keep` guarda lo escrito como borrador de la sesión. Con `refocus`, la
     /// terminal recupera el teclado.
     fn close_prompt_editor(&mut self, refocus: bool, window: &mut Window, cx: &mut Context<Self>) {
