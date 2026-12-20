@@ -15,7 +15,7 @@
 agentes de IA en la línea de comandos (Claude Code, Codex, OpenCode, Qwen, Gemini…). Como el cóndor que ve todo el
 valle desde lo alto, ves de un vistazo todas tus sesiones y lo que hace cada agente en este momento.
 
-![Kuntur con tres sesiones, el panel de agentes y la terminal acoplada (tema Dark)](docs/images/kuntur-dark.png)
+![Kuntur con tres sesiones, el panel de agentes (trabajando, pide permiso, terminó), la terminal acoplada y el botón Actualizar arriba a la derecha (tema Dark)](docs/images/kuntur-dark.png)
 
 - **Liviana:** unos **60–80 MB de RAM** con una ventana y menos de **120 MB** con cinco sesiones y varios agentes
   (Warp usa ~900 MB en el mismo equipo). Dibujo nativo por GPU con [GPUI](https://www.gpui.rs/).
@@ -64,8 +64,8 @@ valle desde lo alto, ves de un vistazo todas tus sesiones y lo que hace cada age
   (por tipo, como mucho una por sesión cada pocos minutos y solo en segundo plano) y búsqueda de actualizaciones.
 - **IA local:** detecta LM Studio y Ollama (y Jan, llama.cpp), muestra sus modelos y abre **OpenCode con un modelo
   local** con un clic: un agente que corre 100 % en tu PC, sin nube y sin costo.
-- **Actualizar con un clic:** un aviso cuando sale una versión nueva; Kuntur descarga el instalador, verifica su
-  SHA-256 y su firma, lo instala y se vuelve a abrir.
+- **Actualizar con un clic:** cuando sale una versión nueva aparece el botón **Actualizar a X** arriba a la derecha
+  de la barra de título; Kuntur descarga el instalador, verifica su SHA-256 y su firma, lo instala y se vuelve a abrir.
 
 | Configuración (Blue) | Archivos y menú contextual (Dark) |
 |---|---|
@@ -74,6 +74,10 @@ valle desde lo alto, ves de un vistazo todas tus sesiones y lo que hace cada age
 | Uso (Blue) | Vista previa (White) |
 |---|---|
 | ![Vista de uso de agentes con datos sintéticos](docs/images/kuntur-usage.png) | ![Vista previa de Markdown](docs/images/kuntur-preview.png) |
+
+| Editor con resaltado de sintaxis (Grafito) | Bandeja de atención (Nórdico) |
+|---|---|
+| ![Editor integrado con resaltado de sintaxis de Rust](docs/images/kuntur-editor.png) | ![Bandeja de atención: sesiones que te necesitan, trabajando, en revisión y hechas](docs/images/kuntur-inbox.png) |
 
 ## Instalar
 
