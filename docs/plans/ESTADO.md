@@ -3,6 +3,10 @@
 > Última actualización: 2026-12-20. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
 
 ## Para retomar (2026-12-20)
+- **0.7.1** (rama `fix/0.7.1`): correcciones de la revisión con la skill `beautiful-rust:rust-review` (subida
+  remota que se perdía al guardar dos veces, reintento tras una subida cortada, borrar las copias remotas,
+  error de espera del formateador, deduplicación lineal de Gemini). La subida remota sigue escribiendo en el
+  mismo archivo a propósito (permisos, dueño y enlaces), no en temporal + renombrar.
 - **0.7.0** (rama `fase/0.7.0`): formatear al guardar (`kuntur_preview::format`), pegar imagen en Markdown,
   editar por SFTP (`preview_view/remote.rs`: baja a `%TEMP%\kuntur\remoto`, sube al guardar, no pisa cambios del
   servidor), vista de tabla CSV/TSV/`.env` (`kuntur_preview::table`, `preview_view/table_view.rs`), consumo de

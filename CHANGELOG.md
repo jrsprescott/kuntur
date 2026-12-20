@@ -6,6 +6,23 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.7.1] — Correcciones del editor remoto y del formateador
+
+### Fixed
+- **Remote files:** saving again while the previous save was still uploading no longer drops the newer version;
+  it is uploaded when the first upload ends.
+- **Remote files:** if the connection drops in the middle of an upload, Kuntur says the server file may be
+  incomplete, and the next save retries instead of being refused as "changed on the server". The server file is
+  still written in place, so it keeps its permissions, owner and symlinks.
+- **Remote files:** the local copy (which may hold secrets from the server) is deleted when its tab is closed, and
+  leftover copies are removed at startup (except those with unsaved changes to recover).
+- **Format on save:** an error while waiting for the formatter is reported as such, not as "took more than 10 s".
+  The setting now says that it runs the project's own Prettier, so turn it on only for trusted repositories.
+- **Gemini CLI usage:** long sessions are read in linear time (each message update was a full scan).
+
+### Changed
+- `clippy.toml`: removed `allow-expect-in-tests`, which had no effect (BeautifulRust #11).
+
 ## [0.7.0] — Formatear al guardar, archivos por SFTP, tablas y más agentes con consumo
 
 ### Added

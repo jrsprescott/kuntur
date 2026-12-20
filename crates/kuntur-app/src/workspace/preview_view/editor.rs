@@ -549,7 +549,14 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let found = cx
                 .background_executor()
-                .spawn(async move { backup::read_all(&backup_dir()) })
+                .spawn(async move {
+                    let found = backup::read_all(&backup_dir());
+                    // Copias de archivos remotos de la sesión anterior: fuera, salvo las que tienen
+                    // cambios sin guardar que se van a recuperar.
+                    let keep: Vec<PathBuf> = found.iter().map(|b| b.path.clone()).collect();
+                    super::remote::clean_mirrors(&keep);
+                    found
+                })
                 .await;
             if found.is_empty() {
                 return;

@@ -91,6 +91,9 @@ fn in_dir(dir: &Path, name: &str) -> Option<PathBuf> {
 
 /// Busca un programa: primero en `node_modules\.bin` desde la carpeta del archivo hacia arriba
 /// (el `prettier` del proyecto manda), después en el `PATH`.
+///
+/// Ojo: el `prettier` del proyecto es código de ese repositorio y corre al guardar. Por eso la
+/// opción viene apagada y su descripción en Ajustes lo dice.
 fn find_program(name: &str, from: Option<&Path>, path_var: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     if name == "prettier" {
         let local = from
@@ -167,10 +170,15 @@ pub fn run(f: &Formatter, dir: Option<&Path>, text: &str) -> Result<String, Form
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if start.elapsed() < TIMEOUT => std::thread::sleep(Duration::from_millis(20)),
-            Ok(None) | Err(_) => {
+            Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(FormatError::Timeout { program });
+            }
+            Err(source) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(FormatError::Spawn { program, source });
             }
         }
     };

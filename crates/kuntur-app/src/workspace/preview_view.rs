@@ -613,6 +613,9 @@ impl Workspace {
             if let (Some(w), Some(p)) = (self.preview.watcher.as_mut(), old.file()) {
                 w.unwatch(p);
             }
+            if let Some(p) = old.file() {
+                self.forget_remote(p);
+            }
             if let Some(pdf) = &old.temp_pdf {
                 let _ = std::fs::remove_file(pdf);
             }
@@ -843,6 +846,9 @@ impl Workspace {
         self.forget_notes(tab.id);
         if let (Some(w), Some(path)) = (self.preview.watcher.as_mut(), tab.file()) {
             w.unwatch(path);
+        }
+        if let Some(path) = tab.file() {
+            self.forget_remote(path);
         }
         if let Some(pdf) = &tab.temp_pdf {
             let _ = std::fs::remove_file(pdf);
