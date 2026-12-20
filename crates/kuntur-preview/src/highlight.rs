@@ -47,6 +47,18 @@ pub enum Syntax {
     Shell,
     /// C, C++, C#, Java, Kotlin, Go.
     CLike,
+    /// HTML, XML, SVG, Vue, Svelte, XAML: etiquetas, atributos, cadenas y comentarios.
+    Markup,
+    /// CSS, SCSS, Less.
+    Css,
+    Sql,
+    /// Archivos por lotes de Windows (`.bat`, `.cmd`).
+    Batch,
+    Lua,
+    /// Ruby, Perl, R, Dockerfile, Makefile: comentarios con `#` y palabras clave comunes.
+    Script,
+    /// PHP (como C, con variables `$x`).
+    Php,
 }
 
 impl Syntax {
@@ -56,6 +68,13 @@ impl Syntax {
         if name == "cargo.lock" {
             return Some(Self::Toml);
         }
+        // `.env`, `.env.local`, `.env.production`…: claves y valores, como INI.
+        if name == ".env" || name.starts_with(".env.") {
+            return Some(Self::Ini);
+        }
+        if name == "dockerfile" || name.starts_with("dockerfile.") || name == "makefile" || name == "gemfile" {
+            return Some(Self::Script);
+        }
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         Some(match ext.as_str() {
             "rs" => Self::Rust,
@@ -63,14 +82,48 @@ impl Syntax {
             "js" | "mjs" | "cjs" | "jsx" | "ts" | "mts" | "cts" | "tsx" => Self::JavaScript,
             "json" | "jsonc" | "json5" => Self::Json,
             "toml" => Self::Toml,
-            "ini" | "cfg" | "conf" => Self::Ini,
+            "ini" | "cfg" | "conf" | "env" | "properties" | "editorconfig" | "gitconfig" => Self::Ini,
             "yaml" | "yml" => Self::Yaml,
             "md" | "markdown" => Self::Markdown,
             "ps1" | "psm1" | "psd1" => Self::PowerShell,
             "sh" | "bash" | "zsh" => Self::Shell,
-            "c" | "h" | "cpp" | "hpp" | "cc" | "cxx" | "cs" | "java" | "kt" | "kts" | "go" => Self::CLike,
+            "c" | "h" | "cpp" | "hpp" | "cc" | "cxx" | "cs" | "java" | "kt" | "kts" | "go" | "swift" | "dart"
+            | "scala" => Self::CLike,
+            "html" | "htm" | "xhtml" | "xml" | "svg" | "vue" | "svelte" | "xaml" | "csproj" | "vbproj" | "props"
+            | "targets" | "plist" | "resx" | "config" | "wxs" | "manifest" => Self::Markup,
+            "css" | "scss" | "sass" | "less" => Self::Css,
+            "sql" => Self::Sql,
+            "bat" | "cmd" => Self::Batch,
+            "lua" => Self::Lua,
+            "rb" | "pl" | "pm" | "r" | "dockerfile" | "mk" | "cmake" | "gitignore" | "gitattributes"
+            | "dockerignore" => Self::Script,
+            "php" => Self::Php,
             _ => return None,
         })
+    }
+
+    /// Nombre del lenguaje (para la barra del editor).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Rust => "Rust",
+            Self::Python => "Python",
+            Self::JavaScript => "JavaScript",
+            Self::Json => "JSON",
+            Self::Toml => "TOML",
+            Self::Ini => "INI",
+            Self::Yaml => "YAML",
+            Self::Markdown => "Markdown",
+            Self::PowerShell => "PowerShell",
+            Self::Shell => "Shell",
+            Self::CLike => "C",
+            Self::Markup => "HTML/XML",
+            Self::Css => "CSS",
+            Self::Sql => "SQL",
+            Self::Batch => "Batch",
+            Self::Lua => "Lua",
+            Self::Script => "Script",
+            Self::Php => "PHP",
+        }
     }
 
     fn spec(self) -> &'static Spec {
@@ -82,11 +135,18 @@ impl Syntax {
             Self::Toml => &TOML,
             Self::Ini => &INI,
             Self::Yaml => &YAML,
-            // Markdown tiene su propio recorrido (`markdown_line`); esta tabla no se usa.
-            Self::Markdown => &PLAIN,
+            // Markdown y Markup tienen su propio recorrido (`markdown_line`, `markup_line`); esta
+            // tabla no se usa.
+            Self::Markdown | Self::Markup => &PLAIN,
             Self::PowerShell => &POWERSHELL,
             Self::Shell => &SHELL,
             Self::CLike => &CLIKE,
+            Self::Css => &CSS,
+            Self::Sql => &SQL,
+            Self::Batch => &BATCH,
+            Self::Lua => &LUA,
+            Self::Script => &SCRIPT,
+            Self::Php => &PHP,
         }
     }
 }
@@ -101,6 +161,8 @@ pub fn highlight_lines<S: AsRef<str>>(syntax: Syntax, lines: &[S]) -> Vec<Vec<Sp
             let mut out = Vec::new();
             if syntax == Syntax::Markdown {
                 markdown_line(line.as_ref(), &mut carry, &mut out);
+            } else if syntax == Syntax::Markup {
+                markup_line(line.as_ref(), &mut carry, &mut out);
             } else {
                 code_line(syntax.spec(), line.as_ref(), &mut carry, &mut out);
             }
@@ -342,6 +404,320 @@ const SHELL: Spec = Spec {
     ],
     dollar_vars: true,
     dashed_words: true,
+    ..PLAIN
+};
+
+const CSS: Spec = Spec {
+    block_comment: Some(("/*", "*/")),
+    quotes: &[q("\"", "\"", Some(b'\\'), false), q("'", "'", Some(b'\\'), false)],
+    keywords: &[
+        "important",
+        "media",
+        "import",
+        "keyframes",
+        "font-face",
+        "supports",
+        "layer",
+        "container",
+        "and",
+        "not",
+        "only",
+        "from",
+        "to",
+        "inherit",
+        "initial",
+        "unset",
+        "none",
+        "auto",
+        "use",
+        "mixin",
+        "include",
+        "extend",
+    ],
+    dollar_vars: true,
+    dashed_words: true,
+    key_suffix: Some(b':'),
+    ..PLAIN
+};
+
+const SQL: Spec = Spec {
+    line_comments: &["--"],
+    block_comment: Some(("/*", "*/")),
+    quotes: &[q("'", "'", None, true), q("\"", "\"", None, false)],
+    keywords: &[
+        "select",
+        "from",
+        "where",
+        "and",
+        "or",
+        "not",
+        "insert",
+        "into",
+        "values",
+        "update",
+        "set",
+        "delete",
+        "create",
+        "table",
+        "view",
+        "index",
+        "drop",
+        "alter",
+        "add",
+        "column",
+        "primary",
+        "key",
+        "foreign",
+        "references",
+        "join",
+        "inner",
+        "left",
+        "right",
+        "outer",
+        "full",
+        "on",
+        "as",
+        "group",
+        "by",
+        "order",
+        "having",
+        "limit",
+        "offset",
+        "distinct",
+        "union",
+        "all",
+        "case",
+        "when",
+        "then",
+        "else",
+        "end",
+        "null",
+        "is",
+        "in",
+        "like",
+        "between",
+        "exists",
+        "begin",
+        "commit",
+        "rollback",
+        "transaction",
+        "default",
+        "unique",
+        "with",
+        "returning",
+        "if",
+        "procedure",
+        "function",
+        "trigger",
+        "declare",
+        "asc",
+        "desc",
+        "true",
+        "false",
+    ],
+    types: &[
+        "int",
+        "integer",
+        "bigint",
+        "smallint",
+        "varchar",
+        "nvarchar",
+        "char",
+        "text",
+        "date",
+        "datetime",
+        "timestamp",
+        "boolean",
+        "bool",
+        "decimal",
+        "numeric",
+        "float",
+        "real",
+        "blob",
+        "uuid",
+        "json",
+        "jsonb",
+        "serial",
+    ],
+    ignore_case: true,
+    ..PLAIN
+};
+
+const BATCH: Spec = Spec {
+    line_comments: &["::", "rem ", "REM ", "Rem ", "@rem ", "@REM "],
+    quotes: &[q("\"", "\"", None, false)],
+    keywords: &[
+        "echo",
+        "set",
+        "if",
+        "else",
+        "goto",
+        "call",
+        "exit",
+        "for",
+        "in",
+        "do",
+        "not",
+        "exist",
+        "defined",
+        "errorlevel",
+        "setlocal",
+        "endlocal",
+        "pushd",
+        "popd",
+        "cd",
+        "start",
+        "shift",
+        "pause",
+        "off",
+        "on",
+        "equ",
+        "neq",
+        "lss",
+        "leq",
+        "gtr",
+        "geq",
+        "nul",
+    ],
+    ignore_case: true,
+    dashed_words: true,
+    ..PLAIN
+};
+
+const LUA: Spec = Spec {
+    line_comments: &["--"],
+    block_comment: Some(("--[[", "]]")),
+    quotes: &[
+        q("\"", "\"", Some(b'\\'), false),
+        q("'", "'", Some(b'\\'), false),
+        q("[[", "]]", None, true),
+    ],
+    keywords: &[
+        "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil",
+        "not", "or", "repeat", "return", "then", "true", "until", "while",
+    ],
+    ..PLAIN
+};
+
+const SCRIPT: Spec = Spec {
+    line_comments: &["#"],
+    quotes: &[q("\"", "\"", Some(b'\\'), true), q("'", "'", Some(b'\\'), true)],
+    keywords: &[
+        // Ruby / Perl / R
+        "begin",
+        "class",
+        "def",
+        "do",
+        "else",
+        "elsif",
+        "end",
+        "ensure",
+        "false",
+        "for",
+        "function",
+        "if",
+        "in",
+        "module",
+        "my",
+        "next",
+        "nil",
+        "NULL",
+        "our",
+        "require",
+        "rescue",
+        "return",
+        "self",
+        "sub",
+        "then",
+        "true",
+        "TRUE",
+        "FALSE",
+        "unless",
+        "until",
+        "use",
+        "while",
+        "yield",
+        // Dockerfile
+        "FROM",
+        "RUN",
+        "CMD",
+        "COPY",
+        "ADD",
+        "ENV",
+        "ARG",
+        "WORKDIR",
+        "EXPOSE",
+        "ENTRYPOINT",
+        "VOLUME",
+        "USER",
+        "LABEL",
+        "HEALTHCHECK",
+        "SHELL",
+        "AS",
+    ],
+    dollar_vars: true,
+    caps_are_types: false,
+    ..PLAIN
+};
+
+const PHP: Spec = Spec {
+    line_comments: &["//", "#"],
+    block_comment: Some(("/*", "*/")),
+    quotes: &[q("\"", "\"", Some(b'\\'), true), q("'", "'", Some(b'\\'), true)],
+    keywords: &[
+        "abstract",
+        "array",
+        "as",
+        "break",
+        "case",
+        "catch",
+        "class",
+        "const",
+        "continue",
+        "declare",
+        "default",
+        "do",
+        "echo",
+        "else",
+        "elseif",
+        "extends",
+        "final",
+        "finally",
+        "fn",
+        "for",
+        "foreach",
+        "function",
+        "global",
+        "if",
+        "implements",
+        "include",
+        "include_once",
+        "instanceof",
+        "interface",
+        "match",
+        "namespace",
+        "new",
+        "null",
+        "private",
+        "protected",
+        "public",
+        "readonly",
+        "require",
+        "require_once",
+        "return",
+        "static",
+        "switch",
+        "throw",
+        "trait",
+        "try",
+        "use",
+        "while",
+        "yield",
+        "true",
+        "false",
+    ],
+    dollar_vars: true,
+    caps_are_types: true,
     ..PLAIN
 };
 
@@ -729,6 +1105,94 @@ fn rust_quote(b: &[u8], i: usize, out: &mut Vec<Span>) -> usize {
 }
 
 /// Markdown: títulos, citas, viñetas, bloques de código (entre tres acentos graves), código en línea y enlaces.
+/// HTML/XML: `<`, `</`, `>` como operadores, el nombre de la etiqueta como palabra clave, los
+/// atributos como funciones, sus valores como cadenas, `&amp;` como número y `<!-- -->` como
+/// comentario (que puede seguir en varias líneas).
+fn markup_line(text: &str, carry: &mut Carry, out: &mut Vec<Span>) {
+    let b = text.as_bytes();
+    let mut i = 0;
+    if let Carry::Comment(end) = *carry {
+        let Some(p) = find(b, 0, end) else {
+            push(out, 0..b.len(), TokenKind::Comment);
+            return;
+        };
+        push(out, 0..p + end.len(), TokenKind::Comment);
+        i = p + end.len();
+        *carry = Carry::None;
+    }
+    let name_char = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b':' | b'.' | b'@' | b'#');
+    while i < b.len() {
+        if b[i..].starts_with(b"<!--") {
+            if let Some(p) = find(b, i + 4, "-->") {
+                push(out, i..p + 3, TokenKind::Comment);
+                i = p + 3;
+            } else {
+                push(out, i..b.len(), TokenKind::Comment);
+                *carry = Carry::Comment("-->");
+                return;
+            }
+            continue;
+        }
+        match b[i] {
+            b'<' => {
+                let mut j = i + 1;
+                if matches!(b.get(j), Some(b'/' | b'!' | b'?')) {
+                    j += 1;
+                }
+                push(out, i..j, TokenKind::Operator);
+                let name_end = j + b[j..].iter().take_while(|&&c| name_char(c)).count();
+                push(out, j..name_end, TokenKind::Keyword);
+                i = name_end;
+                // Atributos hasta el `>` (o el final de la línea).
+                while i < b.len() && b[i] != b'>' && b[i] != b'<' {
+                    let c = b[i];
+                    if c == b'"' || c == b'\'' {
+                        let end = b[i + 1..]
+                            .iter()
+                            .position(|&x| x == c)
+                            .map_or(b.len(), |p| i + 1 + p + 1);
+                        push(out, i..end, TokenKind::String);
+                        i = end;
+                    } else if name_char(c) {
+                        let end = i + b[i..].iter().take_while(|&&x| name_char(x)).count();
+                        push(out, i..end, TokenKind::Function);
+                        i = end;
+                    } else if c == b'=' || c == b'/' || c == b'?' {
+                        push(out, i..i + 1, TokenKind::Operator);
+                        i += 1;
+                    } else {
+                        i += 1;
+                    }
+                }
+                if b.get(i) == Some(&b'>') {
+                    push(out, i..i + 1, TokenKind::Operator);
+                    i += 1;
+                }
+            }
+            b'&' => {
+                let end = b[i + 1..]
+                    .iter()
+                    .take(10)
+                    .position(|&c| c == b';')
+                    .filter(|&p| {
+                        b[i + 1..i + 1 + p]
+                            .iter()
+                            .all(|c| c.is_ascii_alphanumeric() || *c == b'#')
+                    })
+                    .map(|p| i + 1 + p + 1);
+                match end {
+                    Some(end) => {
+                        push(out, i..end, TokenKind::Number);
+                        i = end;
+                    }
+                    None => i += 1,
+                }
+            }
+            _ => i += 1,
+        }
+    }
+}
+
 fn markdown_line(text: &str, carry: &mut Carry, out: &mut Vec<Span>) {
     let b = text.as_bytes();
     let start = next_non_space(b, 0).map_or(b.len(), |(s, _)| s);
@@ -826,7 +1290,71 @@ mod tests {
         assert_eq!(s("x.sh"), Some(Syntax::Shell));
         assert_eq!(s("x.py"), Some(Syntax::Python));
         assert_eq!(s("notas.txt"), None);
-        assert_eq!(s("Makefile"), None);
+        assert_eq!(s("Makefile"), Some(Syntax::Script));
+        assert_eq!(s("index.html"), Some(Syntax::Markup));
+        assert_eq!(s("App.vue"), Some(Syntax::Markup));
+        assert_eq!(s("estilo.scss"), Some(Syntax::Css));
+        assert_eq!(s("consulta.SQL"), Some(Syntax::Sql));
+        assert_eq!(s("build.bat"), Some(Syntax::Batch));
+        assert_eq!(s(".env"), Some(Syntax::Ini));
+        assert_eq!(s(".env.local"), Some(Syntax::Ini));
+        assert_eq!(s("Dockerfile"), Some(Syntax::Script));
+        assert_eq!(s("x.php"), Some(Syntax::Php));
+    }
+
+    #[test]
+    fn html_etiquetas_atributos_y_comentarios() {
+        assert_eq!(
+            tokens(Syntax::Markup, r#"<a href="x.html">Hola &amp; adiós</a>"#),
+            vec![
+                t("<", Operator),
+                t("a", Keyword),
+                t("href", Function),
+                t("=", Operator),
+                t("\"x.html\"", String),
+                t(">", Operator),
+                t("&amp;", Number),
+                t("</", Operator),
+                t("a", Keyword),
+                t(">", Operator),
+            ]
+        );
+        // Comentario de varias líneas.
+        let lines = highlight_lines(Syntax::Markup, &["<!-- uno", "dos --> <b>"]);
+        assert_eq!(
+            lines[0],
+            vec![Span {
+                range: 0..8,
+                kind: Comment
+            }]
+        );
+        assert_eq!(
+            lines[1][0],
+            Span {
+                range: 0..7,
+                kind: Comment
+            }
+        );
+        assert_eq!(
+            lines[1][2],
+            Span {
+                range: 9..10,
+                kind: Keyword
+            }
+        );
+    }
+
+    #[test]
+    fn sql_css_y_bat() {
+        let sql = tokens(Syntax::Sql, "SELECT nombre FROM t -- fin");
+        assert!(sql.contains(&t("SELECT", Keyword)));
+        assert!(sql.contains(&t("FROM", Keyword)));
+        assert!(sql.contains(&t("-- fin", Comment)));
+        let css = tokens(Syntax::Css, "/* c */ color: red;");
+        assert!(css.contains(&t("/* c */", Comment)));
+        let bat = tokens(Syntax::Batch, ":: comentario");
+        assert_eq!(bat, vec![t(":: comentario", Comment)]);
+        assert!(tokens(Syntax::Batch, "@ECHO off").contains(&t("ECHO", Keyword)));
     }
 
     #[test]

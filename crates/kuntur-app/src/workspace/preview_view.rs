@@ -16,13 +16,15 @@ use std::sync::Arc;
 
 use gpui_kit::component::text::TextView;
 use kuntur_preview::{
-    Content, DiffLine, DiffLineKind, DiffStats, FileKind, FileWatcher, Span, Syntax, TokenKind, diff_texts, git_diff,
-    highlight_lines, parse_unified, same_file,
+    Content, DiffLine, DiffLineKind, DiffStats, FileKind, FileWatcher, Span, TokenKind, diff_texts, git_diff,
+    parse_unified, same_file,
 };
 use kuntur_term::Link;
 
 use super::*;
 use crate::terminal_view::LinkEvent;
+
+mod editor;
 
 const TAB_BAR: f32 = 32.0;
 const TOOLBAR: f32 = 30.0;
@@ -171,6 +173,11 @@ struct PreviewTab {
     web_file: Option<PathBuf>,
     /// PDF temporal convertido con `LibreOffice` (se borra al cerrar la pestaña).
     temp_pdf: Option<PathBuf>,
+    /// Abierta con un clic en el panel de Archivos: el siguiente clic la reemplaza (como la
+    /// pestaña de vista previa de VS Code). Editar, ver cambios o un doble clic la fijan.
+    transient: bool,
+    /// Editor abierto (ver `editor.rs`).
+    editor: Option<editor::TabEditor>,
 }
 
 impl PreviewTab {
@@ -267,6 +274,10 @@ pub(super) struct PreviewState {
     libreoffice: std::cell::OnceCell<Option<PathBuf>>,
     /// Prueba de humo: las pestañas nuevas abren en modo diff.
     smoke_diff: bool,
+    /// Pregunta abierta por cambios sin guardar (ver `editor.rs`).
+    pending: Option<editor::Pending>,
+    /// Respaldos a recuperar, por id de pestaña, hasta que se abra su editor.
+    restore: HashMap<u64, kuntur_preview::backup::Backup>,
 }
 
 impl PreviewState {
@@ -336,8 +347,9 @@ pub(super) fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path
         .text()
         .map(|t| t.lines().map(|l| l.replace('\t', "    ")).collect())
         .unwrap_or_default();
-    let spans = match Syntax::for_path(path) {
-        Some(syntax) if !lines.is_empty() => highlight_lines(syntax, &lines),
+    let first_line = lines.first().map_or("", String::as_str);
+    let spans = match kuntur_preview::Lang::for_path(path, first_line) {
+        Some(lang) if !lines.is_empty() => lang.highlight_lines(&lines),
         _ => Vec::new(),
     };
     Ok(LoadResult {
@@ -499,9 +511,53 @@ impl Workspace {
             previous: None,
             web_file: None,
             temp_pdf: None,
+            transient: false,
+            editor: None,
         });
         self.preview.active = self.preview.tabs.len() - 1;
         self.start_load(id, window, cx);
+        cx.notify();
+    }
+
+    /// Clic en un archivo del panel de Archivos: lo muestra en la vista previa, nunca con otro
+    /// programa. El clic simple reusa la pestaña provisional (sin fijar y sin editor); el doble
+    /// clic la fija.
+    pub(super) fn open_from_files(&mut self, path: PathBuf, pin: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(i) = self
+            .preview
+            .tabs
+            .iter()
+            .position(|t| t.file().is_some_and(|p| same_file(p, &path)))
+        {
+            if pin {
+                self.preview.tabs[i].transient = false;
+            }
+            self.activate_tab(i, window, cx);
+            return;
+        }
+        let reuse = self
+            .preview
+            .tabs
+            .iter()
+            .position(|t| t.transient && t.editor.is_none() && t.file().is_some());
+        if let Some(i) = reuse {
+            let old = self.preview.tabs.remove(i);
+            self.forget_notes(old.id);
+            if let (Some(w), Some(p)) = (self.preview.watcher.as_mut(), old.file()) {
+                w.unwatch(p);
+            }
+            if let Some(pdf) = &old.temp_pdf {
+                let _ = std::fs::remove_file(pdf);
+            }
+        }
+        self.open_preview(path, None, window, cx);
+        if let Some(mut tab) = self.preview.tabs.pop() {
+            tab.transient = !pin;
+            let at = reuse.unwrap_or(self.preview.tabs.len()).min(self.preview.tabs.len());
+            self.preview.tabs.insert(at, tab);
+            self.preview.active = at;
+        }
+        self.sync_web(window, cx);
         cx.notify();
     }
 
@@ -584,6 +640,8 @@ impl Workspace {
             previous: None,
             web_file: None,
             temp_pdf: None,
+            transient: false,
+            editor: None,
         });
         self.preview.active = self.preview.tabs.len() - 1;
         self.sync_web(window, cx);
@@ -656,6 +714,16 @@ impl Workspace {
             }
             Err(e) => tab.state = TabState::Error(e),
         }
+        if tab.editor.is_some() {
+            let disk = match &tab.state {
+                TabState::Ready { content, .. } => content.text().map(str::to_owned),
+                _ => None,
+            };
+            self.editor_disk_changed(id, disk.as_deref(), window, cx);
+            cx.notify();
+            return;
+        }
+        let tab = &mut self.preview.tabs[i];
         if tab.diff_mode {
             self.compute_diff(id, window, cx);
         }
@@ -708,6 +776,7 @@ impl Workspace {
             return;
         };
         tab.diff_mode = !tab.diff_mode;
+        tab.transient = false;
         let id = tab.id;
         if tab.diff_mode {
             self.compute_diff(id, window, cx);
@@ -746,6 +815,8 @@ impl Workspace {
                 previous: None,
                 web_file: None,
                 temp_pdf: None,
+                transient: false,
+                editor: None,
             });
             self.preview.active = self.preview.tabs.len() - 1;
             id
@@ -1062,7 +1133,11 @@ impl Workspace {
             && self.preview.link_menu.is_none()
             && self.block_menu.is_none()
             && !cx.has_active_drag()
-            && self.preview.active_tab().is_some_and(PreviewTab::uses_web)
+            && self.preview.pending.is_none()
+            && self
+                .preview
+                .active_tab()
+                .is_some_and(|t| t.uses_web() && t.editor.is_none())
             && h.bounds.size.width > px(1.)
             && h.bounds.size.height > px(1.);
         if want != h.visible {
@@ -1122,6 +1197,7 @@ impl Workspace {
                     .bg(c.terminal)
                     .child(self.render_preview_tabs(cx))
                     .child(self.render_preview_toolbar(cx))
+                    .children(self.render_edit_banner(cx))
                     .child(
                         div()
                             .flex_1()
@@ -1144,7 +1220,12 @@ impl Workspace {
             .enumerate()
             .map(|(i, t)| {
                 let active = i == self.preview.active;
-                let name = t.label();
+                let name = if t.dirty() {
+                    format!("● {}", t.label())
+                } else {
+                    t.label()
+                };
+                let transient = t.transient;
                 let full: SharedString = t.full_label().into();
                 h_flex()
                     .id(("preview-tab", t.id))
@@ -1162,10 +1243,19 @@ impl Workspace {
                     .when(active, |d| d.bg(c.window).border_b_2().border_color(c.accent))
                     .when(!active, |d| d.hover(move |s| s.bg(hover)))
                     .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
-                    .on_click(cx.listener(move |this, _, window, cx| this.activate_tab(i, window, cx)))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        // Doble clic: fija la pestaña provisional.
+                        if ev.click_count() >= 2
+                            && let Some(tab) = this.preview.tabs.get_mut(i)
+                        {
+                            tab.transient = false;
+                        }
+                        this.activate_tab(i, window, cx);
+                    }))
                     .child(
                         div()
                             .min_w_0()
+                            .when(transient, Styled::italic)
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
@@ -1183,7 +1273,7 @@ impl Workspace {
                             .hover(move |s| s.bg(hover))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
-                                this.close_tab(i, window, cx);
+                                this.request_close_tab(i, window, cx);
                             }))
                             .child(Icon::new(IconName::Close).size(px(11.))),
                     )
@@ -1223,7 +1313,7 @@ impl Workspace {
             Some(d) if d.source.is_some() => format!("Cambios +{} −{}", d.stats.added, d.stats.removed),
             _ => "Cambios".to_string(),
         };
-        let diff_button = textual.then(|| {
+        let diff_button = (textual && tab.editor.is_none()).then(|| {
             div()
                 .id("preview-diff")
                 .px(px(8.))
@@ -1266,6 +1356,8 @@ impl Workspace {
                 d.child(div().flex_shrink_0().child("(solo el comienzo)"))
             })
             .children(diff_button)
+            .children(self.render_edit_controls(tab, cx))
+            .children(self.render_edit_button(i, cx))
             .child(
                 icon_button("preview-open", IconName::ExternalLink, &c, "Abrir con su programa")
                     .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&p1))),
@@ -1276,7 +1368,7 @@ impl Workspace {
             )
             .child(
                 icon_button("preview-close-all", IconName::Close, &c, "Cerrar la vista previa")
-                    .on_click(cx.listener(|this, _, window, cx| this.close_all_tabs(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.request_close_all(window, cx))),
             )
             .into_any_element()
     }
@@ -1323,7 +1415,7 @@ impl Workspace {
             )
             .child(
                 icon_button("preview-close-all", IconName::Close, &c, "Cerrar la vista previa")
-                    .on_click(cx.listener(|this, _, window, cx| this.close_all_tabs(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.request_close_all(window, cx))),
             )
             .into_any_element()
     }
@@ -1391,7 +1483,7 @@ impl Workspace {
             )
             .child(
                 icon_button("preview-close-all", IconName::Close, &c, "Cerrar la vista previa")
-                    .on_click(cx.listener(|this, _, window, cx| this.close_all_tabs(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.request_close_all(window, cx))),
             )
             .into_any_element()
     }
@@ -1423,6 +1515,9 @@ impl Workspace {
                 ),
                 (Some(d), _) => self.render_diff(tab, d, &c, cx),
             };
+        }
+        if let Some(ed) = &tab.editor {
+            return self.render_editor_body(ed);
         }
         if tab.diff_mode && tab.kind.is_textual() {
             return match &tab.diff {
@@ -1777,6 +1872,9 @@ impl Workspace {
             let base = std::env::current_dir().unwrap_or_default();
             for p in list.split(';').filter(|p| !p.trim().is_empty()) {
                 self.open_preview(base.join(p.trim()), None, window, cx);
+            }
+            if std::env::var_os("KUNTUR_SMOKE_PREVIEW_EDITOR").is_some() {
+                Self::smoke_editor(delay, window, cx);
             }
         }
         // `KUNTUR_SMOKE_SEARCH=texto`: abre "Buscar en la salida" en la primera sesión con ese texto.

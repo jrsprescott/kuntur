@@ -33,6 +33,9 @@
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Preview 'crates\kuntur-preview\tests\datos\ejemplo.md' -PreviewEdit -PreviewDiff -Out target\smoke-diff.png
 .EXAMPLE
+  .\scripts\smoke.ps1 -Sessions 1 -Preview 'crates\kuntur-preview\tests\datos\ejemplo.rs' -PreviewEditor -Out target\smoke-editor.png
+  .\scripts\smoke.ps1 -Sessions 1 -EditorRestore -Out target\smoke-restaurar.png   # después de la anterior
+.EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Commands 'cd crates\kuntur-preview\tests\datos','dir; Write-Host ver .\ejemplo.md:3 y https://example.com' -Links -Out target\smoke-links.png
 .EXAMPLE
   .\scripts\smoke.ps1 -Sessions 1 -Commands 'cls' -Type 'cd C:\Win' -Out target\smoke-ghost.png
@@ -169,6 +172,12 @@ param(
     # Copia -Preview (un solo archivo) a target\smoke-preview\ y, a los pocos segundos, le agrega y
     # cambia líneas desde este script: comprueba la recarga automática y el diff contra la versión anterior.
     [switch]$PreviewEdit,
+    # Abre el primer archivo de -Preview (copiado a target\smoke-preview\) en el editor de la vista
+    # previa y escribe una línea sin guardar: barra del editor, colores y "Sin guardar".
+    [switch]$PreviewEditor,
+    # Recupera al arrancar los respaldos del editor (target\respaldos-editor\, los deja una corrida
+    # anterior con -PreviewEditor que terminó sin guardar). Sin esto, las pruebas no los abren.
+    [switch]$EditorRestore,
     # Subraya los enlaces (rutas/URLs) de la primera sesión después de sus comandos y abre el menú
     # contextual del primero que sea una ruta.
     [switch]$Links,
@@ -451,7 +460,7 @@ if ($PasteImage) {
     $smokeEnv.KUNTUR_SMOKE_PASTE_IMAGE = $synthetic
 }
 $editFile = $null
-if ($PreviewEdit -and $Preview) {
+if (($PreviewEdit -or $PreviewEditor) -and $Preview) {
     # Copia de trabajo fuera del repo (target\ no se sube), para poder modificarla.
     $dir = Join-Path $root 'target\smoke-preview'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -465,6 +474,8 @@ if ($Preview) {
         }) -join ';'
 }
 if ($PreviewDiff) { $smokeEnv.KUNTUR_SMOKE_PREVIEW_DIFF = '1' }
+if ($PreviewEditor) { $smokeEnv.KUNTUR_SMOKE_PREVIEW_EDITOR = '1' }
+if ($EditorRestore) { $smokeEnv.KUNTUR_SMOKE_RESTORE = '1' }
 if ($Links) { $smokeEnv.KUNTUR_SMOKE_LINKS = '1' }
 if ($Type) { $smokeEnv.KUNTUR_SMOKE_TYPE = $Type }
 if ($Search) { $smokeEnv.KUNTUR_SMOKE_SEARCH = $Search }
@@ -660,7 +671,7 @@ if ($AgentTeam) { $dockWait += 4 }
 if ($SendSuggestion -gt 0) { $dockWait += 3 }
 if ($PromptHover) { $dockWait += 6 }
 if ($Links) { $dockWait += 3 }
-if ($editFile) {
+if ($editFile -and $PreviewEdit) {
     # Cambia la copia como lo haría un agente: una línea modificada y dos nuevas.
     Start-Sleep -Seconds 3
     $text = [System.IO.File]::ReadAllText($editFile)

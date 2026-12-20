@@ -67,6 +67,10 @@ impl Workspace {
         if self.tray_takes_close(window, cx) {
             return false;
         }
+        // Archivos editados sin guardar en la vista previa: preguntar antes.
+        if !self.preview_may_close_window(cx) {
+            return false;
+        }
         if !must_confirm(self.settings.confirmar_cierre, self.active_work(cx).len()) {
             return true;
         }
@@ -76,6 +80,9 @@ impl Workspace {
 
     /// "Salir" desde el ícono de la bandeja (Fase 3): pregunta si hay algo en marcha; si no, cierra.
     pub(super) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.preview_may_close_window(cx) {
+            return;
+        }
         if must_confirm(self.settings.confirmar_cierre, self.active_work(cx).len()) {
             self.open_close_confirm(CloseTarget::Window, window, cx);
         } else {

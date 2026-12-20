@@ -46,8 +46,9 @@ impl Content {
     }
 }
 
-/// Decodifica UTF-8 (con o sin BOM) o UTF-16 con BOM (lo que escribe Windows PowerShell 5);
-/// cualquier otra cosa, con reemplazo.
+/// Decodifica UTF-8 (con o sin BOM) o UTF-16 con BOM (lo que escribe Windows PowerShell 5). Sin
+/// BOM y sin ser UTF-8 válido, como Windows-1252 (Latin-1 de Windows: `año` y `café` en archivos
+/// viejos), salvo que solo esté cortado al final (lectura truncada), que sigue siendo UTF-8.
 pub fn decode(bytes: &[u8]) -> String {
     if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         return String::from_utf8_lossy(rest).into_owned();
@@ -73,7 +74,14 @@ pub fn decode(bytes: &[u8]) -> String {
     if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
         return utf16(rest, false);
     }
-    String::from_utf8_lossy(bytes).into_owned()
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        Err(e) if e.error_len().is_none() => String::from_utf8_lossy(bytes).into_owned(),
+        Err(_) => encoding_rs::WINDOWS_1252
+            .decode_without_bom_handling(bytes)
+            .0
+            .into_owned(),
+    }
 }
 
 fn read_text(path: &Path, size: u64) -> std::io::Result<TextDoc> {
@@ -119,6 +127,10 @@ mod tests {
         assert_eq!(decode(b"\xFF\xFEh\x00\xF3\x00"), "hó");
         assert_eq!(decode(b"\xFE\xFF\x00h"), "h");
         assert_eq!(decode("ñandú".as_bytes()), "ñandú");
+        // Latin-1 de Windows.
+        assert_eq!(decode(b"a\xF1o caf\xE9"), "año café");
+        // UTF-8 cortado a la mitad de una letra (lectura truncada): no se toma por Latin-1.
+        assert_eq!(decode(b"a\xC3\xB1o \xC3"), "año \u{FFFD}");
     }
 
     #[test]

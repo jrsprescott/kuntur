@@ -127,7 +127,12 @@ gpui_kit::assets::icon_assets!(
         Palette,
         Keyboard,
         StickyNote,
-        RotateCcw
+        RotateCcw,
+        // Editor de archivos en la vista previa: guardar, deshacer, rehacer y volver a la vista.
+        Save,
+        Undo2,
+        Redo2,
+        Eye
     ]
 );
 

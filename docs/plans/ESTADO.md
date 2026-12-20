@@ -1,6 +1,21 @@
 # Estado del proyecto — nota de traspaso
 
-> Última actualización: 2026-12-13. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
+> Última actualización: 2026-12-19. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
+
+## Para retomar (2026-12-19)
+- **0.5.0** (rama `fase/editor-archivos`): los archivos se abren y editan dentro de Kuntur, nunca en programas
+  externos.
+  - Clic en el panel Archivos → vista previa (pestaña transitoria en cursiva; doble clic la fija). «Editar» (lápiz) →
+    editor con deshacer, rehacer, guardar (Ctrl+S) y marca «● Sin guardar»; respeta codificación (también
+    Windows-1252) y fin de línea.
+  - Al guardar se comprueba fecha y tamaño: nunca pisa un cambio de un agente. Respaldo cada segundo de lo no
+    guardado en `respaldos-editor\`; se recupera al arrancar.
+  - Colores con syntect + `two-face` (~200 lenguajes) con Oniguruma (2-4× más rápido y ~25 MB menos que
+    `fancy-regex`); coloreado incremental en el editor (`kuntur_preview::Highlighter`), medido en
+    `crates/kuntur-preview/tests/rendimiento.rs` (`--release -- --ignored`).
+  - RAM en la prueba de humo: 75–82 MB con el editor abierto. Capturas en `target/capturas-fases/editor-*.png`.
+  - Ideas pendientes de la investigación: `docs/investigacion-2026-12/ronda-2026-12-19.md`. Terminal con
+    libghostty-vt: más adelante (decisión del usuario).
 
 ## Para retomar (2026-12-13)
 - **0.4.0** (rama `fase/mejoras-2026-12`): la hoja de ruta de `docs/investigacion-2026-12/` en tres fases.

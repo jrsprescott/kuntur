@@ -9,6 +9,12 @@ license.workspace = true
 [dependencies]
 notify = { workspace = true }
 similar = { workspace = true }
+thiserror = "2"
+# Colores de ~200 lenguajes (gramáticas de Sublime/bat), con regex en Rust puro (sin Oniguruma).
+syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-onig"] }
+two-face = { version = "0.4.5", default-features = false, features = ["syntect-onig"] }
+# Archivos en Windows-1252 / Latin-1 (y otras codificaciones de un byte).
+encoding_rs = "0.8"
 
 [dev-dependencies]
 tempfile = "3"
