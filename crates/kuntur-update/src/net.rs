@@ -23,6 +23,10 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
+        // Una conexión que queda abierta sin datos no deja la descarga trabada para siempre.
+        .timeout_per_read(Some(Duration::from_secs(60)))
+        // Ni la lista ni el instalador (tampoco tras una redirección) por http.
+        .https_only(true)
         .user_agent(crate::user_agent())
         .build()
         .into()
@@ -109,10 +113,10 @@ fn hex(bytes: &[u8]) -> String {
 
 /// SHA-256 de un archivo ya descargado.
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
-    let mut f = std::fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    std::io::copy(&mut f, &mut hasher)?;
-    Ok(hex(&hasher.finalize()))
+    let f = std::fs::File::open(path)?;
+    copy_hashing(f, std::io::sink(), &AtomicBool::new(false), |_| {})
+        .map(|(_, sha)| sha)
+        .map_err(|e| std::io::Error::other(e.to_string()))
 }
 
 /// Guarda el contenido de `reader` en `dir/<name>` solo si su SHA-256 es `expected`.
@@ -152,6 +156,24 @@ pub fn save_verified(
     let _ = std::fs::remove_file(&dest);
     std::fs::rename(&part, &dest).map_err(|e| DownloadError::Io(e.to_string()))?;
     Ok(dest)
+}
+
+/// Borra de `dir` los instaladores de actualizaciones anteriores (`.msi` y `.parcial`): una vez
+/// instalados no sirven y pesan ~25 MB cada uno. Se llama al abrir Kuntur, cuando `msiexec` ya
+/// terminó (no antes: lo está usando).
+pub fn clean_dir(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("msi") || e.eq_ignore_ascii_case("parcial"))
+        {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// Descarga el instalador a `dir`, verificando su SHA-256. `progress(bytes, total)`.
@@ -229,6 +251,28 @@ mod tests {
         let err = save_verified(&b"abd"[..], &dir, "k.msi", ABC, &AtomicBool::new(false), |_| {}).unwrap_err();
         assert!(matches!(err, DownloadError::Checksum { .. }));
         assert!(!dir.join("k.msi").exists() && !dir.join("k.msi.parcial").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn limpia_instaladores_viejos_y_deja_lo_demas() {
+        let dir = tmp("limpiar");
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in [
+            "kuntur-0.7.1-x86_64.msi",
+            "kuntur-0.7.2-x86_64.MSI",
+            "k.msi.parcial",
+            "nota.txt",
+        ] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        clean_dir(&dir);
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(left, ["nota.txt"]);
+        clean_dir(&dir.join("no-existe"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

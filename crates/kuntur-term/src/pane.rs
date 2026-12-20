@@ -688,25 +688,27 @@ impl Pane {
     /// Como [`Self::capture`], con un bloque a medio plegar o desplegar (la animación; ver
     /// [`crate::fold::partially_hidden`]).
     pub fn capture_folding(&self, palette: &crate::Palette, folding: Option<crate::fold::Folding>) -> crate::Screen {
-        let lines = match folding {
-            None => self.view_lines(),
-            Some(f) => {
-                let hidden = self
-                    .shell
-                    .lock()
-                    .expect("mutex envenenado: otro hilo entró en pánico")
-                    .hidden();
-                self.with_emulator(|e| {
-                    let rows = e.term().screen_lines();
-                    let partial = crate::fold::partially_hidden(&hidden, f, rows, e.display_offset() == 0);
-                    view_of(e, &partial)
-                })
-            }
-        };
+        let hidden = self
+            .shell
+            .lock()
+            .expect("mutex envenenado: otro hilo entró en pánico")
+            .hidden();
+        // Un solo bloqueo del emulador por cuadro: las líneas visibles, el cursor y la copia salen
+        // del mismo estado (si el PTY desplaza la pantalla entre dos bloqueos, no concordarían).
         // Con el emulador bloqueado, solo la copia cruda; los colores y enlaces se resuelven después
         // para no frenar al lector del PTY (idea 17).
         let raw = self.with_emulator(|e| {
-            e.search_refresh();
+            let lines = match folding {
+                None => view_of(e, &hidden),
+                Some(f) => {
+                    let rows = e.term().screen_lines();
+                    view_of(
+                        e,
+                        &crate::fold::partially_hidden(&hidden, f, rows, e.display_offset() == 0),
+                    )
+                }
+            };
+            e.search_refresh_throttled();
             crate::screen::RawScreen::copy(e, lines)
         });
         raw.resolve(palette)

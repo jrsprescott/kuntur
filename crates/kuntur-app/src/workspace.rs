@@ -452,7 +452,7 @@ impl Workspace {
                     continue;
                 }
                 this.sandbox_restore(&s);
-                this.next_preamble = screens.as_deref().and_then(|d| Self::saved_screen(d, index));
+                this.next_preamble = screens.as_deref().and_then(|d| Self::saved_screen(d, index, &s.name));
                 this.add_session(Some(s.name.clone()), s.shell.clone(), s.dock_ratio, window, cx);
                 // Ajustes v0.2: los config.toml anteriores no guardaban si el nombre se puso a mano.
                 let manual = s.manual_name || !crate::sessions::is_default_name(&s.name);
@@ -471,6 +471,10 @@ impl Workspace {
             // Ya se mostraron: no quedan en disco (pueden tener datos sensibles).
             if let Some(dir) = &screens {
                 crate::screen_restore::clear(dir);
+            }
+            // La 0.7.2 las guardaba junto a `config.toml` (carpeta Roaming): no deben quedar ahí.
+            if let Some(old) = this.config_path.as_deref().and_then(Path::parent) {
+                crate::screen_restore::clear(&old.join("pantallas"));
             }
             if this.sessions.is_empty() {
                 this.add_session(None, None, None, window, cx);
@@ -1452,12 +1456,21 @@ impl Workspace {
         if !self.settings.restaurar_pantalla {
             return None;
         }
-        self.config_path.as_deref().and_then(crate::screen_restore::dir_for)
+        self.screens_dir()
     }
 
-    /// Lo que mostrará antes de su shell la sesión `index` de `config.toml`.
-    fn saved_screen(dir: &Path, index: usize) -> Option<Vec<u8>> {
-        let (text, saved) = crate::screen_restore::load(dir, index)?;
+    /// Carpeta de las pantallas: la local (`%LOCALAPPDATA%`, no la Roaming de `config.toml`, que
+    /// puede viajar al servidor con los perfiles móviles). `None` sin configuración guardable.
+    fn screens_dir(&self) -> Option<PathBuf> {
+        self.config_path
+            .as_ref()
+            .map(|_| crate::screen_restore::dir_in(&kuntur_config::dirs::local_dir()))
+    }
+
+    /// Lo que mostrará antes de su shell la sesión `index` de `config.toml`, si el archivo es de
+    /// esa misma sesión (`name`).
+    fn saved_screen(dir: &Path, index: usize, name: &str) -> Option<Vec<u8>> {
+        let (text, saved) = crate::screen_restore::load(dir, index, name)?;
         let text = kuntur_term::restore::trim_saved(&text)?;
         let when = saved.and_then(|s| jiff::Timestamp::from_second(s).ok()).map(|t| {
             t.to_zoned_datetime(jiff::tz::TimeZone::system())
@@ -1474,20 +1487,30 @@ impl Workspace {
     /// Al cerrar la ventana: guarda lo que se ve en cada sesión local, en el orden de
     /// `config.toml` (el mismo filtro que [`Self::persist`]). Las remotas no: se reconectan.
     pub(super) fn save_screens(&self, cx: &App) {
-        let Some(dir) = self.config_path.as_deref().and_then(crate::screen_restore::dir_for) else {
+        let Some(dir) = self.screens_dir() else {
             return;
         };
         if !self.settings.restaurar_pantalla {
             crate::screen_restore::clear(&dir);
             return;
         }
-        let items: Vec<(usize, String)> = self
+        let items: Vec<crate::screen_restore::Saved> = self
             .sessions
             .iter()
             .filter(|e| self.teammate_leader(e.id).is_none())
             .enumerate()
             .filter(|(_, e)| e.value.remote.is_none())
-            .filter_map(|(i, e)| e.value.view.read(cx).saved_text().map(|text| (i, text)))
+            .filter_map(|(index, e)| {
+                e.value
+                    .view
+                    .read(cx)
+                    .saved_text()
+                    .map(|text| crate::screen_restore::Saved {
+                        index,
+                        name: e.name.clone(),
+                        text,
+                    })
+            })
             .collect();
         let _ = crate::screen_restore::save_all(&dir, &items);
     }

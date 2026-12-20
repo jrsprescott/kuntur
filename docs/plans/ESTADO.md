@@ -17,8 +17,15 @@
     `pantallas/` junto a `config.toml`, se borran al mostrarse; las pruebas de humo no leen ni escriben) y **18**
     (ConPTY 1.25.261109001 en el MSI vía `scripts/msi.ps1`, fijado por SHA-256 y firma de Microsoft; el MSIX de la
     Store todavía no lo lleva).
-  - Pendiente: ideas de rendimiento por medir (marquesina, `codegen-units=1`, `sha2 0.10`, `notify`), probar SFTP
-    con VPN.
+  - **0.7.3** (rama `feat/0.7.3`): botón "Actualizar a X" en la barra de título (`update_view::render_update_button`;
+    búsqueda cada 6 h), y lo de la revisión de seguridad y rendimiento con las skills (`rust-security`,
+    `rust-review`, `m10-performance`): URL de descarga solo de GitHub por https, nombre local fijo, sin `"`/`%` en
+    la línea de `cmd`, `timeout_per_read`, limpieza de instaladores viejos; pantallas en la carpeta local, con el
+    nombre de la sesión y guardadas solo al cerrar de verdad; un bloqueo del emulador por cuadro, búsqueda
+    limitada a cada 120 ms al dibujar, enlaces OSC 8 una vez por URI; `sha2` sin duplicar (`notify` 8, el de gpui-component, rompía
+    la prueba del vigilante en macOS: se queda en 9).
+  - Pendiente: marquesina (redibuja el `Workspace` cada 80 ms mientras se mueve; medir antes de separarla en su
+    propia vista), perfil con `codegen-units=1` (compila mucho más lento en 2 núcleos; medir), probar SFTP con VPN.
 - **0.7.1** (rama `fix/0.7.1`): correcciones de la revisión con la skill `beautiful-rust:rust-review` (subida
   remota que se perdía al guardar dos veces, reintento tras una subida cortada, borrar las copias remotas,
   error de espera del formateador, deduplicación lineal de Gemini). La subida remota sigue escribiendo en el

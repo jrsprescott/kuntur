@@ -6,6 +6,31 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.7.3] — Botón de actualizar en la barra de título y revisión de seguridad y rendimiento
+
+### Added
+- **Update button in the title bar:** when a new version is published, an "Update to X" button appears at the top
+  right; one click downloads the installer, checks its SHA-256 and signature, installs it and reopens Kuntur. It shows
+  the download progress in place. Kuntur now checks every 6 h (was 24 h); errors stay in the bottom line.
+
+### Security
+- **Updater:** downloads are accepted only from `https://github.com/…/releases/download/…`, never over http (also
+  after redirects), and the local file always gets the fixed name `kuntur-<version>-x86_64.msi`. The installer is
+  not started if a path contains `"` or `%`, which `cmd` would interpret. A connection that stalls no longer leaves
+  the download stuck forever (60 s per read).
+- **Restore screen:** the saved text now lives in the local folder (`%LOCALAPPDATA%\Kuntur\pantallas`), not in the
+  roaming one, which can travel to a domain server with roaming profiles; files left by 0.7.2 there are deleted.
+  It is saved only when the window really closes (not when it hides in the tray or the user cancels), also before
+  installing an update. Each file carries its session's name, so a session never shows another one's output.
+
+### Changed
+- Old installers in `actualizacion\` are deleted at startup (~25 MB per version).
+- **Performance:** one emulator lock per frame instead of two (the visible lines, cursor and copy come from the same
+  state); with the search open and continuous output, the search is recomputed at most every 120 ms while drawing
+  instead of on every frame; OSC 8 links are checked once per URI instead of once per cell; the download progress
+  repaints only when the percentage changes.
+- Dependencies: `sha2` 0.10 → 0.11, so it is compiled once (it was duplicated).
+
 ## [0.7.2] — Ganchos de Gemini CLI y Antigravity, consumo de Kimi y Amp, restaurar la pantalla y ConPTY incluido
 
 ### Added

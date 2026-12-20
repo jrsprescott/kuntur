@@ -114,8 +114,9 @@ impl Screen {
     }
 }
 
-/// Copia cruda de lo visible (idea 17): lo único que se hace con el emulador bloqueado. Copiar las
-/// filas es un `memcpy` (las celdas con hipervínculo solo suben un contador); los colores, los
+/// Copia cruda de lo visible (idea 17): lo único que se hace con el emulador bloqueado. Clonar las
+/// filas copia celda por celda, sin resolver nada (las celdas con hipervínculo solo suben un
+/// contador; ≈13 µs para 200×50, ver `medir_captura`); los colores, los
 /// enlaces, la selección y la búsqueda se resuelven después en [`Self::resolve`], ya sin el candado,
 /// así el lector del PTY no espera al render.
 #[derive(Debug)]
@@ -190,7 +191,9 @@ impl RawScreen {
             link: None,
         };
         let mut cells = vec![blank; cols * rows];
-        let mut hyperlinks: Vec<String> = Vec::new();
+        // Cada URI una vez, con si se puede abrir (calcularlo por celda asignaba un `String` por
+        // cada celda enlazada en cada cuadro).
+        let mut hyperlinks: Vec<(String, bool)> = Vec::new();
 
         for (row, (abs, grid_row)) in lines.iter().zip(&grid_rows).enumerate() {
             let (Some(abs), Some(grid_row)) = (abs, grid_row) else {
@@ -216,18 +219,15 @@ impl RawScreen {
                     cell.c
                 };
                 // OSC 8: las rutas y URLs que el programa marcó; se subrayan si se pueden abrir.
-                let hyperlink = cell.hyperlink();
-                let openable = hyperlink
-                    .as_ref()
-                    .is_some_and(|h| crate::links::osc8_target(h.uri()).is_some());
-                let link = hyperlink.and_then(|h| {
+                let index = cell.hyperlink().map(|h| {
                     let uri = h.uri();
-                    let i = hyperlinks.iter().position(|u| u == uri).unwrap_or_else(|| {
-                        hyperlinks.push(uri.to_string());
+                    hyperlinks.iter().position(|(u, _)| u == uri).unwrap_or_else(|| {
+                        hyperlinks.push((uri.to_string(), crate::links::osc8_target(uri).is_some()));
                         hyperlinks.len() - 1
-                    });
-                    u16::try_from(i).ok()
+                    })
                 });
+                let openable = index.is_some_and(|i| hyperlinks[i].1);
+                let link = index.and_then(|i| u16::try_from(i).ok());
                 cells[row * cols + col] = CellView {
                     ch,
                     fg,
@@ -267,7 +267,7 @@ impl RawScreen {
             cols,
             rows,
             cells,
-            hyperlinks,
+            hyperlinks: hyperlinks.into_iter().map(|(uri, _)| uri).collect(),
             cursor: cursor_pos,
             cursor_shape: CursorKind::from_shape(cursor_shape),
             default_bg: pal.bg,

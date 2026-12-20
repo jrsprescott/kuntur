@@ -21,7 +21,14 @@ pub(super) struct Search {
     current_from_end: usize,
     /// Llegó salida desde la última vez que se buscó.
     dirty: bool,
+    /// Último recálculo (para [`Emulator::search_refresh_throttled`]).
+    refreshed: Option<std::time::Instant>,
 }
+
+/// Con salida continua (un build, un agente), la búsqueda se recalcula a lo sumo una vez cada
+/// este tiempo al dibujar: recorrer todo el historial con la regex se hace con el emulador
+/// bloqueado y frenaría al lector del PTY.
+const REFRESH_EVERY: std::time::Duration = std::time::Duration::from_millis(120);
 
 /// Cuántas coincidencias hay y cuál está elegida.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,6 +77,7 @@ impl Emulator {
             matches: Vec::new(),
             current_from_end: 0,
             dirty: true,
+            refreshed: None,
         });
         self.search_refresh();
         self.scroll_to_current();
@@ -122,6 +130,7 @@ impl Emulator {
         if !s.dirty {
             return;
         }
+        s.refreshed = Some(std::time::Instant::now());
         let term = &self.term;
         let start = Point::new(term.topmost_line(), Column(0));
         let end = Point::new(term.bottommost_line(), term.last_column());
@@ -130,6 +139,20 @@ impl Emulator {
             .collect();
         s.current_from_end = s.current_from_end.min(s.matches.len().saturating_sub(1));
         s.dirty = false;
+    }
+
+    /// Como [`Self::search_refresh`], pero no más de una vez cada [`REFRESH_EVERY`] mientras
+    /// sigue llegando salida (lo usa el dibujo; los cuadros siguientes ponen al día los resaltes).
+    pub fn search_refresh_throttled(&mut self) {
+        if self
+            .search
+            .as_ref()
+            .and_then(|s| s.refreshed)
+            .is_some_and(|t| t.elapsed() < REFRESH_EVERY)
+        {
+            return;
+        }
+        self.search_refresh();
     }
 
     fn scroll_to_current(&mut self) {

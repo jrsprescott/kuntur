@@ -1,9 +1,10 @@
 //! Aviso de actualización (ajustes v0.2, §7 del plan).
 //!
-//! - Busca versiones nuevas en GitHub 10 s después de abrir Kuntur y luego cada 24 h, solo con
+//! - Busca versiones nuevas en GitHub 10 s después de abrir Kuntur y luego cada 6 h, solo con
 //!   `buscar_actualizaciones = true` (Configuración → Actualizaciones). Es la única conexión de red
 //!   propia de Kuntur; nunca en las pruebas de humo ni en `cargo test`.
-//! - Si hay una versión nueva, la línea inferior muestra "Kuntur X disponible · Actualizar".
+//! - Si hay una versión nueva, la barra de título muestra a la derecha el botón "Actualizar a X"
+//!   (luego el avance de la descarga); los errores quedan en la línea inferior.
 //! - "Actualizar" (Windows): descarga el `.msi` a la carpeta local de Kuntur (`actualizacion\`),
 //!   verifica su SHA-256 y su firma (ver `kuntur_update::signature`), ejecuta
 //!   `msiexec /i … /passive` (vía `cmd`, que al terminar vuelve a abrir Kuntur) y cierra Kuntur. En
@@ -21,7 +22,8 @@ use crate::i18n::{T, t};
 
 /// Primera búsqueda después de abrir Kuntur (no compite con el arranque).
 const FIRST_CHECK: Duration = Duration::from_secs(10);
-const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// Búsquedas siguientes: 4 por día (la API pública de GitHub permite 60 por hora).
+const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// Repintado del progreso de la descarga.
 const PROGRESS_TICK: Duration = Duration::from_millis(250);
 
@@ -84,6 +86,10 @@ impl Workspace {
         }
         self.update.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FIRST_CHECK).await;
+            // Instaladores de actualizaciones anteriores: msiexec ya terminó (Kuntur se reabrió).
+            cx.background_executor()
+                .spawn(async { kuntur_update::net::clean_dir(&installers_dir()) })
+                .await;
             loop {
                 let alive = this.update(cx, |w, cx| {
                     if w.settings.check_updates {
@@ -156,7 +162,7 @@ impl Workspace {
         self.update.done = Arc::clone(&done);
         self.update.total = Arc::clone(&total);
         self.update.phase = UpdatePhase::Downloading(update);
-        let dir = kuntur_config::dirs::local_dir().join("actualizacion");
+        let dir = installers_dir();
         self.update.download = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -187,10 +193,20 @@ impl Workspace {
             });
         }));
         self.update.poll = Some(cx.spawn(async move |this, cx| {
+            // Se repinta solo si cambió lo que se muestra (porcentaje o, sin total, cada MB).
+            let mut shown = None;
             loop {
                 cx.background_executor().timer(PROGRESS_TICK).await;
                 let downloading = this.update(cx, |w, cx| {
-                    cx.notify();
+                    let (done, total) = (
+                        w.update.done.load(Ordering::Relaxed),
+                        w.update.total.load(Ordering::Relaxed),
+                    );
+                    let now = percent(done, total).unwrap_or(done >> 20);
+                    if shown != Some(now) {
+                        shown = Some(now);
+                        cx.notify();
+                    }
                     matches!(w.update.phase, UpdatePhase::Downloading(_))
                 });
                 if !downloading.unwrap_or(false) {
@@ -209,13 +225,18 @@ impl Workspace {
             /// Sin ventana de consola para el `cmd` intermedio.
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("kuntur.exe"));
+            let Some(line) = installer_command_line(path, &exe) else {
+                self.update.phase = UpdatePhase::Failed(t(T::UpdatesOddPath).into());
+                return;
+            };
             match std::process::Command::new("cmd")
-                .raw_arg(installer_command_line(path, &exe))
+                .raw_arg(line)
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
             {
                 Ok(_) => {
                     self.update.phase = UpdatePhase::Installing;
+                    self.save_screens(cx);
                     self.persist();
                     cx.quit();
                 }
@@ -265,7 +286,56 @@ impl Workspace {
         }
     }
 
-    /// Aviso de la línea inferior (nada si no hay novedades).
+    /// Botón de la barra de título, a la derecha: "Actualizar a X" cuando hay una versión nueva
+    /// (un clic descarga, verifica e instala), el porcentaje mientras descarga y "Abriendo el
+    /// instalador…" al final. Nada si no hay novedades.
+    pub(super) fn render_update_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let c = &self.colors;
+        let (accent, strong) = (c.accent, c.accent.opacity(0.28));
+        let pill = |id: &'static str| {
+            h_flex()
+                .id(id)
+                .flex_shrink_0()
+                .h(px(24.))
+                .gap(px(5.))
+                .items_center()
+                .px(px(9.))
+                .mr(px(6.))
+                .rounded(px(7.))
+                .bg(accent.opacity(0.16))
+                .text_color(accent)
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .whitespace_nowrap()
+                // Sin esto, la barra de título trataría el clic como arrastre de la ventana.
+                .occlude()
+        };
+        let element = match &self.update.phase {
+            UpdatePhase::Available(u) => {
+                let verb = if self.update_action_label() == t(T::UpdatesInstall) {
+                    t(T::UpdatesInstallTo)
+                } else {
+                    t(T::UpdatesOpenPage)
+                };
+                let label = format!("{verb} {}", u.version);
+                pill("update-button")
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(strong))
+                    .tooltip(|window, cx| Tooltip::new(t(T::UpdatesTip)).build(window, cx))
+                    .on_click(cx.listener(|this, _, _, cx| this.start_update(cx)))
+                    .child(Icon::new(IconName::ArrowDown).size(px(13.)))
+                    .child(label)
+            }
+            UpdatePhase::Downloading(u) => pill("update-progress")
+                .child(Icon::new(IconName::ArrowDown).size(px(13.)))
+                .child(self.download_text(u)),
+            UpdatePhase::Installing => pill("update-installing").child(t(T::UpdatesInstalling)),
+            _ => return None,
+        };
+        Some(element.into_any_element())
+    }
+
+    /// Aviso de la línea inferior: solo los errores (el resto va en la barra de título).
     pub(super) fn render_update_status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let c = &self.colors;
         let hover = c.hover;
@@ -280,30 +350,6 @@ impl Workspace {
                 .whitespace_nowrap()
         };
         match &self.update.phase {
-            UpdatePhase::Available(u) => Some(
-                base("update-available")
-                    .text_color(c.accent)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .tooltip(|window, cx| Tooltip::new(t(T::UpdatesTip)).build(window, cx))
-                    .on_click(cx.listener(|this, _, _, cx| this.start_update(cx)))
-                    .child(Icon::new(IconName::ArrowDown).size(px(12.)))
-                    .child(format!(
-                        "Kuntur {} {} · {}",
-                        u.version,
-                        t(T::UpdatesAvailable),
-                        self.update_action_label()
-                    ))
-                    .into_any_element(),
-            ),
-            UpdatePhase::Downloading(u) => {
-                Some(base("update-progress").child(self.download_text(u)).into_any_element())
-            }
-            UpdatePhase::Installing => Some(
-                base("update-installing")
-                    .child(t(T::UpdatesInstalling))
-                    .into_any_element(),
-            ),
             UpdatePhase::Failed(e) => {
                 let tip: SharedString = e.clone().into();
                 Some(
@@ -326,17 +372,27 @@ impl Workspace {
     }
 }
 
+/// Carpeta de los instaladores descargados.
+fn installers_dir() -> PathBuf {
+    kuntur_config::dirs::local_dir().join("actualizacion")
+}
+
 /// Línea de `cmd` que instala y vuelve a abrir Kuntur: espera a `msiexec` (instalación pasiva:
 /// solo la barra de progreso; pide permisos de administrador si hace falta) y abre `exe` con los
 /// permisos normales del usuario. No se usa una acción del MSI para abrirlo porque, en una
 /// instalación por máquina, Kuntur quedaría abierto con permisos elevados.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn installer_command_line(msi: &std::path::Path, exe: &std::path::Path) -> String {
-    format!(
-        r#"/d /c start "" /wait msiexec /i "{}" /passive & start "" "{}""#,
-        msi.display(),
-        exe.display()
-    )
+///
+/// `None` si alguna ruta tiene `"` (cerraría las comillas) o `%` (`cmd` expande `%VAR%` aun entre
+/// comillas): entonces no se ejecuta nada.
+#[cfg_attr(not(windows), expect(dead_code, reason = "solo Windows ejecuta el instalador"))]
+fn installer_command_line(msi: &std::path::Path, exe: &std::path::Path) -> Option<String> {
+    let (msi, exe) = (msi.display().to_string(), exe.display().to_string());
+    if [&msi, &exe].iter().any(|p| p.contains(['"', '%'])) {
+        return None;
+    }
+    Some(format!(
+        r#"/d /c start "" /wait msiexec /i "{msi}" /passive & start "" "{exe}""#
+    ))
 }
 
 /// Versión sintética para la prueba de humo: la actual con el menor subido.
@@ -360,9 +416,15 @@ mod tests {
             Path::new(r"C:\Program Files\Kuntur\kuntur.exe"),
         );
         assert_eq!(
-            line,
-            r#"/d /c start "" /wait msiexec /i "C:\Users\demo\AppData\Local\Kuntur\actualizacion\kuntur-0.2.0-x86_64.msi" /passive & start "" "C:\Program Files\Kuntur\kuntur.exe""#
+            line.as_deref(),
+            Some(
+                r#"/d /c start "" /wait msiexec /i "C:\Users\demo\AppData\Local\Kuntur\actualizacion\kuntur-0.2.0-x86_64.msi" /passive & start "" "C:\Program Files\Kuntur\kuntur.exe""#
+            )
         );
+        // Rutas que romperían la línea de cmd: no se ejecuta nada.
+        let exe = Path::new(r"C:\Program Files\Kuntur\kuntur.exe");
+        assert_eq!(installer_command_line(Path::new(r"C:\Users\a%PATH%b\k.msi"), exe), None);
+        assert_eq!(installer_command_line(Path::new("C:\\x\"y.msi"), exe), None);
     }
 
     #[test]

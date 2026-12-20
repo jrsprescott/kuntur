@@ -60,9 +60,7 @@ impl Workspace {
 
     /// Windows va a cerrar la ventana (× de la barra o Alt+F4): `false` la detiene y pregunta.
     pub(super) fn window_may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        // Idea 20: lo que se ve, por si la ventana se cierra (guardar de más no hace daño: se
-        // reemplaza en el próximo cierre y se borra al reabrir).
-        self.save_screens(cx);
+        // Ya confirmado (diálogo o "Salir"): las pantallas se guardaron ahí.
         if self.close_confirm.allow_window {
             return true;
         }
@@ -75,6 +73,9 @@ impl Workspace {
             return false;
         }
         if !must_confirm(self.settings.confirmar_cierre, self.active_work(cx).len()) {
+            // Idea 20: solo cuando la ventana se cierra de verdad (no al ocultarla en la bandeja
+            // ni si el usuario cancela), para que el texto no quede en disco con Kuntur abierto.
+            self.save_screens(cx);
             return true;
         }
         self.open_close_confirm(CloseTarget::Window, window, cx);
@@ -83,13 +84,13 @@ impl Workspace {
 
     /// "Salir" desde el ícono de la bandeja (Fase 3): pregunta si hay algo en marcha; si no, cierra.
     pub(super) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_screens(cx);
         if !self.preview_may_close_window(cx) {
             return;
         }
         if must_confirm(self.settings.confirmar_cierre, self.active_work(cx).len()) {
             self.open_close_confirm(CloseTarget::Window, window, cx);
         } else {
+            self.save_screens(cx);
             self.close_confirm.allow_window = true;
             window.remove_window();
         }
@@ -122,6 +123,7 @@ impl Workspace {
         match self.close_confirm.target.take() {
             Some(CloseTarget::Session(id)) => self.close_session(id, window, cx),
             Some(CloseTarget::Window) => {
+                self.save_screens(cx);
                 self.close_confirm.allow_window = true;
                 window.remove_window();
             }

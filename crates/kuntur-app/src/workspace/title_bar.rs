@@ -259,6 +259,8 @@ impl Workspace {
                             .flex_shrink_0()
                             .gap(px(2.))
                             .pr(px(4.))
+                            .items_center()
+                            .children(self.render_update_button(cx))
                             .child(
                                 icon_button(
                                     "dock",
