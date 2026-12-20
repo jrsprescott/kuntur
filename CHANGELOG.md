@@ -6,7 +6,7 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
-## [0.7.2] — Ganchos de Gemini CLI y Antigravity, consumo de Kimi y Amp
+## [0.7.2] — Ganchos de Gemini CLI y Antigravity, consumo de Kimi y Amp, restaurar la pantalla y ConPTY incluido
 
 ### Added
 - **Gemini CLI hooks:** `kuntur-hook install-gemini` adds Kuntur's hooks to `~/.gemini/settings.json` (timeouts in
@@ -20,8 +20,19 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 - **Usage of Kimi CLI / Kimi Code** (`~/.kimi`, `~/.kimi-code`) and **Amp** (`~/.local/share/amp/threads`), with
   formats checked against ccusage's readers. Amp is now in the agent catalog.
 - **`TeammateIdle`** (Claude Code agent teams): the teammate's row stops showing as working.
+- **Restore what was on screen** (Settings → Terminal, on by default): when Kuntur closes, the text of each local
+  terminal (up to 2,000 lines) is saved next to `config.toml` and shown dimmed, with a "previous session" line,
+  when the session reopens. The files are deleted as soon as they are shown; full-screen programs (vim, htop) are
+  not saved. Control characters are stripped, so an edited file cannot inject escape sequences.
+- **Microsoft's ConPTY bundled** (`conpty.dll` and `x64\OpenConsole.exe`, MIT, version 1.25.261109001): the
+  terminal behaves the same on Windows 10 and 11. `scripts/msi.ps1` downloads the pinned NuGet package, checks its
+  SHA-256 and Microsoft's Authenticode signature. It also stops Windows from loading a stray `conpty.dll` from the
+  PATH.
 
 ### Changed
+- **Less time holding the terminal lock while drawing:** each frame now copies the raw visible rows under the lock
+  (≈13 µs for 200×50) and resolves colors, links, selection and search after releasing it (it used to hold the
+  lock ≈98 µs), so the PTY reader no longer waits for the renderer with busy agents.
 - `kuntur-hook install-<agent>` shares one installer for Claude Code, Codex, Gemini CLI and Antigravity.
   `--settings` now changes only the hooks file, so a test path never touches the real configuration.
 

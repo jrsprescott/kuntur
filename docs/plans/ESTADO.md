@@ -9,7 +9,16 @@
   `beautiful-rust:rust-review` (4 correcciones aplicadas). El SFTP se probó de punta a punta con el servidor de
   pruebas (`sftp_editar_en_sitio_como_el_editor`): los servidores reales (172.16.0.30–32) no responden desde la red
   de casa (192.168.18.x); falta probarlo con VPN o en la oficina.
-  - Pendiente: ideas de rendimiento por medir y la Fase C (libghostty-vt).
+  - Fase C (misma versión): la prueba de libghostty-vt (`docs/plans/fase-c-ghostty-resultados.md`; el código del
+    spike quedó en la rama local `fase/c-ghostty`) llevó a **seguir con alacritty** hasta su 1.0; Zig se
+    desinstaló. Hechas sobre el motor actual: **17** (`kuntur_term::screen::RawScreen`: copia cruda con el
+    candado, 98 → 13,5 µs; medir con `cargo test -p kuntur-term --release -- --ignored medir_captura`),
+    **20** (`kuntur_term::restore`, `kuntur-app/src/screen_restore.rs`, ajuste `restaurar_pantalla`, archivos en
+    `pantallas/` junto a `config.toml`, se borran al mostrarse; las pruebas de humo no leen ni escriben) y **18**
+    (ConPTY 1.25.261109001 en el MSI vía `scripts/msi.ps1`, fijado por SHA-256 y firma de Microsoft; el MSIX de la
+    Store todavía no lo lleva).
+  - Pendiente: ideas de rendimiento por medir (marquesina, `codegen-units=1`, `sha2 0.10`, `notify`), probar SFTP
+    con VPN.
 - **0.7.1** (rama `fix/0.7.1`): correcciones de la revisión con la skill `beautiful-rust:rust-review` (subida
   remota que se perdía al guardar dos veces, reintento tras una subida cortada, borrar las copias remotas,
   error de espera del formateador, deduplicación lineal de Gemini). La subida remota sigue escribiendo en el

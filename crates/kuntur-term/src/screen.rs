@@ -1,9 +1,11 @@
-use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::grid::{Dimensions, Row};
 use alacritty_terminal::index::{Column, Line, Point};
-use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::selection::SelectionRange;
+use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::vte::ansi::CursorShape;
 
 use crate::emulator::Emulator;
+use crate::emulator::Highlight;
 use crate::palette::{Palette, Rgb8};
 
 /// Fondo de las coincidencias de la búsqueda y de la elegida (como VS Code: amarillo y naranja),
@@ -94,12 +96,88 @@ impl Screen {
 
     /// Una fila por cada línea absoluta de `lines` (ver [`crate::fold::view_lines`]).
     pub fn capture_lines(emu: &Emulator, pal: &Palette, lines: Vec<Option<i64>>) -> Screen {
+        RawScreen::copy(emu, lines).resolve(pal)
+    }
+
+    /// Fila de la pantalla que muestra la línea absoluta `abs`, si se ve.
+    pub fn row_of_line(&self, abs: i64) -> Option<usize> {
+        self.lines.iter().position(|&l| l == Some(abs))
+    }
+
+    pub fn cell(&self, col: usize, row: usize) -> &CellView {
+        &self.cells[row * self.cols + col]
+    }
+
+    pub fn row_text(&self, row: usize) -> String {
+        let s: String = (0..self.cols).map(|c| self.cell(c, row).ch).collect();
+        s.trim_end().to_string()
+    }
+}
+
+/// Copia cruda de lo visible (idea 17): lo único que se hace con el emulador bloqueado. Copiar las
+/// filas es un `memcpy` (las celdas con hipervínculo solo suben un contador); los colores, los
+/// enlaces, la selección y la búsqueda se resuelven después en [`Self::resolve`], ya sin el candado,
+/// así el lector del PTY no espera al render.
+#[derive(Debug)]
+pub struct RawScreen {
+    cols: usize,
+    top: i64,
+    lines: Vec<Option<i64>>,
+    /// La fila de la cuadrícula de cada línea de `lines` (`None`: fuera del historial).
+    rows: Vec<Option<Row<Cell>>>,
+    /// Lo seleccionado, en coordenadas de la cuadrícula.
+    selection: Option<SelectionRange>,
+    /// Cursor en coordenadas de la cuadrícula (`None`: oculto).
+    cursor: Option<Point>,
+    cursor_shape: CursorShape,
+    highlights: Vec<Highlight>,
+    /// Líneas de historial: la línea absoluta `a` es la fila `a - history` de la cuadrícula.
+    history: i64,
+}
+
+impl RawScreen {
+    /// Copia de las filas de `lines`, con el emulador bloqueado por quien llama.
+    pub fn copy(emu: &Emulator, lines: Vec<Option<i64>>) -> RawScreen {
         let term = emu.term();
         let grid = term.grid();
-        let cols = term.columns();
-        let rows = lines.len();
         let history = to_i64(grid.history_size());
         let bottom = to_i64(term.screen_lines()) - 1;
+        let rows = lines
+            .iter()
+            .map(|abs| {
+                let rel = abs.map(|a| a - history).filter(|&r| r >= -history && r <= bottom)?;
+                Some(grid[Line(i32::try_from(rel).unwrap_or(i32::MAX))].clone())
+            })
+            .collect();
+        let content = term.renderable_content();
+        let cursor = content.cursor;
+        RawScreen {
+            cols: term.columns(),
+            top: emu.top_abs_line(),
+            lines,
+            rows,
+            selection: content.selection,
+            cursor: (cursor.shape != CursorShape::Hidden).then_some(cursor.point),
+            cursor_shape: cursor.shape,
+            highlights: emu.search_highlights(),
+            history,
+        }
+    }
+
+    /// La pantalla lista para dibujar (sin el emulador).
+    pub fn resolve(self, pal: &Palette) -> Screen {
+        let RawScreen {
+            cols,
+            top,
+            lines,
+            rows: grid_rows,
+            selection,
+            cursor,
+            cursor_shape,
+            highlights,
+            history,
+        } = self;
+        let rows = lines.len();
         let blank = CellView {
             ch: ' ',
             fg: pal.fg,
@@ -114,19 +192,14 @@ impl Screen {
         let mut cells = vec![blank; cols * rows];
         let mut hyperlinks: Vec<String> = Vec::new();
 
-        let content = term.renderable_content();
-        let selection = content.selection;
-        let cursor = content.cursor;
-
-        for (row, abs) in lines.iter().enumerate() {
-            // Línea de la cuadrícula: negativa en el historial.
-            let Some(rel) = abs.map(|a| a - history).filter(|&r| r >= -history && r <= bottom) else {
+        for (row, (abs, grid_row)) in lines.iter().zip(&grid_rows).enumerate() {
+            let (Some(abs), Some(grid_row)) = (abs, grid_row) else {
                 continue;
             };
-            let grid_line = Line(i32::try_from(rel).unwrap_or(i32::MAX));
-            for col in 0..cols {
+            let grid_line = Line(i32::try_from(abs - history).unwrap_or(i32::MAX));
+            for col in 0..cols.min(grid_row.len()) {
                 let point = Point::new(grid_line, Column(col));
-                let cell = &grid[point];
+                let cell = &grid_row[Column(col)];
                 let flags = cell.flags;
                 let mut fg = pal.resolve(cell.fg);
                 let mut bg = pal.resolve(cell.bg);
@@ -169,11 +242,10 @@ impl Screen {
             }
         }
 
-        let top = emu.top_abs_line();
         let row_of = |abs: i64| lines.iter().position(|&l| l == Some(abs));
 
         // Coincidencias de la búsqueda (Ctrl+Shift+F); la selección tiene prioridad.
-        for h in emu.search_highlights() {
+        for h in highlights {
             let Some(row) = row_of(top + to_i64(h.row)) else {
                 continue;
             };
@@ -187,10 +259,8 @@ impl Screen {
             }
         }
 
-        let cursor_pos = (cursor.shape != CursorShape::Hidden)
-            .then(|| row_of(i64::from(cursor.point.line.0) + history))
-            .flatten()
-            .map(|r| (cursor.point.column.0, r))
+        let cursor_pos = cursor
+            .and_then(|p| row_of(i64::from(p.line.0) + history).map(|r| (p.column.0, r)))
             .filter(|&(c, _)| c < cols);
 
         Screen {
@@ -199,25 +269,11 @@ impl Screen {
             cells,
             hyperlinks,
             cursor: cursor_pos,
-            cursor_shape: CursorKind::from_shape(cursor.shape),
+            cursor_shape: CursorKind::from_shape(cursor_shape),
             default_bg: pal.bg,
             lines,
             top,
         }
-    }
-
-    /// Fila de la pantalla que muestra la línea absoluta `abs`, si se ve.
-    pub fn row_of_line(&self, abs: i64) -> Option<usize> {
-        self.lines.iter().position(|&l| l == Some(abs))
-    }
-
-    pub fn cell(&self, col: usize, row: usize) -> &CellView {
-        &self.cells[row * self.cols + col]
-    }
-
-    pub fn row_text(&self, row: usize) -> String {
-        let s: String = (0..self.cols).map(|c| self.cell(c, row).ch).collect();
-        s.trim_end().to_string()
     }
 }
 
@@ -229,6 +285,40 @@ fn to_i64(n: usize) -> i64 {
 mod tests {
     use super::*;
     use crate::size::GridSize;
+
+    /// Medición (idea 17): cuánto tarda una captura de 200×50 llena de color, que hoy se hace con el
+    /// emulador bloqueado. `cargo test -p kuntur-term --release -- --ignored medir_captura --nocapture`.
+    #[test]
+    #[ignore = "medición, no prueba"]
+    fn medir_captura() {
+        let pal = Palette::dark();
+        let mut emu = Emulator::new(GridSize::new(200, 50));
+        for i in 0..2000u32 {
+            let line = format!(
+                "\x1b[38;2;{};{};{}m{i:05} \x1b[1;34mruta/al/archivo.rs\x1b[0m:{i} \x1b[42m ok \x1b[0m revisión ✓ 文件 {}\r\n",
+                i % 256,
+                (i * 7) % 256,
+                (i * 13) % 256,
+                "x".repeat((i % 120) as usize)
+            );
+            emu.feed(line.as_bytes());
+        }
+        let n = 2000u32;
+        let t = std::time::Instant::now();
+        let mut sum = 0usize;
+        for _ in 0..n {
+            sum += Screen::capture(&emu, &pal).cells.len();
+        }
+        let per = t.elapsed().as_secs_f64() * 1e6 / f64::from(n);
+        println!("captura 200x50 completa: {per:.1} µs por cuadro ({sum})");
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            let lines = (0..50).map(|r| Some(emu.top_abs_line() + r)).collect();
+            sum += RawScreen::copy(&emu, lines).rows.len();
+        }
+        let per = t.elapsed().as_secs_f64() * 1e6 / f64::from(n);
+        println!("  de eso, con el emulador bloqueado (copia): {per:.1} µs ({sum})");
+    }
 
     #[test]
     fn captura_texto_colores_y_cursor() {

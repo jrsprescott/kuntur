@@ -424,6 +424,11 @@ impl TerminalView {
         self.pane.cwd()
     }
 
+    /// Lo que se ve y el historial reciente, para mostrarlo al reabrir (idea 20).
+    pub fn saved_text(&self) -> Option<String> {
+        self.pane.saved_text()
+    }
+
     /// Tiempo desde la última salida del programa.
     pub fn last_output_age(&self) -> std::time::Duration {
         self.pane.last_output_age()

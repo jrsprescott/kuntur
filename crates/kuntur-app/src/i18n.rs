@@ -421,6 +421,9 @@ texts! {
     CtrlTabRecent => "Ctrl+Tab por uso reciente", "Ctrl+Tab by recent use";
     CtrlTabRecentHint => "Apagado: Ctrl+Tab sigue el orden de las pestañas", "Off: Ctrl+Tab follows the tab order";
     ConfirmClose => "Avisar antes de cerrar", "Ask before closing";
+    RestoreScreen => "Restaurar lo que se veía", "Restore what was on screen";
+    RestoreScreenHint => "Al cerrar Kuntur guarda el texto de cada terminal (en tu carpeta de Kuntur) y lo muestra atenuado al reabrir la sesión", "When Kuntur closes it saves each terminal's text (in your Kuntur folder) and shows it dimmed when the session reopens";
+    RestoredScreen => "sesión anterior", "previous session";
     ConfirmCloseHint => "Si un agente o un programa sigue en marcha en la pestaña o la ventana", "When an agent or a program is still running in the tab or window";
     SwitcherTitle => "Sesiones recientes", "Recent sessions";
     SwitcherHint => "Tab · Shift+Tab · suelta Ctrl para ir · Esc", "Tab · Shift+Tab · release Ctrl to go · Esc";

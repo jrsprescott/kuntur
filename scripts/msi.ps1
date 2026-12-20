@@ -46,6 +46,41 @@ function Invoke-Sign([string[]]$Files) {
     "Firmados: $($Files | ForEach-Object { Split-Path $_ -Leaf })"
 }
 
+# Idea 18 (0.7.2): ConPTY de Microsoft junto a kuntur.exe (portable-pty prefiere un conpty.dll al lado
+# del programa): la terminal se comporta igual en Windows 10 y 11. Paquete NuGet fijado por versión y
+# SHA-256; se exige además la firma Authenticode válida de Microsoft en los dos binarios.
+$ConPtyVersion = '1.25.261109001'
+$ConPtySha256 = '3D77F535DF848E44225C2A8912AC844FECB23F3057732B639F3034B587496F09'
+function Copy-ConPty([string]$Dest) {
+    $cache = Join-Path $root "target\conpty\$ConPtyVersion"
+    $pkg = Join-Path $cache 'conpty.nupkg'
+    New-Item -ItemType Directory -Force $cache | Out-Null
+    if (-not (Test-Path $pkg) -or (Get-FileHash $pkg -Algorithm SHA256).Hash -ne $ConPtySha256) {
+        $url = "https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/$ConPtyVersion/microsoft.windows.console.conpty.$ConPtyVersion.nupkg"
+        Invoke-WebRequest -Uri $url -OutFile $pkg -UseBasicParsing
+    }
+    if ((Get-FileHash $pkg -Algorithm SHA256).Hash -ne $ConPtySha256) { throw 'El paquete de ConPTY no coincide con el SHA-256 fijado: no se arma el MSI.' }
+    $unzip = Join-Path $cache 'x'
+    if (Test-Path $unzip) { Remove-Item -Recurse -Force $unzip }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($pkg, $unzip)
+    $files = @(
+        @{ From = 'runtimes\win-x64\native\conpty.dll'; To = 'conpty.dll' },
+        @{ From = 'build\native\runtimes\x64\OpenConsole.exe'; To = 'x64\OpenConsole.exe' }
+    )
+    foreach ($f in $files) {
+        $src = Join-Path $unzip $f.From
+        $sig = Get-AuthenticodeSignature $src
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,') {
+            throw "$($f.To) no tiene una firma válida de Microsoft: no se arma el MSI."
+        }
+        $dst = Join-Path $Dest $f.To
+        New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+        Copy-Item $src $dst -Force
+    }
+    "ConPTY $ConPtyVersion verificado (SHA-256 y firma de Microsoft)."
+}
+
 if ($Sign) {
     $CertThumbprint = ($CertThumbprint -replace '[^0-9A-Fa-f]', '')
     if ($CertThumbprint.Length -ne 40) { throw '-Sign necesita -CertThumbprint (40 dígitos hexadecimales) o KUNTUR_CERT_THUMBPRINT.' }
@@ -84,6 +119,7 @@ try {
         }
     }
     'Binarios revisados: sin rutas ni nombre de usuario de esta PC.'
+    Copy-ConPty $release
     if ($Sign) {
         Invoke-Sign @((Join-Path $release 'kuntur.exe'), (Join-Path $release 'kuntur-hook.exe'), (Join-Path $release 'kuntur-tmux.exe'))
     }
