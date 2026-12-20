@@ -4,7 +4,7 @@ members = ["crates/*"]
 # spikes/ quedan fuera: cada prueba técnica compila aparte.
 
 [workspace.package]
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.90"
 publish = false
@@ -28,7 +28,7 @@ serde_json = "1"
 zstd = "0.14"
 rusqlite = { version = "0.43", features = ["bundled"] }
 jiff = "1"
-sysinfo = "0.40"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] } # solo procesos (0.7.0)
 # F8 (kuntur-preview: recarga automática y diff)
 notify = "9"
 similar = "2"

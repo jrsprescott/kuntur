@@ -26,6 +26,10 @@ pub const HOOK_EVENTS: &[(&str, bool)] = &[
     ("StopFailure", false),
     ("Interrupt", false),
     ("PostModelSwitch", false),
+    // 0.7.0: compactado del contexto y tareas.
+    ("PostCompact", false),
+    ("TaskCreated", false),
+    ("TaskCompleted", false),
 ];
 
 /// Segundos máximos que Claude Code espera al gancho (tarda milisegundos).
@@ -213,6 +217,86 @@ pub fn plan(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, Stri
     })
 }
 
+/// Eventos de Codex que usa Kuntur (`~/.codex/hooks.json`, 0.7.0). Nombres de
+/// <https://developers.openai.com/codex/hooks>; el stdin es como el de Claude Code.
+pub const CODEX_EVENTS: &[&str] = &[
+    "SessionStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "PermissionRequest",
+    "Stop",
+    "SubagentStart",
+    "SubagentStop",
+    "PostCompact",
+    "Interrupt",
+    "SessionEnd",
+];
+
+/// Argumento con el que Codex llama al gancho: así el evento queda a nombre de Codex.
+pub const CODEX_ARG: &str = "codex";
+
+/// Codex corta `SessionEnd` e `Interrupt` a 3 s como máximo.
+fn codex_timeout(event: &str) -> u64 {
+    match event {
+        "SessionEnd" | "Interrupt" => 3,
+        e => timeout_for(e),
+    }
+}
+
+/// Plan para `hooks.json` de Codex: lo mismo que [`plan`] pero sin `matcher` (Codex lo toma como
+/// expresión regular; sin él, el grupo vale para todas las herramientas) y sin línea de estado.
+pub fn plan_codex(existing: Option<&str>, hook_exe: &Path) -> Result<InstallPlan, String> {
+    let mut root: Map<String, Value> = match existing.map(|t| t.trim_start_matches('\u{feff}').trim()) {
+        None | Some("") => Map::new(),
+        Some(text) => match serde_json::from_str::<Value>(text) {
+            Ok(Value::Object(m)) => m,
+            Ok(_) => return Err("hooks.json no es un objeto JSON".into()),
+            Err(e) => return Err(format!("hooks.json no es JSON válido: {e}")),
+        },
+    };
+    let command = command_for(hook_exe, Some(CODEX_ARG));
+    let mut preview_hooks = Map::new();
+    let mut added_events = Vec::new();
+    let mut updated_events = Vec::new();
+    let hooks = root.entry("hooks").or_insert_with(|| Value::Object(Map::new()));
+    let Some(hooks) = hooks.as_object_mut() else {
+        return Err("\"hooks\" de hooks.json no es un objeto".into());
+    };
+    for &event in CODEX_EVENTS {
+        let groups = hooks.entry(event).or_insert_with(|| Value::Array(Vec::new()));
+        if has_kuntur_hook(groups) {
+            if event == "PreToolUse" && raise_timeout(groups, codex_timeout(event)) {
+                updated_events.push(event.to_string());
+            }
+            continue;
+        }
+        let Some(list) = groups.as_array_mut() else {
+            return Err(format!("\"hooks.{event}\" de hooks.json no es una lista"));
+        };
+        let group = json!({ "hooks": [{ "type": "command", "command": command, "timeout": codex_timeout(event) }] });
+        list.push(group.clone());
+        preview_hooks.insert(event.into(), Value::Array(vec![group]));
+        added_events.push(event.to_string());
+    }
+    let mut new_text = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
+    new_text.push('\n');
+    let preview = if preview_hooks.is_empty() {
+        String::new()
+    } else {
+        serde_json::to_string_pretty(&json!({ "hooks": preview_hooks })).map_err(|e| e.to_string())?
+    };
+    Ok(InstallPlan {
+        added_events,
+        updated_events,
+        // Codex no tiene línea de estado para programas externos.
+        statusline: StatusLineChange::AlreadyKuntur,
+        command,
+        preview,
+        new_text,
+    })
+}
+
 /// Ruta de la copia de seguridad: `settings.json.kuntur-<sello>.bak` junto al archivo.
 pub fn backup_path(settings: &Path, stamp: &str) -> PathBuf {
     let name = settings
@@ -246,6 +330,25 @@ mod tests {
 
     fn exe() -> PathBuf {
         PathBuf::from(r"C:\Programas\Kuntur\kuntur-hook.exe")
+    }
+
+    #[test]
+    fn codex_agrega_sus_eventos_sin_matcher_y_respeta_lo_existente() {
+        let existing = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"notificar.exe"}]}]}}"#;
+        let p = plan_codex(Some(existing), &exe()).unwrap();
+        assert_eq!(p.added_events.len(), CODEX_EVENTS.len());
+        assert!(p.changes());
+        let v: Value = serde_json::from_str(&p.new_text).unwrap();
+        let stop = v["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 2, "el gancho del usuario se conserva");
+        assert_eq!(stop[0]["hooks"][0]["command"], "notificar.exe");
+        let ours = &v["hooks"]["PreToolUse"][0];
+        assert!(ours.get("matcher").is_none());
+        assert_eq!(ours["hooks"][0]["command"], "C:/Programas/Kuntur/kuntur-hook.exe codex");
+        assert_eq!(v["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3);
+        // Segunda vez: nada que hacer.
+        let again = plan_codex(Some(&p.new_text), &exe()).unwrap();
+        assert!(!again.changes());
     }
 
     #[test]

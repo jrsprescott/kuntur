@@ -50,6 +50,12 @@ pub enum EventKind {
     Interrupt,
     /// Cambió el modelo (`PostModelSwitch`).
     ModelSwitch,
+    /// Se compactó el contexto (`PostCompact`, 0.7.0): el % de contexto anterior ya no vale.
+    Compacted,
+    /// Se creó una tarea (`TaskCreated`; `detail` = su id).
+    TaskCreated,
+    /// Se completó una tarea (`TaskCompleted`; `detail` = su id).
+    TaskCompleted,
 }
 
 /// Límites de uso de Claude que llegan por la línea de estado.
@@ -309,12 +315,18 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
         "StopFailure" => EventKind::StopFailure,
         "Interrupt" => EventKind::Interrupt,
         "PostModelSwitch" => EventKind::ModelSwitch,
+        "PostCompact" => EventKind::Compacted,
+        "TaskCreated" => EventKind::TaskCreated,
+        "TaskCompleted" => EventKind::TaskCompleted,
         _ => return None,
     };
     let tool = text(input, "tool_name");
-    let detail = tool
-        .as_deref()
-        .and_then(|t| tool_detail(t, input.get("tool_input").unwrap_or(&Value::Null)));
+    let detail = if matches!(kind, EventKind::TaskCreated | EventKind::TaskCompleted) {
+        text(input, "task_id").map(|id| clip(&id, MAX_DETAIL))
+    } else {
+        tool.as_deref()
+            .and_then(|t| tool_detail(t, input.get("tool_input").unwrap_or(&Value::Null)))
+    };
     let message = match kind {
         EventKind::Stop => text(input, "last_assistant_message").map(|m| clip(&m, MAX_MESSAGE)),
         EventKind::Notification => text(input, "message").map(|m| clip(&m, MAX_DETAIL)),
@@ -470,6 +482,14 @@ mod tests {
         );
         let e = from_claude(&json!({"hook_event_name": "Interrupt", "source": "user"}), "k").unwrap();
         assert_eq!(e.kind, EventKind::Interrupt);
+        let e = from_claude(
+            &json!({"hook_event_name": "TaskCompleted", "task_id": "t7", "task_subject": "x"}),
+            "k",
+        )
+        .unwrap();
+        assert_eq!((e.kind, e.detail.as_deref()), (EventKind::TaskCompleted, Some("t7")));
+        let e = from_claude(&json!({"hook_event_name": "PostCompact", "trigger": "auto"}), "k").unwrap();
+        assert_eq!(e.kind, EventKind::Compacted);
         // Sin límites, pero con modelo y contexto: igual hay evento.
         let s = from_statusline(
             &json!({"model": {"display_name": "Opus"}, "context_window": {"used_percentage": 23.5}}),

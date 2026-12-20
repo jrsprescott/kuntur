@@ -9,6 +9,10 @@ pub enum AgentKind {
     OpenCode,
     Qwen,
     Gemini,
+    /// GitHub Copilot CLI (0.7.0).
+    Copilot,
+    /// Factory Droid (0.7.0).
+    Droid,
     Other,
 }
 
@@ -21,6 +25,8 @@ impl AgentKind {
             AgentKind::OpenCode => "OpenCode",
             AgentKind::Qwen => "Qwen Code",
             AgentKind::Gemini => "Gemini CLI",
+            AgentKind::Copilot => "Copilot CLI",
+            AgentKind::Droid => "Factory Droid",
             AgentKind::Other => "Otro",
         }
     }

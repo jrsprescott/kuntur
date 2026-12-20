@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, params};
 
-use crate::{AgentKind, Cost, UsageRecord, claude, codex, opencode};
+use crate::{AgentKind, Cost, UsageRecord, claude, codex, opencode, others};
 
 const SCHEMA_VERSION: i32 = 1;
 
@@ -26,6 +26,11 @@ pub struct Sources {
     pub claude_root: PathBuf,
     pub codex_root: PathBuf,
     pub opencode_db: PathBuf,
+    /// 0.7.0: `~/.gemini/tmp`, `~/.qwen`, `~/.copilot/session-state` y `~/.factory/sessions`.
+    pub gemini_root: PathBuf,
+    pub qwen_dir: PathBuf,
+    pub copilot_root: PathBuf,
+    pub droid_root: PathBuf,
 }
 
 impl Sources {
@@ -35,6 +40,10 @@ impl Sources {
             claude_root: home.join(".claude").join("projects"),
             codex_root: home.join(".codex").join("sessions"),
             opencode_db: home.join(".local").join("share").join("opencode").join("opencode.db"),
+            gemini_root: home.join(".gemini").join("tmp"),
+            qwen_dir: home.join(".qwen"),
+            copilot_root: home.join(".copilot").join("session-state"),
+            droid_root: home.join(".factory").join("sessions"),
         }
     }
 }
@@ -55,6 +64,10 @@ enum Kind {
     Claude,
     Codex,
     OpenCode,
+    Gemini,
+    Qwen,
+    Copilot,
+    Droid,
 }
 
 struct Unit {
@@ -118,6 +131,11 @@ impl UsageStore {
     pub fn import(&mut self, sources: &Sources) -> rusqlite::Result<ImportStats> {
         let units = units(sources);
         let codex_titles = codex::titles(&sources.codex_root);
+        let gemini_projects = sources
+            .gemini_root
+            .parent()
+            .map(others::gemini_projects)
+            .unwrap_or_default();
         let known: HashMap<String, String> = {
             let mut stmt = self.con.prepare("SELECT path, fingerprint FROM files")?;
             let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
@@ -140,6 +158,13 @@ impl UsageStore {
                 Kind::Claude => claude::read_file(&sources.claude_root, &unit.path),
                 Kind::Codex => codex::read_file(&unit.path, &codex_titles),
                 Kind::OpenCode => opencode::read_db(&unit.path),
+                Kind::Gemini => {
+                    let project = others::gemini_project(&sources.gemini_root, &unit.path, &gemini_projects);
+                    others::gemini_read_file(&unit.path, project.as_deref())
+                }
+                Kind::Qwen => others::qwen_read_file(&unit.path),
+                Kind::Copilot => others::copilot_read_file(&unit.path),
+                Kind::Droid => others::droid_read_file(&unit.path),
             };
             tx.execute("DELETE FROM records WHERE file = ?1", [&path])?;
             {
@@ -265,6 +290,24 @@ fn units(s: &Sources) -> Vec<Unit> {
             kind: Kind::OpenCode,
         });
     }
+    // 0.7.0: más agentes.
+    let more = [
+        (others::gemini_files(&s.gemini_root), Kind::Gemini),
+        (others::qwen_files(&s.qwen_dir), Kind::Qwen),
+        (others::copilot_files(&s.copilot_root), Kind::Copilot),
+        (others::droid_files(&s.droid_root), Kind::Droid),
+    ];
+    for (paths, kind) in more {
+        for path in paths {
+            if let Some(fingerprint) = fingerprint(&path) {
+                out.push(Unit {
+                    path,
+                    fingerprint,
+                    kind,
+                });
+            }
+        }
+    }
     out
 }
 
@@ -289,6 +332,8 @@ fn agent_code(kind: AgentKind) -> i64 {
         AgentKind::OpenCode => 3,
         AgentKind::Qwen => 4,
         AgentKind::Gemini => 5,
+        AgentKind::Copilot => 6,
+        AgentKind::Droid => 7,
         AgentKind::Other => 0,
     }
 }
@@ -300,6 +345,8 @@ fn agent_from_code(code: i64) -> AgentKind {
         3 => AgentKind::OpenCode,
         4 => AgentKind::Qwen,
         5 => AgentKind::Gemini,
+        6 => AgentKind::Copilot,
+        7 => AgentKind::Droid,
         _ => AgentKind::Other,
     }
 }

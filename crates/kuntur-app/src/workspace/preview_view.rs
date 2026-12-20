@@ -26,8 +26,11 @@ use crate::terminal_view::LinkEvent;
 
 mod checks;
 mod editor;
+mod md_image;
 mod reading;
+mod remote;
 mod secret_mask;
+mod table_view;
 mod versions;
 pub(super) use versions::prune_history;
 
@@ -216,6 +219,8 @@ struct PreviewTab {
     src_scroll: UniformListScrollHandle,
     /// Línea recordada (desde 0) a la que ir cuando termine de leerse.
     scroll_to: Option<u32>,
+    /// Vista de tabla (CSV / `.env`, `table_view.rs`).
+    table: Option<table_view::TableView>,
 }
 
 impl PreviewTab {
@@ -318,6 +323,8 @@ pub(super) struct PreviewState {
     restore: HashMap<u64, kuntur_preview::backup::Backup>,
     /// Línea donde se dejó cada archivo (`reading.rs`; se lee la primera vez que hace falta).
     positions: Option<kuntur_preview::positions::Positions>,
+    /// Copias locales de archivos remotos (SFTP, `remote.rs`): copia → archivo del servidor.
+    remote: HashMap<PathBuf, remote::RemoteFile>,
 }
 
 impl PreviewState {
@@ -572,6 +579,7 @@ impl Workspace {
             md: None,
             src_scroll: UniformListScrollHandle::new(),
             scroll_to: remembered,
+            table: None,
         });
         self.preview.active = self.preview.tabs.len() - 1;
         self.start_load(id, window, cx);
@@ -710,6 +718,7 @@ impl Workspace {
             md: None,
             src_scroll: UniformListScrollHandle::new(),
             scroll_to: None,
+            table: None,
         });
         self.preview.active = self.preview.tabs.len() - 1;
         self.sync_web(window, cx);
@@ -787,6 +796,7 @@ impl Workspace {
             Err(e) => tab.state = TabState::Error(e),
         }
         self.sync_markdown(i, cx);
+        self.sync_table(i, first_load);
         if first_load {
             self.check_hygiene(id, cx);
             self.scroll_to_start(i, cx);
@@ -912,6 +922,7 @@ impl Workspace {
                 md: None,
                 src_scroll: UniformListScrollHandle::new(),
                 scroll_to: None,
+                table: None,
             });
             self.preview.active = self.preview.tabs.len() - 1;
             id
@@ -1413,7 +1424,10 @@ impl Workspace {
             TabSource::Page { url, .. } => return self.render_page_toolbar(url, cx),
             TabSource::Changes(wt) => return self.render_changes_toolbar(wt, tab.id, cx),
         };
-        let shown = kuntur_files::display_path(&path, self.home.as_deref());
+        // 0.7.0: la copia de un archivo remoto se muestra con su ruta del servidor.
+        let shown = self
+            .remote_shown(&path)
+            .unwrap_or_else(|| kuntur_files::display_path(&path, self.home.as_deref()));
         let textual = tab.kind.is_textual();
         let truncated = matches!(&tab.state, TabState::Ready { content: Content::Text(d) | Content::Markdown(d), .. } if d.truncated);
         let (accent, hover) = (c.accent, c.hover);
@@ -1466,6 +1480,7 @@ impl Workspace {
             })
             .children(diff_button)
             .children(self.render_md_toggle(tab, cx))
+            .children(self.render_table_toggle(tab, cx))
             .children(self.render_reveal_button(tab, cx))
             .children(self.render_history_button(tab, cx))
             .children(self.render_edit_controls(tab, cx))
@@ -1661,6 +1676,12 @@ impl Workspace {
                         .text_size(px(13.5))
                         .child(TextView::new(&md.state).selectable(true).scrollable(true).size_full())
                         .into_any_element()
+                }
+                Content::Text(_) | Content::Markdown(_) if tab.table.is_some() && !tab.diff_mode => {
+                    match &tab.table {
+                        Some(view) => self.render_table(tab, view, &c),
+                        None => message(String::new(), &c),
+                    }
                 }
                 Content::Text(_) | Content::Markdown(_) => self.render_text_lines(
                     tab.id,

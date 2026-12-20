@@ -6,6 +6,7 @@
 pub mod backup;
 pub mod diff;
 pub mod edit;
+pub mod format;
 pub mod highlight;
 pub mod history;
 pub mod kind;
@@ -16,6 +17,7 @@ pub mod office;
 pub mod page;
 pub mod positions;
 pub mod secrets;
+pub mod table;
 pub mod validate;
 pub mod watch;
 

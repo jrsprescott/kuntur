@@ -1,8 +1,23 @@
 # Estado del proyecto — nota de traspaso
 
-> Última actualización: 2026-12-19. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
+> Última actualización: 2026-12-20. Léela primero al retomar en otra PC (o pídele a Claude Code que la lea).
 
 ## Para retomar (2026-12-20)
+- **0.7.0** (rama `fase/0.7.0`): formatear al guardar (`kuntur_preview::format`), pegar imagen en Markdown,
+  editar por SFTP (`preview_view/remote.rs`: baja a `%TEMP%\kuntur\remoto`, sube al guardar, no pisa cambios del
+  servidor), vista de tabla CSV/TSV/`.env` (`kuntur_preview::table`, `preview_view/table_view.rs`), consumo de
+  Gemini CLI / Qwen Code / Copilot CLI / Factory Droid (`kuntur-usage/src/others.rs`, formatos verificados con
+  los lectores de ccusage), `kuntur-hook install-codex` e `install-claude`, eventos `PostCompact`/`TaskCreated`/
+  `TaskCompleted`, precios `gpt-6.3-astra`/`gpt-6.2-astra`/`gpt-6.2-sol`, `sysinfo` solo con procesos.
+  - Medido (Teros, 3 veces): reposo 1,56–1,87 % de un núcleo, 66 MB. El piso es el vsync de GPUI (redibuja en cada
+    cuadro), no de Kuntur.
+  - Sandbox: la prueba fallaba por el `whoami` de Git en el PATH y la salida no UTF-8; corregida (la integridad
+    baja sí funcionaba).
+  - **Pendiente:** ganchos de Gemini CLI y Antigravity (su stdin es camelCase y con otros eventos: falta un
+    traductor propio, verificado), lectores de Kimi y Amp, `TeammateIdle`; el SFTP no se probó contra un servidor
+    real. Ideas de rendimiento sin aplicar (medir antes): marquesina del título (80 ms con foco), perfil `dist`
+    con `codegen-units=1`, quitar `sha2 0.10` de `kuntur-update`, `notify` 9→8. Fase C (libghostty-vt) espera el
+    permiso para instalar Zig.
 - **0.6.0** (rama `fase/0.6.0`), fases A (editor) y B (agentes): secretos tapados y aviso de `.gitignore`,
   historial local de versiones, «Comparar» por bloques en el conflicto, marca del agente y líneas cambiadas,
   Markdown formato/código (Ctrl+Shift+K), posición recordada, «Preguntar al agente» (`@ruta#Lx-y`), errores de
