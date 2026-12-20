@@ -185,6 +185,20 @@ const BUILTINS: &[Builtin] = &[
         ide: false,
         native_image_paste: false,
     },
+    // Antigravity CLI (Google, 0.6.0): el agente de terminal `agy`, que reemplazó a Gemini CLI en
+    // el plan gratuito. Distinto del IDE Antigravity (más abajo).
+    Builtin {
+        id: "agy",
+        name: "Antigravity CLI",
+        command: "agy",
+        args: &[],
+        script_names: &["agy"],
+        color: 0x34A853,
+        letter: 'Y',
+        usage: None,
+        ide: false,
+        native_image_paste: false,
+    },
     // Kimi CLI (Moonshot AI): se instala como herramienta de Python (`kimi.exe`).
     Builtin {
         id: "kimi",
@@ -566,11 +580,14 @@ mod tests {
                 "opencode",
                 "qwen",
                 "gemini",
+                "agy",
                 "kimi",
                 "deepseek",
                 "antigravity"
             ]
         );
+        // La CLI de Antigravity es un agente de terminal, no el IDE.
+        assert!(!c.get("agy").unwrap().ide);
         for a in c.agents() {
             assert!(a.letter.is_ascii_uppercase(), "{}", a.id);
             assert!(!a.extra);

@@ -5,7 +5,7 @@
 //! en `crate::palette_actions`.
 
 use super::*;
-use crate::command_palette::{PaletteEntry, PaletteFolder, PaletteSession};
+use crate::command_palette::{PaletteEntry, PaletteFile, PaletteFolder, PaletteSession};
 use crate::i18n::{T, t};
 use crate::palette_actions::{self, ItemAction, ItemKind, Keys};
 
@@ -19,6 +19,7 @@ enum Picked {
     Action(PaletteAction, String),
     Session(u64, Option<String>),
     Folder(String),
+    File(String),
     Template(usize),
 }
 
@@ -28,6 +29,7 @@ impl Picked {
             PaletteEntry::Recent(r) => Picked::Recent(r.command.clone()),
             PaletteEntry::Session(s) => Picked::Session(s.id, s.dir.clone()),
             PaletteEntry::Folder(f) => Picked::Folder(f.path.clone()),
+            PaletteEntry::File(f) => Picked::File(f.path.clone()),
             PaletteEntry::Action(i) => match i.action {
                 PaletteAction::OpenTemplate(n) => Picked::Template(n),
                 a => Picked::Action(a, i.label.to_string()),
@@ -66,8 +68,22 @@ impl Workspace {
                 favorite: favorites.iter().any(|f| crate::sidebar::same_folder(f, path)),
             }))
             .collect();
-        p.with_sessions(sessions)
-            .with_folders(folders)
+        let files = self
+            .palette_files
+            .as_ref()
+            .filter(|(root, _, _)| self.active_cwd(cx).is_some_and(|c| c == *root))
+            .map(|(root, _, list)| {
+                list.iter()
+                    .map(|rel| PaletteFile {
+                        rel: rel.clone(),
+                        path: root.join(rel).to_string_lossy().into_owned(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut p = p.with_sessions(sessions);
+        p.files = files;
+        p.with_folders(folders)
             .with_templates(&self.template_names(), t(T::TemplatePalette))
             .with_isolated(self.sandbox_palette_names().as_deref())
     }
@@ -165,7 +181,7 @@ impl Workspace {
                     view.read(cx).send_line(command, Duration::from_millis(1_500));
                 }
             }
-            (Picked::Recent(text) | Picked::Action(_, text) | Picked::Folder(text), A::Copy) => {
+            (Picked::Recent(text) | Picked::Action(_, text) | Picked::Folder(text) | Picked::File(text), A::Copy) => {
                 self.palette_copy(text, kind, window, cx);
             }
             (Picked::Session(_, Some(dir)), A::Copy) => self.palette_copy(dir, kind, window, cx),
@@ -194,6 +210,14 @@ impl Workspace {
             (Picked::Folder(path), A::Open) => {
                 self.close_palette(window, cx);
                 self.open_folder(&path, window, cx);
+            }
+            (Picked::File(path), A::Open) => {
+                self.close_palette(window, cx);
+                self.open_from_files(PathBuf::from(path), true, window, cx);
+            }
+            (Picked::File(path), A::Reveal) => {
+                self.close_palette(window, cx);
+                cx.reveal_path(Path::new(&path));
             }
             (Picked::Folder(path), A::OpenInNewTab) => {
                 self.close_palette(window, cx);
@@ -237,7 +261,7 @@ impl Workspace {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         let what = match kind {
             ItemKind::Recent => t(T::ToastCommandCopied),
-            ItemKind::Session | ItemKind::Folder => t(T::NoticePathCopied),
+            ItemKind::Session | ItemKind::Folder | ItemKind::File => t(T::NoticePathCopied),
             ItemKind::Action | ItemKind::Template => t(T::PaletteCopied),
         };
         self.show_notice(what, cx);
@@ -266,7 +290,7 @@ impl Workspace {
             Picked::Recent(command) => command.lines().next().unwrap_or_default().to_string(),
             Picked::Action(_, label) => label.clone(),
             Picked::Session(id, _) => self.tab_label(*id, cx),
-            Picked::Folder(path) => path.clone(),
+            Picked::Folder(path) | Picked::File(path) => path.clone(),
             Picked::Template(n) => self
                 .settings
                 .plantillas
@@ -392,6 +416,69 @@ impl Workspace {
     }
 
     /// Fila de una carpeta en la paleta: ícono (estrella si es favorita), nombre y ruta.
+    /// Lee (en segundo plano) los archivos de la carpeta de la sesión activa para la paleta; se
+    /// reusan durante 30 s.
+    pub(super) fn refresh_palette_files(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.active_cwd(cx) else {
+            return;
+        };
+        let fresh = self
+            .palette_files
+            .as_ref()
+            .is_some_and(|(r, at, _)| *r == root && at.elapsed() < std::time::Duration::from_secs(30));
+        if fresh {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let dir = root.clone();
+            let list = cx
+                .background_executor()
+                .spawn(async move { crate::git_status::project_files(&dir) })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                w.palette_files = Some((root.clone(), std::time::Instant::now(), std::rc::Rc::from(list)));
+                // La paleta abierta los recibe al llegar.
+                let files: Vec<PaletteFile> = w
+                    .palette_files
+                    .as_ref()
+                    .map(|(r, _, l)| {
+                        l.iter()
+                            .map(|rel| PaletteFile {
+                                rel: rel.clone(),
+                                path: r.join(rel).to_string_lossy().into_owned(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if let Some(p) = w.palette.as_mut() {
+                    p.files = files;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn palette_file_row(
+        &self,
+        index: usize,
+        f: &PaletteFile,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let path = std::path::PathBuf::from(&f.path);
+        let (name, dir) = match f.rel.rsplit_once('/') {
+            Some((dir, name)) => (name.to_owned(), Some(dir.to_owned())),
+            None => (f.rel.clone(), None),
+        };
+        self.palette_found_row(("palette-file", index).into(), IconName::FileText, name, dir, selected)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.close_palette(window, cx);
+                this.open_from_files(path.clone(), true, window, cx);
+            }))
+            .into_any_element()
+    }
+
     pub(super) fn palette_folder_row(
         &self,
         index: usize,

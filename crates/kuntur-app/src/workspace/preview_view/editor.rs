@@ -24,7 +24,7 @@ use std::ops::Range;
 
 use gpui_kit::component::input::{
     Editor, EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputEvent, InputHighlighter, Position, Redo,
-    Rope, TabSize, Undo,
+    Rope, RopeExt as _, TabSize, Undo,
 };
 use kuntur_preview::backup::{self, Backup};
 use kuntur_preview::edit::{EditDoc, EditError, FileStamp, SaveError, TextFormat};
@@ -56,23 +56,37 @@ pub(in crate::workspace) fn backup_dir() -> PathBuf {
 }
 
 /// Editor abierto en una pestaña.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "estados independientes: cambios sin guardar, conflicto, guardando y autoguardado"
+)]
 pub(super) struct TabEditor {
-    state: Entity<EditorState>,
+    pub(super) state: Entity<EditorState>,
     /// Texto en el disco la última vez que se leyó o guardó (con `\n`).
-    base: String,
-    format: TextFormat,
+    pub(super) base: String,
+    pub(super) format: TextFormat,
     /// Hay cambios sin guardar.
     pub(super) dirty: bool,
     /// El archivo cambió en el disco mientras había cambios sin guardar.
-    conflict: bool,
+    pub(super) conflict: bool,
     saving: bool,
     /// Fecha y tamaño del archivo al leerlo o guardarlo (`None`: no comprobar en el próximo
     /// guardado, tras «Mantener la mía»).
-    stamp: Option<FileStamp>,
+    pub(super) stamp: Option<FileStamp>,
     /// Lenguaje con que se colorea (para la barra).
     lang: Option<&'static str>,
     /// Respaldo pendiente (se reemplaza en cada tecla).
     _backup: Option<Task<()>>,
+    /// Autoguardado pendiente (con «Tras una pausa»; se reemplaza en cada tecla).
+    _autosave: Option<Task<()>>,
+    /// El guardado en curso es automático (sin aviso; el historial guarda una versión cada 5 min).
+    autosaving: bool,
+    /// Revisión de sintaxis pendiente (JSON, TOML, YAML; `checks.rs`).
+    pub(super) check: Option<Task<()>>,
+    /// Primer error de sintaxis encontrado.
+    pub(super) problem: Option<kuntur_preview::validate::Problem>,
+    /// Secretos tapados (solo en archivos de secretos o con tokens; `secret_mask.rs`).
+    pub(super) mask: Option<super::secret_mask::Mask>,
     _changes: Subscription,
 }
 
@@ -302,7 +316,7 @@ impl Workspace {
         .detach();
     }
 
-    fn install_editor(
+    pub(super) fn install_editor(
         &mut self,
         id: u64,
         result: Result<EditDoc, EditError>,
@@ -325,7 +339,15 @@ impl Workspace {
         }
         let first_line = doc.text.lines().next().unwrap_or_default();
         let lang = tab.file().and_then(|p| Lang::for_path(p, first_line));
-        let line = tab.line;
+        // Sin línea pedida: donde se estaba leyendo, o la recordada.
+        let shown = u32::try_from(super::reading::top_line(&tab.src_scroll)).unwrap_or(0);
+        let remembered = match (tab.line, tab.file().map(Path::to_path_buf)) {
+            (None, _) if shown > 0 => Some(shown + 1),
+            (None, Some(p)) => self.remembered_line(&p).map(|l| l + 1),
+            _ => None,
+        };
+        let tab = &self.preview.tabs[i];
+        let line = tab.line.or(remembered);
         // Recuperado de un respaldo: el texto sin guardar va encima del que hay en disco.
         let restored = self.preview.restore.remove(&id);
         let initial = restored.as_ref().map_or_else(|| doc.text.clone(), |b| b.text.clone());
@@ -345,21 +367,38 @@ impl Workspace {
             }
             s
         });
-        let changes = cx.subscribe_in(&state, window, move |this, _, ev: &InputEvent, _, cx| {
-            if matches!(ev, InputEvent::Change) {
-                this.editor_changed(id, cx);
+        let changes = cx.subscribe_in(&state, window, move |this, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::Change => this.editor_changed(id, window, cx),
+            InputEvent::Blur if this.settings.editor.autosave == kuntur_config::AutoSave::OnBlur => {
+                this.autosave(id, window, cx);
             }
+            _ => {}
         });
         state.update(cx, |s, cx| match line {
             Some(l) if l > 1 => s.set_cursor_position(Position::new(l - 1, 0), window, cx),
             _ => s.focus(window, cx),
         });
+        let secrets = tab
+            .file()
+            .map(|p| super::secret_mask::secret_ranges(p, &initial))
+            .unwrap_or_default();
+        let watch = !secrets.is_empty() || tab.file().is_some_and(kuntur_preview::secrets::is_secret_file);
+        let mask = watch.then(|| super::secret_mask::Mask::install(id, &state, secrets, cx));
         let dirty = initial != doc.text;
         // El archivo cambió en el disco desde el respaldo: mostrar el conflicto.
         let conflict = dirty
             && restored
                 .as_ref()
                 .is_some_and(|b| b.stamp.is_some() && b.stamp != doc.stamp);
+        if let Some(path) = self.preview.tabs[i].file() {
+            super::versions::record_version(
+                path.to_path_buf(),
+                doc.text.clone(),
+                kuntur_preview::history::Origin::Original,
+                Duration::ZERO,
+                cx,
+            );
+        }
         let tab = &mut self.preview.tabs[i];
         tab.diff_mode = false;
         if dirty {
@@ -375,8 +414,15 @@ impl Workspace {
             stamp: doc.stamp,
             lang: lang.map(Lang::name),
             _backup: None,
+            _autosave: None,
+            autosaving: false,
+            check: None,
+            problem: None,
+            mask,
             _changes: changes,
         });
+        self.apply_mask(id, cx);
+        self.schedule_check(id, false, cx);
         if restored.is_some() && !dirty {
             self.remove_backup(id, cx);
         }
@@ -385,7 +431,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn editor_changed(&mut self, id: u64, cx: &mut Context<Self>) {
+    fn editor_changed(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.tab_index(id) else {
             return;
         };
@@ -394,6 +440,7 @@ impl Workspace {
             return;
         };
         let dirty = ed.state.read(cx).value().as_ref() != ed.base;
+        let masked = ed.mask.is_some();
         if dirty != ed.dirty {
             ed.dirty = dirty;
             tab.transient = false;
@@ -401,9 +448,43 @@ impl Workspace {
         }
         if dirty {
             self.schedule_backup(id, cx);
+            if self.settings.editor.autosave == kuntur_config::AutoSave::AfterDelay {
+                self.schedule_autosave(id, window, cx);
+            }
         } else {
             self.remove_backup(id, cx);
         }
+        if masked {
+            self.schedule_mask_scan(id, cx);
+        }
+        self.schedule_check(id, true, cx);
+    }
+
+    // ── Autoguardado (0.6.0, apagado por defecto) ───────────────────────────
+
+    fn schedule_autosave(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let delay = Duration::from_secs(u64::from(self.settings.editor.autosave_secs.clamp(1, 60)));
+        let task = cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = this.update_in(cx, |w, window, cx| w.autosave(id, window, cx));
+        });
+        if let Some(ed) = self.tab_index(id).and_then(|i| self.preview.tabs[i].editor.as_mut()) {
+            ed._autosave = Some(task);
+        }
+    }
+
+    /// Guarda solo, si hay cambios y no hay conflicto con el disco (el guardado igual comprueba
+    /// que el archivo no haya cambiado: nunca pisa lo que escribió un agente).
+    fn autosave(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let pending = self.preview.pending.is_some_and(|p| p.id == id);
+        let Some(ed) = self.tab_index(id).and_then(|i| self.preview.tabs[i].editor.as_mut()) else {
+            return;
+        };
+        if !ed.dirty || ed.conflict || ed.saving || pending {
+            return;
+        }
+        ed.autosaving = true;
+        self.save_editor(id, None, window, cx);
     }
 
     // ── Respaldo de lo no guardado ──────────────────────────────────────────
@@ -487,6 +568,7 @@ impl Workspace {
             self.ask_unsaved(id, Then::StopEditing, cx);
             return;
         }
+        self.remember_position(i, cx);
         self.preview.tabs[i].editor = None;
         // La vista previa muestra lo último guardado.
         self.start_load(id, window, cx);
@@ -554,8 +636,22 @@ impl Workspace {
             return;
         };
         ed.saving = false;
+        let auto = std::mem::take(&mut ed.autosaving);
         match result {
             Ok(stamp) => {
+                if let Some(path) = self.preview.tabs[i].file() {
+                    super::versions::record_version(
+                        path.to_path_buf(),
+                        text.clone(),
+                        kuntur_preview::history::Origin::Mine,
+                        // El autoguardado no llena el historial: una versión cada 5 minutos.
+                        if auto { Duration::from_secs(300) } else { Duration::ZERO },
+                        cx,
+                    );
+                }
+                let Some(ed) = self.preview.tabs[i].editor.as_mut() else {
+                    return;
+                };
                 ed.dirty = ed.state.read(cx).value().as_ref() != text;
                 ed.base = text;
                 ed.conflict = false;
@@ -564,7 +660,9 @@ impl Workspace {
                 if clean {
                     self.remove_backup(id, cx);
                 }
-                self.show_toast(Toast::confirm(t(T::EditSaved)), cx);
+                if !auto {
+                    self.show_toast(Toast::confirm(t(T::EditSaved)), cx);
+                }
                 if clean && let Some(then) = then {
                     self.continue_after(id, then, window, cx);
                 }
@@ -646,13 +744,17 @@ impl Workspace {
                 };
                 match result {
                     Ok(doc) => {
+                        let old = std::mem::take(&mut ed.base);
                         ed.state.update(cx, |s, cx| s.set_value(doc.text.clone(), window, cx));
-                        ed.base = doc.text;
+                        ed.base.clone_from(&doc.text);
                         ed.format = doc.format;
                         ed.stamp = doc.stamp;
                         ed.dirty = false;
                         ed.conflict = false;
                         w.remove_backup(id, cx);
+                        if old != doc.text {
+                            w.note_disk_change(id, old, doc.text, cx);
+                        }
                     }
                     Err(e) => w.show_toast(Toast::confirm(format!("{}: {e}", t(T::EditOpenFailed))), cx),
                 }
@@ -780,10 +882,56 @@ impl Workspace {
         let id = tab.id;
         match (m.shift, ks.key.to_ascii_lowercase().as_str()) {
             (false, "s") => self.save_editor(id, None, window, cx),
+            // Copiar un valor tapado: no, sin «Mostrar valores» antes.
+            (false, "c" | "x") => return self.copy_blocked(id, cx),
+            // 0.6.0: las líneas elegidas van al editor de prompt (`@ruta#L10-24`).
+            (true, "g") => self.ask_agent_about(id, window, cx),
             (true, "z") => self.editor_history(id, true, window, cx),
             _ => return false,
         }
         true
+    }
+
+    /// «Preguntar al agente»: `@ruta#Lx-y` de la selección (o de la línea del cursor) al editor de
+    /// prompt de la sesión activa.
+    pub(super) fn ask_agent_about(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab_index(id).map(|i| &self.preview.tabs[i]) else {
+            return;
+        };
+        let (Some(path), Some(ed)) = (tab.file().map(Path::to_path_buf), tab.editor.as_ref()) else {
+            return;
+        };
+        let s = ed.state.read(cx);
+        let sel = s.selected_range();
+        let text = s.text();
+        let first = text.offset_to_position(sel.start).line + 1;
+        // Una selección que termina al comienzo de una línea no la incluye.
+        let end = text.offset_to_position(sel.end);
+        let last = if sel.end > sel.start && end.character == 0 {
+            end.line.max(first)
+        } else {
+            end.line + 1
+        };
+        let lines = if last > first {
+            format!("#L{first}-{last}")
+        } else {
+            format!("#L{first}")
+        };
+        self.add_to_prompt(
+            move |cwd| {
+                let shown = cwd
+                    .and_then(|c| path.strip_prefix(c).ok())
+                    .map_or_else(|| path.display().to_string(), |r| r.display().to_string());
+                let shown = if shown.contains(' ') {
+                    format!("\"{shown}\"")
+                } else {
+                    shown
+                };
+                format!("@{shown}{lines}")
+            },
+            window,
+            cx,
+        );
     }
 
     /// Prueba de humo (`KUNTUR_SMOKE_PREVIEW_EDITOR`): la primera pestaña pasa al editor y se le
@@ -861,6 +1009,7 @@ impl Workspace {
                 .items_center()
                 .flex_shrink_0()
                 .child(div().text_color(c.accent).child(status))
+                .children(self.render_problem(tab, cx))
                 .child(div().px(px(4.)).child(format))
                 .child(
                     icon_button("edit-undo", IconName::Undo2, &c, t(T::EditUndo))
@@ -871,6 +1020,10 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _, window, cx| this.editor_history(id, true, window, cx))),
                 )
                 .child(save)
+                .child(
+                    icon_button("edit-ask", IconName::MessageSquarePlus, &c, t(T::EditAskAgent))
+                        .on_click(cx.listener(move |this, _, window, cx| this.ask_agent_about(id, window, cx))),
+                )
                 .child(
                     icon_button("edit-done", IconName::Eye, &c, t(T::EditDone))
                         .on_click(cx.listener(move |this, _, window, cx| this.stop_editing(id, window, cx))),
@@ -928,6 +1081,10 @@ impl Workspace {
         }
         Some(
             banner(t(T::EditConflict).to_string())
+                .child(
+                    small_button("conflict-compare", t(T::MergeCompare), c.accent, &c)
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_merge(id, cx))),
+                )
                 .child(
                     small_button("conflict-disk", t(T::EditReloadDisk), c.text, &c)
                         .on_click(cx.listener(move |this, _, window, cx| this.reload_editor(id, window, cx))),

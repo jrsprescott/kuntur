@@ -262,7 +262,9 @@ pub fn save(path: &Path, text: &str, format: TextFormat, expected: Option<FileSt
     Ok(FileStamp::read(path)?)
 }
 
-/// Escribe por temporal + renombrado (o directo, si el renombrado no se puede).
+/// Escribe por temporal + reemplazo (o directo, si el reemplazo no se puede). En Windows el
+/// reemplazo es `ReplaceFileW`, que conserva los permisos, atributos y la fecha de creación del
+/// archivo original (un `rename` dejaría los de la carpeta).
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = temp_path(path);
     let atomic = (|| {
@@ -270,13 +272,57 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
-        std::fs::rename(&tmp, path)
+        replace(&tmp, path)
     })();
     if atomic.is_ok() {
         return Ok(());
     }
     let _ = std::fs::remove_file(&tmp);
     std::fs::write(path, bytes)
+}
+
+/// Pone `tmp` en lugar de `path`.
+#[cfg(windows)]
+fn replace(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Storage::FileSystem::{REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW};
+    if !path.exists() {
+        return std::fs::rename(tmp, path);
+    }
+    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
+    let (target, source) = (wide(path), wide(tmp));
+    // Un antivirus o el indexador pueden tener el archivo abierto un instante: se reintenta.
+    let mut last = std::io::Error::other("ReplaceFileW");
+    for attempt in 0..4 {
+        // SAFETY: las dos rutas son cadenas UTF-16 terminadas en 0 que viven durante la llamada; la
+        // copia de respaldo y los punteros reservados van nulos, como pide la documentación.
+        let ok = unsafe {
+            ReplaceFileW(
+                target.as_ptr(),
+                source.as_ptr(),
+                std::ptr::null(),
+                REPLACEFILE_IGNORE_MERGE_ERRORS,
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        };
+        if ok != 0 {
+            return Ok(());
+        }
+        last = std::io::Error::last_os_error();
+        // 5 = acceso denegado, 32 = en uso por otro proceso: vale la pena esperar.
+        if !matches!(last.raw_os_error(), Some(5 | 32)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40 * (attempt + 1)));
+    }
+    // Último intento con un renombrado común.
+    std::fs::rename(tmp, path).map_err(|_| last)
+}
+
+#[cfg(not(windows))]
+fn replace(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    std::fs::rename(tmp, path)
 }
 
 #[cfg(test)]
@@ -407,6 +453,30 @@ mod tests {
         let stamp = save(&path, "mío", d.format, None).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "mío");
         assert_eq!(Some(stamp), FileStamp::read(&path).ok());
+    }
+
+    /// Guardar conserva los atributos del archivo (aquí, «oculto» en Windows).
+    #[cfg(windows)]
+    #[test]
+    fn guardar_conserva_atributos() {
+        use std::os::windows::fs::MetadataExt as _;
+        const HIDDEN: u32 = 0x2;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("oculto.txt");
+        std::fs::write(&path, "uno").unwrap();
+        let st = std::process::Command::new("attrib")
+            .arg("+h")
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(st.success());
+        assert_ne!(std::fs::metadata(&path).unwrap().file_attributes() & HIDDEN, 0);
+        let d = read_for_edit(&path).unwrap();
+        save(&path, "dos", d.format, d.stamp).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "dos");
+        assert_ne!(std::fs::metadata(&path).unwrap().file_attributes() & HIDDEN, 0);
+        // No quedan temporales.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

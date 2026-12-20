@@ -71,6 +71,12 @@ pub struct PaneAgent {
     /// Segundos Unix del último cambio de estado.
     pub since: u64,
     last_ts: u64,
+    /// Modelo en uso (línea de estado o cambio de modelo; 0.6.0).
+    pub model: Option<String>,
+    /// Porcentaje del contexto usado, redondeado (línea de estado).
+    pub context_pct: Option<u8>,
+    /// El último turno terminó por un error de la API (`rate_limit`, `billing_error`…).
+    pub failure: Option<String>,
 }
 
 impl PaneAgent {
@@ -84,6 +90,9 @@ impl PaneAgent {
             suggestions: Vec::new(),
             since: now,
             last_ts: 0,
+            model: None,
+            context_pct: None,
+            failure: None,
         }
     }
 
@@ -180,8 +189,22 @@ impl ExactTracker {
 
     /// Aplica un evento de un hook. `now`: segundos Unix. Devuelve `true` si algo cambió.
     pub fn apply(&mut self, ev: &HookEvent, now: u64) -> bool {
-        if ev.pane.is_empty() || ev.kind == EventKind::StatusLine {
+        if ev.pane.is_empty() {
             return false;
+        }
+        // Línea de estado: modelo y contexto del agente que ya se conoce (no crea uno).
+        if ev.kind == EventKind::StatusLine {
+            let Some(p) = self.panes.get_mut(&ev.pane) else {
+                return false;
+            };
+            let before = (p.model.clone(), p.context_pct);
+            if ev.model.is_some() {
+                p.model.clone_from(&ev.model);
+            }
+            if let Some(pct) = ev.context_pct {
+                p.context_pct = Some(percent(pct));
+            }
+            return before != (p.model.clone(), p.context_pct);
         }
         if ev.kind == EventKind::SessionEnd {
             return self.panes.remove(&ev.pane).is_some();
@@ -254,6 +277,7 @@ impl ExactTracker {
             EventKind::Prompt => {
                 p.action = None;
                 p.permission = None;
+                p.failure = None;
                 p.suggestions.clear();
                 p.subagents.retain(|s| s.working);
                 p.set_state(ExactState::Working, now);
@@ -293,6 +317,26 @@ impl ExactTracker {
                 }
                 p.suggestions = ev.message.as_deref().map(suggested_commands).unwrap_or_default();
                 p.set_state(ExactState::Done, now);
+            }
+            EventKind::StopFailure | EventKind::Interrupt => {
+                p.action = None;
+                p.permission = None;
+                for s in &mut p.subagents {
+                    s.working = false;
+                    s.action = None;
+                }
+                p.failure = if ev.kind == EventKind::StopFailure {
+                    Some(ev.message.clone().unwrap_or_else(|| "unknown".into()))
+                } else {
+                    None
+                };
+                p.set_state(ExactState::Done, now);
+            }
+            EventKind::ModelSwitch => {
+                if ev.model.is_none() {
+                    return false;
+                }
+                p.model.clone_from(&ev.model);
             }
             // Sin `agent_id`: se ignoran (no hay a quién atribuirlos).
             EventKind::SubagentStart | EventKind::SubagentStop | EventKind::SessionEnd | EventKind::StatusLine => {
@@ -339,6 +383,16 @@ impl ExactTracker {
         }
         p.set_state(state, now);
     }
+}
+
+/// Porcentaje de 0 a 100, redondeado.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "el valor ya está acotado a 0..=100 y redondeado"
+)]
+fn percent(p: f64) -> u8 {
+    p.clamp(0.0, 100.0).round() as u8
 }
 
 #[cfg(test)]

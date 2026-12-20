@@ -132,7 +132,8 @@ gpui_kit::assets::icon_assets!(
         Save,
         Undo2,
         Redo2,
-        Eye
+        Eye,
+        EyeOff
     ]
 );
 

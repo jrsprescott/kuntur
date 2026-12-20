@@ -62,11 +62,24 @@ impl AgentRow {
     /// Lo que se ve en la segunda línea después de la sesión: la acción actual mientras trabaja
     /// ("Bash · npm test") o el estado.
     pub fn detail(&self) -> String {
-        match &self.exact {
+        let main = match &self.exact {
             Some(e) if e.state == ExactState::Working => {
                 e.action.clone().unwrap_or_else(|| e.state.label().to_string())
             }
+            Some(e) if e.failure.is_some() => failure_label(e.failure.as_deref().unwrap_or_default()).to_string(),
             _ => self.state_label().to_string(),
+        };
+        // 0.6.0: modelo y contexto usado (de la línea de estado de Claude Code).
+        match &self.exact {
+            Some(e) if e.model.is_some() || e.context_pct.is_some() => {
+                let mut parts = vec![main];
+                parts.extend(e.model.clone());
+                if let Some(pct) = e.context_pct {
+                    parts.push(format!("contexto {pct} %"));
+                }
+                parts.join(" · ")
+            }
+            _ => main,
         }
     }
 
@@ -76,6 +89,17 @@ impl AgentRow {
             Some(e) => matches!(e, ExactState::Permission | ExactState::Reply),
             None => self.state == AgentState::Waiting,
         }
+    }
+}
+
+/// Por qué se detuvo el agente (`error` de `StopFailure`).
+fn failure_label(error: &str) -> &'static str {
+    match error {
+        "rate_limit" => "detenido: límite de uso",
+        "billing_error" => "detenido: facturación",
+        "authentication_failed" => "detenido: sesión vencida",
+        "server_error" => "detenido: error del servidor",
+        _ => "detenido por un error",
     }
 }
 

@@ -76,10 +76,15 @@ pub(super) enum Row {
     Mobile,
     MobileIdle,
     MobilePair,
+    /// Editor de archivos (0.6.0): autoguardado, su pausa, ocultar secretos y posición.
+    EditorAutosave,
+    EditorAutosaveDelay,
+    EditorSecrets,
+    EditorPosition,
 }
 
 impl Row {
-    const ALL: [Row; 39] = [
+    const ALL: [Row; 43] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -123,6 +128,11 @@ impl Row {
         Row::Mobile,
         Row::MobileIdle,
         Row::MobilePair,
+        // Editor (0.6.0)
+        Row::EditorAutosave,
+        Row::EditorAutosaveDelay,
+        Row::EditorSecrets,
+        Row::EditorPosition,
         // Actualizaciones
         Row::UpdatesAuto,
         Row::UpdatesNow,
@@ -197,6 +207,10 @@ impl Row {
             Row::Mobile => (T::Mobile, Some(T::MobileHint)),
             Row::MobileIdle => (T::MobileIdle, None),
             Row::MobilePair => (T::Mobile, Some(T::MobileScan)),
+            Row::EditorAutosave => (T::EdAutosave, Some(T::EdAutosaveHint)),
+            Row::EditorAutosaveDelay => (T::EdAutosaveDelay, None),
+            Row::EditorSecrets => (T::EdSecrets, Some(T::EdSecretsHint)),
+            Row::EditorPosition => (T::EdPosition, Some(T::EdPositionHint)),
         }
     }
 }
@@ -211,17 +225,20 @@ pub(super) enum Section {
     Templates,
     /// Fase 3: agent teams (tmux) y control desde el celular.
     Agents,
+    /// 0.6.0: editor de archivos de la vista previa.
+    Editor,
     Updates,
 }
 
 impl Section {
-    const ALL: [Section; 7] = [
+    const ALL: [Section; 8] = [
         Section::Appearance,
         Section::Terminal,
         Section::Notifications,
         Section::Language,
         Section::Templates,
         Section::Agents,
+        Section::Editor,
         Section::Updates,
     ];
 
@@ -257,6 +274,10 @@ impl Section {
             Section::Language => &[&[Row::Language]],
             Section::Templates => &[&[Row::Templates]],
             Section::Agents => &[&[Row::TmuxCompat], &[Row::Mobile, Row::MobileIdle, Row::MobilePair]],
+            Section::Editor => &[
+                &[Row::EditorAutosave, Row::EditorAutosaveDelay],
+                &[Row::EditorSecrets, Row::EditorPosition],
+            ],
             Section::Updates => &[&[Row::UpdatesAuto, Row::UpdatesNow]],
         }
     }
@@ -290,6 +311,7 @@ impl Section {
             Section::Language => T::Language,
             Section::Templates => T::Templates,
             Section::Agents => T::SectionAgents,
+            Section::Editor => T::SectionEditor,
             Section::Updates => T::Updates,
         }
     }
@@ -302,6 +324,7 @@ impl Section {
             Section::Language => IconName::Globe,
             Section::Templates => IconName::LayoutTemplate,
             Section::Agents => IconName::Bot,
+            Section::Editor => IconName::FileCode,
             Section::Updates => IconName::RefreshCw,
         }
     }
@@ -314,6 +337,8 @@ impl Section {
         const TEMPLATES_TINT: u32 = 0x005B_7BD5;
         // Verde azulado de los agentes (Fase 3).
         const AGENTS_TINT: u32 = 0x0021_9E8C;
+        // Ámbar del editor (0.6.0).
+        const EDITOR_TINT: u32 = 0x00C2_7C0E;
         let fixed = |hex: u32| -> Hsla { rgb(for_theme(hex, true)).into() };
         match self {
             Section::Appearance => c.accent,
@@ -322,6 +347,7 @@ impl Section {
             Section::Language => fixed(PURPLE),
             Section::Templates => fixed(TEMPLATES_TINT),
             Section::Agents => fixed(AGENTS_TINT),
+            Section::Editor => fixed(EDITOR_TINT),
             Section::Updates => fixed(EXCEL),
         }
     }
@@ -459,6 +485,13 @@ fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) ->
 const EFFECTS: [WindowEffect; 3] = [WindowEffect::Mica, WindowEffect::MicaAlt, WindowEffect::None];
 /// Modos del guardarraíl de comandos peligrosos (Fase 2), en el orden del control.
 const GUARD_MODES: [GuardMode; 3] = [GuardMode::Ask, GuardMode::Block, GuardMode::Off];
+/// Autoguardado del editor (0.6.0), en el orden del control segmentado.
+const AUTOSAVES: [kuntur_config::AutoSave; 3] = [
+    kuntur_config::AutoSave::Off,
+    kuntur_config::AutoSave::OnBlur,
+    kuntur_config::AutoSave::AfterDelay,
+];
+const AUTOSAVE_SECS: [u32; 4] = [1, 2, 5, 10];
 /// Opciones del atajo global (Fase 3), en el orden del control segmentado.
 const HOTKEYS: [GlobalHotkey; 3] = [
     GlobalHotkey::Off,
@@ -604,6 +637,7 @@ impl Workspace {
             || (row == Row::HotkeyDropdown && self.settings.global_hotkey == GlobalHotkey::Off)
             || (matches!(row, Row::SandboxMemory | Row::SandboxCpu) && !self.sandbox_enabled())
             || (super::update_view::STORE_BUILD && matches!(row, Row::UpdatesAuto | Row::UpdatesNow))
+            || (row == Row::EditorAutosaveDelay && self.settings.editor.autosave != kuntur_config::AutoSave::AfterDelay)
     }
 
     /// Tema elegido para el modo claro (`light`) u oscuro de Windows.
@@ -746,6 +780,9 @@ impl Workspace {
                 self.settings.mobile_idle_hours =
                     crate::keynav::cycle(&crate::mobile::IDLE_HOURS, self.settings.mobile_idle_hours, forward);
                 self.persist();
+            }
+            Row::EditorAutosave | Row::EditorAutosaveDelay | Row::EditorSecrets | Row::EditorPosition => {
+                self.activate_editor_row(row, forward, cx);
             }
             Row::UpdatesNow => {
                 if self.update_available() {
@@ -1381,6 +1418,81 @@ impl Workspace {
                 self.setting_row(row, None, control, cx)
             }
             Row::MobilePair => self.mobile_pair_card(cx),
+            Row::EditorAutosave | Row::EditorAutosaveDelay | Row::EditorSecrets | Row::EditorPosition => {
+                self.editor_row(row, cx)
+            }
+        }
+    }
+
+    /// Filas de la sección Editor (0.6.0).
+    fn editor_row(&self, row: Row, cx: &mut Context<Self>) -> AnyElement {
+        match row {
+            Row::EditorAutosave => {
+                let options = AUTOSAVES
+                    .iter()
+                    .zip([T::EdAutosaveOff, T::EdAutosaveBlur, T::EdAutosaveDelayOpt])
+                    .map(|(&a, label)| (t(label).into(), self.settings.editor.autosave == a))
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, _window, _cx| {
+                        if let Some(&a) = AUTOSAVES.get(i) {
+                            this.settings.editor.autosave = a;
+                            this.persist();
+                        }
+                    },
+                    true,
+                    cx,
+                );
+                self.setting_row(row, None, control, cx)
+            }
+            Row::EditorAutosaveDelay => {
+                let on = self.settings.editor.autosave == kuntur_config::AutoSave::AfterDelay;
+                let options = AUTOSAVE_SECS
+                    .iter()
+                    .map(|&s| {
+                        (
+                            SharedString::from(format!("{s} s")),
+                            self.settings.editor.autosave_secs == s,
+                        )
+                    })
+                    .collect();
+                let control = self.segmented(
+                    row,
+                    options,
+                    |this, i, _window, _cx| {
+                        if let Some(&s) = AUTOSAVE_SECS.get(i) {
+                            this.settings.editor.autosave_secs = s;
+                            this.persist();
+                        }
+                    },
+                    on,
+                    cx,
+                );
+                self.setting_row(row, None, control, cx)
+            }
+            Row::EditorSecrets => self.switch_row(row, self.settings.editor.hide_secrets, true, cx),
+            Row::EditorPosition => self.switch_row(row, self.settings.editor.remember_position, true, cx),
+            _ => div().into_any_element(),
+        }
+    }
+
+    /// Enter / ←→ en una fila de la sección Editor.
+    fn activate_editor_row(&mut self, row: Row, forward: bool, cx: &mut Context<Self>) {
+        let e = &mut self.settings.editor;
+        match row {
+            Row::EditorAutosave => e.autosave = crate::keynav::cycle(&AUTOSAVES, e.autosave, forward),
+            Row::EditorAutosaveDelay => {
+                e.autosave_secs = crate::keynav::cycle(&AUTOSAVE_SECS, e.autosave_secs, forward);
+            }
+            Row::EditorSecrets => e.hide_secrets = !e.hide_secrets,
+            Row::EditorPosition => e.remember_position = !e.remember_position,
+            _ => return,
+        }
+        self.persist();
+        if row == Row::EditorSecrets {
+            self.refresh_secret_masks(cx);
         }
     }
 

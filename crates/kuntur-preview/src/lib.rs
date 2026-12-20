@@ -7,11 +7,16 @@ pub mod backup;
 pub mod diff;
 pub mod edit;
 pub mod highlight;
+pub mod history;
 pub mod kind;
 pub mod lang;
 pub mod load;
+pub mod merge;
 pub mod office;
 pub mod page;
+pub mod positions;
+pub mod secrets;
+pub mod validate;
 pub mod watch;
 
 pub use diff::{DiffLine, DiffLineKind, DiffStats, diff_texts, git_diff, parse_unified};

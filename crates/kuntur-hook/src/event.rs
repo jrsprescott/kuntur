@@ -20,6 +20,8 @@ pub const MAX_DETAIL: usize = 160;
 pub const MAX_PROMPT: usize = 600;
 /// Largo máximo del id de la sesión de Claude Code que se reenvía (es un UUID).
 pub const MAX_CHAT_ID: usize = 128;
+/// Largo máximo de la ruta de un archivo editado (una más larga no se reenvía).
+pub const MAX_PATH: usize = 2_048;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,8 +42,14 @@ pub enum EventKind {
     Stop,
     SubagentStart,
     SubagentStop,
-    /// Datos de la línea de estado (límites de uso).
+    /// Datos de la línea de estado (límites de uso, modelo y contexto).
     StatusLine,
+    /// El turno terminó por un error de la API (`StopFailure`: límite, facturación…; 0.6.0).
+    StopFailure,
+    /// El usuario (u otro) interrumpió el turno (`Interrupt`).
+    Interrupt,
+    /// Cambió el modelo (`PostModelSwitch`).
+    ModelSwitch,
 }
 
 /// Límites de uso de Claude que llegan por la línea de estado.
@@ -110,6 +118,17 @@ pub struct HookEvent {
     /// Pedido de confirmación del guardarraíl (comando peligroso): el gancho espera la respuesta.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guard: Option<GuardAsk>,
+    /// Modelo: el nuevo en `PostModelSwitch` (`to_model`) o el de la línea de estado
+    /// (`model.display_name`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Porcentaje del contexto usado (línea de estado, `context_window.used_percentage`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_pct: Option<f64>,
+    /// Ruta completa del archivo que escribió el agente (`PostToolUse` de Write, Edit, `MultiEdit`
+    /// o `NotebookEdit`): la vista previa marca la pestaña y su historial (0.6.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 /// Largo máximo del comando que viaja en un pedido del guardarraíl.
@@ -264,6 +283,16 @@ pub fn tool_detail(tool: &str, input: &Value) -> Option<String> {
     detail.map(|d| clip(&d, MAX_DETAIL)).filter(|d| !d.is_empty())
 }
 
+/// Archivo que cambia una herramienta de edición (`None` para las demás).
+pub fn edited_file(tool: &str, input: &Value) -> Option<String> {
+    let key = match tool {
+        "Write" | "Edit" | "MultiEdit" => "file_path",
+        "NotebookEdit" => "notebook_path",
+        _ => return None,
+    };
+    text(input, key).filter(|p| p.len() <= MAX_PATH)
+}
+
 /// Convierte la entrada de un hook de Claude Code. `None` para eventos que Kuntur no usa.
 pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
     let kind = match input.get("hook_event_name")?.as_str()? {
@@ -277,6 +306,9 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
         "Stop" => EventKind::Stop,
         "SubagentStart" => EventKind::SubagentStart,
         "SubagentStop" => EventKind::SubagentStop,
+        "StopFailure" => EventKind::StopFailure,
+        "Interrupt" => EventKind::Interrupt,
+        "PostModelSwitch" => EventKind::ModelSwitch,
         _ => return None,
     };
     let tool = text(input, "tool_name");
@@ -286,6 +318,8 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
     let message = match kind {
         EventKind::Stop => text(input, "last_assistant_message").map(|m| clip(&m, MAX_MESSAGE)),
         EventKind::Notification => text(input, "message").map(|m| clip(&m, MAX_DETAIL)),
+        // `error`: rate_limit, authentication_failed, billing_error, server_error, unknown.
+        EventKind::StopFailure => text(input, "error").map(|m| clip(&m, MAX_DETAIL)),
         _ => None,
     };
     let cwd = matches!(kind, EventKind::SessionStart | EventKind::Prompt)
@@ -301,7 +335,6 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
         agent: Some("claude".into()),
         agent_id: text(input, "agent_id"),
         agent_type: text(input, "agent_type"),
-        tool,
         detail,
         notification: text(input, "notification_type"),
         message,
@@ -313,6 +346,17 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
             .then(|| text(input, "tool_use_id").filter(|s| s.len() <= MAX_CHAT_ID))
             .flatten(),
         guard: None,
+        model: (kind == EventKind::ModelSwitch)
+            .then(|| text(input, "to_model").map(|m| clip(&m, MAX_DETAIL)))
+            .flatten(),
+        context_pct: None,
+        file: (kind == EventKind::PostTool)
+            .then(|| {
+                tool.as_deref()
+                    .and_then(|t| edited_file(t, input.get("tool_input").unwrap_or(&Value::Null)))
+            })
+            .flatten(),
+        tool,
     })
 }
 
@@ -330,14 +374,29 @@ pub fn limits_from_statusline(input: &Value) -> Option<StatusLimits> {
     (!limits.is_empty()).then_some(limits)
 }
 
-/// Evento de la línea de estado (`None` si no trae límites: no hay nada que avisar).
+/// Evento de la línea de estado (`None` si no trae límites, modelo ni contexto).
 pub fn from_statusline(input: &Value, pane: &str) -> Option<HookEvent> {
+    let limits = limits_from_statusline(input);
+    let model = input
+        .get("model")
+        .and_then(|m| text(m, "display_name"))
+        .map(|m| clip(&m, MAX_DETAIL));
+    let context_pct = input
+        .get("context_window")
+        .and_then(|c| c.get("used_percentage"))
+        .and_then(Value::as_f64)
+        .filter(|p| p.is_finite());
+    if limits.is_none() && model.is_none() && context_pct.is_none() {
+        return None;
+    }
     Some(HookEvent {
         pane: pane.to_string(),
         kind: EventKind::StatusLine,
         ts: now_micros(),
         agent: Some("claude".into()),
-        limits: Some(limits_from_statusline(input)?),
+        limits,
+        model,
+        context_pct,
         ..HookEvent::default()
     })
 }
@@ -389,6 +448,57 @@ mod tests {
         assert_eq!(e.tool.as_deref(), Some("Bash"));
         assert_eq!(e.detail.as_deref(), Some("npm test …"));
         assert_eq!(e.agent_id, None);
+    }
+
+    #[test]
+    fn eventos_nuevos_de_claude_code() {
+        let e = from_claude(
+            &json!({"hook_event_name": "StopFailure", "error": "rate_limit", "last_assistant_message": "x"}),
+            "k",
+        )
+        .unwrap();
+        assert_eq!(e.kind, EventKind::StopFailure);
+        assert_eq!(e.message.as_deref(), Some("rate_limit"));
+        let e = from_claude(
+            &json!({"hook_event_name": "PostModelSwitch", "from_model": "a", "to_model": "claude-opus-5-5"}),
+            "k",
+        )
+        .unwrap();
+        assert_eq!(
+            (e.kind, e.model.as_deref()),
+            (EventKind::ModelSwitch, Some("claude-opus-5-5"))
+        );
+        let e = from_claude(&json!({"hook_event_name": "Interrupt", "source": "user"}), "k").unwrap();
+        assert_eq!(e.kind, EventKind::Interrupt);
+        // Sin límites, pero con modelo y contexto: igual hay evento.
+        let s = from_statusline(
+            &json!({"model": {"display_name": "Opus"}, "context_window": {"used_percentage": 23.5}}),
+            "k",
+        )
+        .unwrap();
+        assert_eq!(
+            (s.model.as_deref(), s.context_pct, s.limits),
+            (Some("Opus"), Some(23.5), None)
+        );
+        assert!(from_statusline(&json!({}), "k").is_none());
+    }
+
+    #[test]
+    fn la_edicion_trae_la_ruta_completa() {
+        let post = json!({"hook_event_name": "PostToolUse", "tool_name": "Edit",
+                          "tool_input": {"file_path": "C:\\repo\\src\\main.rs", "old_string": "a"}});
+        let e = from_claude(&post, "k").unwrap();
+        assert_eq!(e.file.as_deref(), Some("C:\\repo\\src\\main.rs"));
+        assert_eq!(e.detail.as_deref(), Some("main.rs"));
+        // Antes de editar, o con una herramienta que no escribe: sin ruta.
+        let pre = json!({"hook_event_name": "PreToolUse", "tool_name": "Edit",
+                         "tool_input": {"file_path": "C:\\a.rs"}});
+        assert_eq!(from_claude(&pre, "k").unwrap().file, None);
+        assert_eq!(edited_file("Read", &json!({"file_path": "C:\\a.rs"})), None);
+        assert_eq!(
+            edited_file("NotebookEdit", &json!({"notebook_path": "/x/n.ipynb"})).as_deref(),
+            Some("/x/n.ipynb")
+        );
     }
 
     #[test]
@@ -510,9 +620,10 @@ mod tests {
             statusline_text(&input),
             "Opus · contexto 23 % · 5 h 40 % · semanal 12 %"
         );
-        // Sin rate_limits (API key, o antes de la primera respuesta): no hay evento.
+        // Sin rate_limits (API key, o antes de la primera respuesta): el evento trae solo el modelo.
         let sin = json!({"model": {"display_name": "Sonnet"}});
-        assert!(from_statusline(&sin, "k").is_none());
+        let e = from_statusline(&sin, "k").unwrap();
+        assert_eq!((e.limits, e.model.as_deref()), (None, Some("Sonnet")));
         assert_eq!(statusline_text(&sin), "Sonnet");
     }
 

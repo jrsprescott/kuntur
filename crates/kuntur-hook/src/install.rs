@@ -22,6 +22,10 @@ pub const HOOK_EVENTS: &[(&str, bool)] = &[
     ("SubagentStart", false),
     ("SubagentStop", false),
     ("SessionEnd", false),
+    // 0.6.0 (nombres de la documentación oficial de hooks de Claude Code).
+    ("StopFailure", false),
+    ("Interrupt", false),
+    ("PostModelSwitch", false),
 ];
 
 /// Segundos máximos que Claude Code espera al gancho (tarda milisegundos).

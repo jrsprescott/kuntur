@@ -6,6 +6,43 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.6.0] — Editor más seguro con secretos, historial de versiones y agentes mejor informados
+
+### Added
+- **Hidden secrets:** in `.env`, keys, certificates and credential files every value is masked (and known tokens
+  such as `sk-ant-…`, `ghp_…` or JWTs in any file). The preview shows `*`; in the editor the cursor line is
+  visible so values can still be typed. "Mostrar valores" (eye) reveals them, and Ctrl+C / Ctrl+X on a selection
+  that touches a hidden value is blocked with a notice. History and compare views mask them too. Can be turned off
+  in Settings → Editor.
+- **`.gitignore` warning:** a secrets file that git does not ignore (or that is already committed) shows a banner;
+  "Agregar a .gitignore" adds it to the repository's `.gitignore`.
+- **Local version history:** every time an open file changes (opened for editing, saved by you, written by an agent
+  or by another program) Kuntur keeps a zstd-compressed copy (50 per file, deleted after 7 days, the last 10 always
+  kept). "Historial de versiones" lists them, shows what restoring would change and puts the chosen version in the
+  editor (unsaved, undoable).
+- **Compare with disk:** in the conflict banner (the file changed on disk while you had unsaved edits), "Comparar"
+  shows the differing blocks side by side and lets you take yours, the disk's or both, block by block.
+- **The agent is editing:** the Claude Code hook now sends the full path of files written by Write / Edit /
+  MultiEdit / NotebookEdit. Preview tabs of that file show the agent icon for a minute, history entries are marked
+  "Agente", and the lines that changed are highlighted for a few seconds after the reload.
+- **Markdown: formatted or source** (button or Ctrl+Shift+K), staying in the same part of the document; reloads no
+  longer jump back to the top.
+- **Remember position:** each file reopens at the line where it was left (500 files).
+- **Ask the agent about lines:** in the editor, Ctrl+Shift+G (or the button) adds `@ruta#L10-24` for the selection
+  to the prompt editor of the active session.
+- **Syntax errors in JSON, TOML and YAML** are underlined while editing and shown in the toolbar ("Error en la línea
+  N"; click goes there). Checked in the background after a pause.
+- **Optional auto save** (Settings → Editor, off by default): on leaving the editor or after a pause. It never saves
+  over a change made on disk by an agent.
+- **Quick file search in the palette** (Ctrl+Shift+P): typing two or more characters also lists files of the
+  active session's folder (git files, or a bounded walk outside a repository).
+- **Agents:** model and context use per agent in the Agents panel (from Claude Code's status line); the new hook
+  events `StopFailure` (shows "detenido: límite de uso" and similar), `Interrupt` and `PostModelSwitch`. The
+  Antigravity CLI (`agy`) is detected as a terminal agent.
+
+### Changed
+- Saving keeps the file's attributes (hidden, read-only flags, ACL) on Windows by replacing it with `ReplaceFileW`.
+
 ## [0.5.0] — Editar archivos dentro de Kuntur, colores para ~200 lenguajes y respaldo de lo no guardado
 
 ### Added

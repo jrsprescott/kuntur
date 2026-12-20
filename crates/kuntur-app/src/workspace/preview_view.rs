@@ -24,7 +24,12 @@ use kuntur_term::Link;
 use super::*;
 use crate::terminal_view::LinkEvent;
 
+mod checks;
 mod editor;
+mod reading;
+mod secret_mask;
+mod versions;
+pub(super) use versions::prune_history;
 
 const TAB_BAR: f32 = 32.0;
 const TOOLBAR: f32 = 30.0;
@@ -103,6 +108,8 @@ struct DiffView {
 pub(super) struct TextLines {
     lines: Rc<[SharedString]>,
     spans: Rc<[Vec<Span>]>,
+    /// Las mismas líneas con los secretos tapados (`None`: no hay secretos). Ver `secret_mask.rs`.
+    masked: Option<Rc<[SharedString]>>,
 }
 
 impl TextLines {
@@ -110,14 +117,25 @@ impl TextLines {
         Self {
             lines: Rc::from([]),
             spans: Rc::from([]),
+            masked: None,
         }
     }
 
-    pub(super) fn new(lines: Vec<String>, spans: Vec<Vec<Span>>) -> Self {
+    pub(super) fn new(lines: Vec<String>, spans: Vec<Vec<Span>>, masked: Option<Vec<String>>) -> Self {
         Self {
             lines: lines.into_iter().map(SharedString::from).collect(),
             spans: Rc::from(spans),
+            masked: masked.map(|m| m.into_iter().map(SharedString::from).collect()),
         }
+    }
+
+    /// Las líneas a dibujar: con los secretos tapados salvo que `reveal`.
+    pub(super) fn visible(&self, reveal: bool) -> Self {
+        let mut out = self.clone();
+        if let Some(m) = out.masked.take().filter(|_| !reveal) {
+            out.lines = m;
+        }
+        out
     }
 }
 
@@ -128,6 +146,8 @@ pub(super) struct LoadResult {
     /// Líneas del texto (si es textual) y sus colores de sintaxis según la extensión.
     pub(super) lines: Vec<String>,
     pub(super) spans: Vec<Vec<Span>>,
+    /// `lines` con los secretos tapados (`None` si no hay).
+    pub(super) masked: Option<Vec<String>>,
     pub(super) image: Option<(ImageFormat, Vec<u8>)>,
     /// Archivo a mostrar en el visor web (el mismo PDF/HTML o el PDF convertido desde Office).
     pub(super) web_file: Option<PathBuf>,
@@ -178,6 +198,24 @@ struct PreviewTab {
     transient: bool,
     /// Editor abierto (ver `editor.rs`).
     editor: Option<editor::TabEditor>,
+    /// «Mostrar valores»: los secretos se ven sin tapar (`secret_mask.rs`).
+    reveal_secrets: bool,
+    /// Archivo de secretos que git no ignora (o ya subido): la franja de aviso.
+    hygiene: Option<crate::git_status::SecretHygiene>,
+    /// «Historial…» abierto (`versions.rs`).
+    history: Option<versions::HistoryView>,
+    /// «Comparar» abierto en un conflicto (`versions.rs`).
+    merge: Option<versions::MergeView>,
+    /// Cuándo avisó el gancho que un agente escribió el archivo.
+    agent_at: Option<std::time::Instant>,
+    /// Líneas que acaban de cambiar en el disco, resaltadas unos segundos.
+    flash: Option<versions::Flash>,
+    /// Markdown con formato (`reading.rs`).
+    md: Option<reading::MdView>,
+    /// Desplazamiento de la lista de líneas (posición recordada, formato ↔ código).
+    src_scroll: UniformListScrollHandle,
+    /// Línea recordada (desde 0) a la que ir cuando termine de leerse.
+    scroll_to: Option<u32>,
 }
 
 impl PreviewTab {
@@ -278,6 +316,8 @@ pub(super) struct PreviewState {
     pending: Option<editor::Pending>,
     /// Respaldos a recuperar, por id de pestaña, hasta que se abra su editor.
     restore: HashMap<u64, kuntur_preview::backup::Backup>,
+    /// Línea donde se dejó cada archivo (`reading.rs`; se lee la primera vez que hace falta).
+    positions: Option<kuntur_preview::positions::Positions>,
 }
 
 impl PreviewState {
@@ -352,11 +392,13 @@ pub(super) fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path
         Some(lang) if !lines.is_empty() => lang.highlight_lines(&lines),
         _ => Vec::new(),
     };
+    let masked = secret_mask::masked_lines(path, &lines);
     Ok(LoadResult {
         kind,
         content,
         lines,
         spans,
+        masked,
         image,
         web_file,
     })
@@ -489,12 +531,20 @@ impl Workspace {
         {
             self.preview.active = i;
             self.preview.tabs[i].line = line.or(self.preview.tabs[i].line);
+            if line.is_some() {
+                self.scroll_to_start(i, cx);
+            }
             self.sync_web(window, cx);
             cx.notify();
             return;
         }
         self.preview.next_id += 1;
         let id = self.preview.next_id;
+        let remembered = if line.is_none() {
+            self.remembered_line(&path)
+        } else {
+            None
+        };
         self.ensure_watcher(window, cx);
         if let Some(w) = self.preview.watcher.as_mut() {
             let _ = w.watch(&path);
@@ -513,6 +563,15 @@ impl Workspace {
             temp_pdf: None,
             transient: false,
             editor: None,
+            reveal_secrets: false,
+            hygiene: None,
+            history: None,
+            merge: None,
+            agent_at: None,
+            flash: None,
+            md: None,
+            src_scroll: UniformListScrollHandle::new(),
+            scroll_to: remembered,
         });
         self.preview.active = self.preview.tabs.len() - 1;
         self.start_load(id, window, cx);
@@ -642,6 +701,15 @@ impl Workspace {
             temp_pdf: None,
             transient: false,
             editor: None,
+            reveal_secrets: false,
+            hygiene: None,
+            history: None,
+            merge: None,
+            agent_at: None,
+            flash: None,
+            md: None,
+            src_scroll: UniformListScrollHandle::new(),
+            scroll_to: None,
         });
         self.preview.active = self.preview.tabs.len() - 1;
         self.sync_web(window, cx);
@@ -690,14 +758,17 @@ impl Workspace {
             _ => None,
         };
         tab.version += 1;
+        let mut first_load = false;
+        let mut changed_now = false;
         match result {
             Ok(r) => {
                 if let (Some(old), Some(new)) = (old_text, r.content.text())
                     && old != new
                 {
                     tab.previous = Some(old);
+                    changed_now = true;
                 }
-                let lines = TextLines::new(r.lines, r.spans);
+                let lines = TextLines::new(r.lines, r.spans, r.masked);
                 let image = r
                     .image
                     .map(|(format, bytes)| Arc::new(Image::from_bytes(format, bytes)));
@@ -706,6 +777,7 @@ impl Workspace {
                 }
                 tab.kind = r.kind;
                 tab.web_file = r.web_file;
+                first_load = tab.version == 1;
                 tab.state = TabState::Ready {
                     content: r.content,
                     lines,
@@ -714,6 +786,12 @@ impl Workspace {
             }
             Err(e) => tab.state = TabState::Error(e),
         }
+        self.sync_markdown(i, cx);
+        if first_load {
+            self.check_hygiene(id, cx);
+            self.scroll_to_start(i, cx);
+        }
+        let tab = &mut self.preview.tabs[i];
         if tab.editor.is_some() {
             let disk = match &tab.state {
                 TabState::Ready { content, .. } => content.text().map(str::to_owned),
@@ -722,6 +800,13 @@ impl Workspace {
             self.editor_disk_changed(id, disk.as_deref(), window, cx);
             cx.notify();
             return;
+        }
+        let tab = &mut self.preview.tabs[i];
+        if let (Some(old), TabState::Ready { content, .. }) = (tab.previous.clone(), &tab.state)
+            && let Some(new) = content.text().filter(|n| *n != old && changed_now)
+        {
+            let new = new.to_owned();
+            self.note_disk_change(id, old, new, cx);
         }
         let tab = &mut self.preview.tabs[i];
         if tab.diff_mode {
@@ -743,6 +828,7 @@ impl Workspace {
         if i >= self.preview.tabs.len() {
             return;
         }
+        self.remember_position(i, cx);
         let tab = self.preview.tabs.remove(i);
         self.forget_notes(tab.id);
         if let (Some(w), Some(path)) = (self.preview.watcher.as_mut(), tab.file()) {
@@ -817,6 +903,15 @@ impl Workspace {
                 temp_pdf: None,
                 transient: false,
                 editor: None,
+                reveal_secrets: false,
+                hygiene: None,
+                history: None,
+                merge: None,
+                agent_at: None,
+                flash: None,
+                md: None,
+                src_scroll: UniformListScrollHandle::new(),
+                scroll_to: None,
             });
             self.preview.active = self.preview.tabs.len() - 1;
             id
@@ -1198,6 +1293,11 @@ impl Workspace {
                     .child(self.render_preview_tabs(cx))
                     .child(self.render_preview_toolbar(cx))
                     .children(self.render_edit_banner(cx))
+                    .children(
+                        self.preview
+                            .active_tab()
+                            .and_then(|tab| self.render_hygiene_banner(tab, cx)),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -1226,6 +1326,7 @@ impl Workspace {
                     t.label()
                 };
                 let transient = t.transient;
+                let by_agent = t.agent_at.is_some_and(|at| at.elapsed() < Duration::from_secs(60));
                 let full: SharedString = t.full_label().into();
                 h_flex()
                     .id(("preview-tab", t.id))
@@ -1252,6 +1353,14 @@ impl Workspace {
                         }
                         this.activate_tab(i, window, cx);
                     }))
+                    .when(by_agent, |d| {
+                        d.child(
+                            Icon::new(IconName::Bot)
+                                .size(px(12.))
+                                .text_color(c.accent)
+                                .flex_shrink_0(),
+                        )
+                    })
                     .child(
                         div()
                             .min_w_0()
@@ -1356,6 +1465,9 @@ impl Workspace {
                 d.child(div().flex_shrink_0().child("(solo el comienzo)"))
             })
             .children(diff_button)
+            .children(self.render_md_toggle(tab, cx))
+            .children(self.render_reveal_button(tab, cx))
+            .children(self.render_history_button(tab, cx))
             .children(self.render_edit_controls(tab, cx))
             .children(self.render_edit_button(i, cx))
             .child(
@@ -1516,6 +1628,12 @@ impl Workspace {
                 (Some(d), _) => self.render_diff(tab, d, &c, cx),
             };
         }
+        if let Some(h) = &tab.history {
+            return self.render_history(tab, h, cx);
+        }
+        if let Some(m) = &tab.merge {
+            return self.render_merge(tab, m, cx);
+        }
         if let Some(ed) = &tab.editor {
             return self.render_editor_body(ed);
         }
@@ -1533,18 +1651,25 @@ impl Workspace {
             TabState::Loading => message("Cargando…".into(), &c),
             TabState::Error(e) => message(format!("No se pudo leer el archivo: {e}"), &c),
             TabState::Ready { content, lines, image } => match content {
-                Content::Markdown(doc) => div()
-                    .size_full()
-                    .p(px(16.))
-                    .text_size(px(13.5))
-                    .child(
-                        TextView::markdown(("preview-md", tab.id * 1_000_000 + tab.version), doc.text.clone())
-                            .selectable(true)
-                            .scrollable(true)
-                            .size_full(),
-                    )
-                    .into_any_element(),
-                Content::Text(_) => self.render_text_lines(tab.id, lines.clone(), tab.line, &c),
+                Content::Markdown(_) if tab.md.as_ref().is_some_and(|m| !m.source) => {
+                    let Some(md) = &tab.md else {
+                        return message(String::new(), &c);
+                    };
+                    div()
+                        .size_full()
+                        .p(px(16.))
+                        .text_size(px(13.5))
+                        .child(TextView::new(&md.state).selectable(true).scrollable(true).size_full())
+                        .into_any_element()
+                }
+                Content::Text(_) | Content::Markdown(_) => self.render_text_lines(
+                    tab.id,
+                    lines.visible(tab.reveal_secrets || !self.settings.editor.hide_secrets),
+                    tab.line,
+                    Self::flashed(tab),
+                    &tab.src_scroll,
+                    &c,
+                ),
                 Content::Image => match image {
                     Some(image) => div()
                         .size_full()
@@ -1600,9 +1725,11 @@ impl Workspace {
         id: u64,
         text_lines: TextLines,
         target: Option<u32>,
+        flash: Option<Rc<[usize]>>,
+        scroll: &UniformListScrollHandle,
         c: &UiColors,
     ) -> AnyElement {
-        let TextLines { lines, spans } = text_lines;
+        let TextLines { lines, spans, .. } = text_lines;
         let digits = lines.len().max(1).to_string().len();
         let (muted, text, accent, syntax) = (c.muted, c.text, c.accent, c.syntax);
         let style = move |kind: TokenKind| HighlightStyle {
@@ -1618,6 +1745,7 @@ impl Workspace {
             range
                 .map(|i| {
                     let marked = target == Some(u32::try_from(i + 1).unwrap_or(u32::MAX));
+                    let flashed = flash.as_ref().is_some_and(|f| f.binary_search(&i).is_ok());
                     h_flex()
                         .h(row_h)
                         .w_full()
@@ -1628,6 +1756,7 @@ impl Workspace {
                         .text_size(size)
                         .whitespace_nowrap()
                         .when(marked, |d| d.bg(accent.opacity(0.18)))
+                        .when(flashed, |d| d.bg(accent.opacity(0.28)))
                         .child(
                             div()
                                 .flex_shrink_0()
@@ -1650,6 +1779,7 @@ impl Workspace {
                 })
                 .collect()
         })
+        .track_scroll(scroll)
         .size_full()
         .into_any_element()
     }

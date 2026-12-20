@@ -21,6 +21,8 @@ pub enum ItemKind {
     Folder,
     /// Plantilla de sesión.
     Template,
+    /// Archivo de la carpeta de la sesión (0.6.0).
+    File,
 }
 
 /// Lo que se puede hacer con un elemento.
@@ -157,6 +159,7 @@ pub fn actions(kind: ItemKind, ctx: Context) -> Vec<(ItemAction, Option<Keys>)> 
             (A::Reveal, REVEAL),
             (A::ToggleFavorite, Some(keys(CTRL_SHIFT, "f"))),
         ],
+        ItemKind::File => vec![(A::Open, ENTER), (A::Copy, COPY), (A::Reveal, REVEAL)],
         ItemKind::Template => vec![
             (A::Open, ENTER),
             (A::EditTemplate, Some(keys(CTRL, "e"))),
@@ -231,6 +234,7 @@ mod tests {
             ItemKind::Session,
             ItemKind::Folder,
             ItemKind::Template,
+            ItemKind::File,
         ] {
             let list = actions(kind, Context::default());
             assert_eq!(list[0].1, ENTER, "{kind:?}");

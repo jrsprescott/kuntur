@@ -209,6 +209,10 @@ impl Workspace {
             self.note_queue_event(&ev);
             // Fase 3: último mensaje del agente para el control desde el celular.
             self.mobile_note_event(&ev);
+            // 0.6.0: el agente escribió un archivo abierto en la vista previa.
+            if let Some(file) = &ev.file {
+                self.note_agent_file(std::path::Path::new(file), cx);
+            }
             if ev.kind == EventKind::StatusLine {
                 if let Some(l) = &ev.limits {
                     let limits = limits_from(l);
@@ -216,6 +220,8 @@ impl Workspace {
                     self.exact.claude_limits = Some(limits);
                     changed = true;
                 }
+                // 0.6.0: modelo y contexto del agente de esa terminal.
+                changed |= self.exact.tracker.apply(&ev, now);
                 continue;
             }
             changed |= self.exact.tracker.apply(&ev, now);
