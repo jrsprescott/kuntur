@@ -574,6 +574,8 @@ impl Workspace {
             Some(a) => format!("{place} · {a}"),
             None => place.clone(),
         };
+        // 0.6.0: modelo, contexto usado o por qué se detuvo, en una línea propia.
+        let extra = r.extra();
         let elapsed = format_elapsed(now.saturating_sub(r.exact.as_ref().map_or(r.started_at, |e| e.since)));
         let tip: SharedString = format!("{} · {place} · {elapsed}", r.name()).into();
         let main = h_flex()
@@ -622,7 +624,16 @@ impl Workspace {
                                         .text_color(c.muted)
                                         .child(format!("{on}/{n}")),
                                 )
-                            }),
+                            })
+                            // Estado en la línea del nombre: las de abajo usan todo el ancho.
+                            .child(
+                                div()
+                                    .ml_auto()
+                                    .flex_shrink_0()
+                                    .text_size(px(11.))
+                                    .text_color(self.tone_color(status.tone()))
+                                    .child(t(status.label())),
+                            ),
                     )
                     .child(
                         div()
@@ -633,15 +644,19 @@ impl Workspace {
                             .overflow_hidden()
                             .text_ellipsis()
                             .child(second),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .pt(px(2.))
-                    .text_size(px(11.))
-                    .text_color(self.tone_color(status.tone()))
-                    .child(t(status.label())),
+                    )
+                    .when_some(extra, |this, extra| {
+                        this.child(
+                            div()
+                                .min_w_0()
+                                .text_size(px(11.))
+                                .text_color(c.muted)
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(extra),
+                        )
+                    }),
             );
         let extras = self.render_row_extras(r, cx);
         if extras.is_empty() {
@@ -1075,13 +1090,9 @@ impl Workspace {
             )
     }
 
-    /// Agente instalado: insignia de 24 px dentro de un anillo cuando hay porcentaje real de su
-    /// límite (hoy solo Codex); sin dato, sin anillo. Clic = abrirlo en la sesión activa (§3).
-    fn installed_tile(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
-        let c = &self.colors;
-        let Some(agent) = self.catalog.get(id) else {
-            return Empty.into_any_element();
-        };
+    /// Tarjeta de uso de un agente instalado (límites, gráfico semanal y uso de hoy).
+    pub(super) fn usage_card(&self, id: &str) -> Option<super::usage_card::UsageCard> {
+        let agent = self.catalog.get(id)?;
         // Codex: sus registros; Claude Code: su línea de estado (F5b, con los ganchos instalados).
         // Si una ventana ya se reinició, cuenta desde 0 (ver `limits_log::current`).
         let now = super::now_secs_i64();
@@ -1091,7 +1102,6 @@ impl Workspace {
             _ => None,
         }
         .map(|l| kuntur_usage::limits_log::current(l, now));
-        let pct = ring_pct(limits.as_ref());
         let action = if agent.ide {
             "IDE · clic: abrir en la carpeta de la sesión"
         } else {
@@ -1101,7 +1111,7 @@ impl Workspace {
             (Some(kind), Some(end)) => self.limits_log.week_series(kind, end),
             _ => Vec::new(),
         };
-        let card = super::usage_card::UsageCard {
+        Some(super::usage_card::UsageCard {
             name: agent.name.clone().into(),
             icon: crate::agent_icons::for_agent(&agent.id),
             letter: agent.letter,
@@ -1112,7 +1122,18 @@ impl Workspace {
             now,
             action,
             colors: self.colors.clone(),
+            today: self.today_usage.clone(),
+        })
+    }
+
+    /// Agente instalado: insignia de 24 px dentro de un anillo cuando hay porcentaje real de su
+    /// límite (hoy solo Codex); sin dato, sin anillo. Clic = abrirlo en la sesión activa (§3).
+    fn installed_tile(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
+        let (Some(agent), Some(card)) = (self.catalog.get(id), self.usage_card(id)) else {
+            return Empty.into_any_element();
         };
+        let pct = ring_pct(card.limits.as_ref());
         let hover = c.hover;
         let launch_id = agent.id.clone();
         let color = match pct.map(RingLevel::from_pct) {
@@ -1132,7 +1153,13 @@ impl Workspace {
             .rounded_full()
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .tooltip(move |_, cx| cx.new(|_| card.clone()).into())
+            .tooltip(move |_, cx| card.view(cx))
+            // Al pasar el mouse se relee el uso de hoy (en segundo plano, como mucho cada 30 s).
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if *hovered {
+                    this.refresh_today_usage(cx);
+                }
+            }))
             .on_click(cx.listener(move |this, _, window, cx| this.launch_agent(&launch_id, window, cx)))
             .when_some(pct, |this, p| this.child(ring(p, color, track)))
             .child(icon_badge(

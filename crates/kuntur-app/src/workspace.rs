@@ -48,6 +48,7 @@ mod transfers_view;
 mod tray_view;
 mod update_view;
 mod usage_card;
+mod usage_today;
 mod usage_view;
 mod welcome_view;
 mod worktree_setup;
@@ -185,6 +186,8 @@ pub struct Workspace {
     codex_limits: Option<Limits>,
     /// Historial de los límites (Claude Code y Codex): anillo desde el arranque y gráfico semanal.
     limits_log: kuntur_usage::LimitsLog,
+    /// Uso de hoy por agente, para la tarjeta del agente instalado (0.6.0).
+    today_usage: Entity<usage_today::TodayUsage>,
     /// Memoria de trabajo de Kuntur (bytes).
     ram: Option<u64>,
     /// Lo último que el monitor dibujó: si una lectura no cambia nada visible, no se redibuja.
@@ -345,6 +348,7 @@ impl Workspace {
             window_active: window.is_window_active(),
             codex_limits: None,
             limits_log: open_limits_log(),
+            today_usage: cx.new(|_| usage_today::TodayUsage::default()),
             ram: None,
             visible: crate::idle::VisibleTracker::default(),
             files: FilesState::new(cx),
@@ -652,6 +656,7 @@ impl Workspace {
         // Mejoras 6 y 7 (2026-12): ofertas de reanudar y vista previa de un prompt (sintéticas).
         this.smoke_resume(cx);
         Self::smoke_prompt_hover(window, cx);
+        this.smoke_usage_card(cx);
         // Fase 1: ventanita de Ctrl+Tab y diálogo de cierre para las capturas.
         this.smoke_ctrl_tab(window, cx);
         this.smoke_close_confirm(window, cx);

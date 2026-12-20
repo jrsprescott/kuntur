@@ -90,3 +90,30 @@ fn totales_del_historial_real() {
         );
     }
 }
+
+/// Uso de hoy por agente (la tarjeta del agente instalado, 0.6.0) con el historial real. Imprime
+/// solo totales numéricos y el nombre del modelo.
+#[test]
+#[ignore = "lee el historial real del usuario; solo para comprobación manual"]
+fn uso_de_hoy_del_historial_real() {
+    let tz = jiff::tz::TimeZone::system();
+    let now = jiff::Timestamp::now().as_second();
+    let since = kuntur_usage::today_start(now, &tz).min(now - 5 * 3_600);
+    let mut records = kuntur_usage::load_local(&home(), since);
+    kuntur_usage::pricing::PriceTable::builtin().apply(&mut records);
+    for (agent, t) in kuntur_usage::today_by_agent(&records, now, &tz) {
+        println!(
+            "{:<12} entrada={} salida={} cache_lect={} costo_micros={} parcial={} turnos={} sesiones={} ult5h={} modelo={:?}",
+            agent.name(),
+            t.input,
+            t.output,
+            t.cache_read,
+            t.cost_micros,
+            t.cost_partial,
+            t.turns,
+            t.sessions,
+            t.last_5h,
+            t.top_model
+        );
+    }
+}

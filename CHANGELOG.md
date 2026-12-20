@@ -6,6 +6,17 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+### Added
+- **Today's usage on hover:** the card of an installed agent (bottom of the left panel, also in the compact panel)
+  now shows today's tokens (input, output, cache read/written), estimated API cost, messages and sessions, the last
+  5 hours and the main model, read from the agent's local logs in the background (at most every 30 s, only when the
+  mouse is over the icon). It works without the hooks; the weekly and 5-hour limits still need them, and the card
+  says how to install them.
+
+### Changed
+- Agents panel: each agent shows its model and context use (or why it stopped) on its own line, with the state
+  next to the name so the text is not cut.
+
 ## [0.6.0] — Editor más seguro con secretos, historial de versiones y agentes mejor informados
 
 ### Added

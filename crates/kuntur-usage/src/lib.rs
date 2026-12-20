@@ -13,7 +13,10 @@ pub mod pricing;
 pub mod store;
 pub mod synthetic;
 
-pub use aggregate::{AgentShare, ModelRow, Summary, TaskRow, Totals, pct_change, provider_of, summarize, window_start};
+pub use aggregate::{
+    AgentShare, AgentToday, ModelRow, Summary, TaskRow, Totals, pct_change, provider_of, summarize, today_by_agent,
+    today_start, window_start,
+};
 pub use limits_log::{LimitsLog, WEEK_SECS};
 pub use model::{AgentKind, Cost, Period, UsageRecord, WINDOW_DAYS};
 pub use pricing::is_local_model;
