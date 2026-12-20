@@ -781,3 +781,42 @@ fn sftp_cancelar_una_subida_no_deja_el_archivo_a_medias() {
         "se borró lo subido a medias"
     );
 }
+
+/// El recorrido del editor remoto (0.7.0/0.7.1) contra el servidor SFTP: abrir, guardar más corto en
+/// el mismo archivo (sin renombrar, para no perder permisos ni enlaces), ver el cambio en `stat` y
+/// notar que otro lo modificó (tamaño y fecha distintos de los esperados).
+#[test]
+fn sftp_editar_en_sitio_como_el_editor() {
+    use std::io::Write as _;
+    let (_srv, root, session, _pane) = connected_with_sftp("sftp-editor");
+    let disk = root.join("home").join("kuntur").join("app.conf");
+    std::fs::write(&disk, "puerto = 8080\nmodo = produccion\n").unwrap();
+    let fs = session.sftp().unwrap();
+    let path = "/home/kuntur/app.conf";
+
+    // Abrir: el editor guarda (tamaño, fecha) para detectar cambios ajenos.
+    let opened = fs.stat(path).unwrap().unwrap();
+    assert_eq!(fs.read(path).unwrap(), b"puerto = 8080\nmodo = produccion\n");
+
+    // Guardar más corto en el mismo archivo: lo viejo no puede quedar colgando al final.
+    let mut out = fs.create(path).unwrap();
+    out.write_all(b"puerto = 9090\n").unwrap();
+    out.flush().unwrap();
+    drop(out);
+    assert_eq!(std::fs::read(&disk).unwrap(), b"puerto = 9090\n");
+    let saved = fs.stat(path).unwrap().unwrap();
+    assert_eq!(saved.size, 14);
+    assert_ne!((saved.size, saved.modified), (opened.size, opened.modified));
+
+    // Otro lo cambia en el servidor: el `stat` ya no coincide con lo guardado.
+    std::fs::write(&disk, "puerto = 7070\nextra = si\n").unwrap();
+    let now = fs.stat(path).unwrap().unwrap();
+    assert_ne!(
+        (now.size, now.modified),
+        (saved.size, saved.modified),
+        "cambio ajeno detectado"
+    );
+
+    fs.remove_file(path).unwrap();
+    assert!(fs.stat(path).unwrap().is_none());
+}

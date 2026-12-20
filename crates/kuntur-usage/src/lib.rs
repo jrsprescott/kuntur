@@ -25,7 +25,7 @@ pub use pricing::is_local_model;
 use std::path::{Path, PathBuf};
 
 /// El historial local de los agentes con lector (Claude Code, Codex, `OpenCode`, Gemini CLI, Qwen
-/// Code, Copilot CLI y Factory Droid) bajo la carpeta
+/// Code, Copilot CLI, Factory Droid, Kimi y Amp) bajo la carpeta
 /// personal `home`, desde `since` (segundos Unix). Lo que falte o no se pueda leer simplemente no
 /// aporta registros.
 pub fn load_local(home: &Path, since: i64) -> Vec<UsageRecord> {
@@ -55,6 +55,20 @@ pub fn load_local(home: &Path, since: i64) -> Vec<UsageRecord> {
         others::droid_files(&s.droid_root)
             .iter()
             .flat_map(|f| others::droid_read_file(f)),
+    );
+    // 0.7.2: Kimi y Amp.
+    for dir in &s.kimi_dirs {
+        let model = others::kimi_model(dir);
+        all.extend(
+            others::kimi_files(dir)
+                .iter()
+                .flat_map(|f| others::kimi_read_file(f, model.as_deref())),
+        );
+    }
+    all.extend(
+        others::amp_files(&s.amp_root)
+            .iter()
+            .flat_map(|f| others::amp_read_file(f)),
     );
     all.retain(|r| r.ts >= since);
     for r in &mut all {

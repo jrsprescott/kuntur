@@ -124,6 +124,8 @@ pub struct Workspace {
     settings: Settings,
     /// Dónde guardar la configuración (`None` = no guardar, por ejemplo en pruebas de humo).
     config_path: Option<PathBuf>,
+    /// Idea 20: lo que mostrará la próxima sesión antes de su shell (la pantalla guardada).
+    next_preamble: Option<Vec<u8>>,
     theme_id: ThemeId,
     theme: Theme,
     colors: UiColors,
@@ -312,6 +314,7 @@ impl Workspace {
         let mut this = Self {
             sessions: SessionList::new(),
             config_path,
+            next_preamble: None,
             theme_id,
             colors: UiColors::from_theme_with(&theme, Self::window_alpha_for(&settings)),
             mono_font,
@@ -430,7 +433,8 @@ impl Workspace {
             }
         } else {
             let saved = this.settings.sessions.clone();
-            for s in saved {
+            let screens = this.restore_screens_dir();
+            for (index, s) in saved.into_iter().enumerate() {
                 // Remotas: se reconectan solas; si su conexión ya no existe, se abren locales.
                 if let Some(conn) = &s.connection
                     && this.open_remote(conn, s.cwd.clone(), Some(s.name.clone()), s.dock_ratio, window, cx)
@@ -448,6 +452,7 @@ impl Workspace {
                     continue;
                 }
                 this.sandbox_restore(&s);
+                this.next_preamble = screens.as_deref().and_then(|d| Self::saved_screen(d, index));
                 this.add_session(Some(s.name.clone()), s.shell.clone(), s.dock_ratio, window, cx);
                 // Ajustes v0.2: los config.toml anteriores no guardaban si el nombre se puso a mano.
                 let manual = s.manual_name || !crate::sessions::is_default_name(&s.name);
@@ -462,6 +467,10 @@ impl Workspace {
                 }
                 this.mcp_restore_last(&s);
                 this.inbox_restore(&s);
+            }
+            // Ya se mostraron: no quedan en disco (pueden tener datos sensibles).
+            if let Some(dir) = &screens {
+                crate::screen_restore::clear(dir);
             }
             if this.sessions.is_empty() {
                 this.add_session(None, None, None, window, cx);
@@ -1008,7 +1017,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let opts = Self::pane_options(shell.as_deref(), self.exact.next_session_dir.clone());
+        let mut opts = Self::pane_options(shell.as_deref(), self.exact.next_session_dir.clone());
+        opts.preamble = self.next_preamble.take().unwrap_or_default();
         // Fase 3: la sesión aislada envuelve su shell con `kuntur-hook.exe aislar`.
         let (opts, isolated) = self.sandbox_prepare(opts, cx);
         let name = name.unwrap_or_else(|| {
@@ -1434,6 +1444,52 @@ impl Workspace {
     /// Guarda la lectura de límites de Claude Code (línea de estado) en el historial.
     pub(super) fn record_claude_limits(&mut self, limits: &Limits) {
         let _ = self.limits_log.record(AgentKind::ClaudeCode, limits);
+    }
+
+    /// Carpeta de las pantallas guardadas (idea 20). `None` sin configuración guardable (pruebas
+    /// de humo: nunca leen ni escriben la pantalla del usuario) o con el ajuste apagado.
+    fn restore_screens_dir(&self) -> Option<PathBuf> {
+        if !self.settings.restaurar_pantalla {
+            return None;
+        }
+        self.config_path.as_deref().and_then(crate::screen_restore::dir_for)
+    }
+
+    /// Lo que mostrará antes de su shell la sesión `index` de `config.toml`.
+    fn saved_screen(dir: &Path, index: usize) -> Option<Vec<u8>> {
+        let (text, saved) = crate::screen_restore::load(dir, index)?;
+        let text = kuntur_term::restore::trim_saved(&text)?;
+        let when = saved.and_then(|s| jiff::Timestamp::from_second(s).ok()).map(|t| {
+            t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%d-%m-%Y %H:%M")
+                .to_string()
+        });
+        let label = match when {
+            Some(w) => format!("{} · {w}", crate::i18n::t(crate::i18n::T::RestoredScreen)),
+            None => crate::i18n::t(crate::i18n::T::RestoredScreen).to_string(),
+        };
+        Some(kuntur_term::restore::preamble(&text, &label))
+    }
+
+    /// Al cerrar la ventana: guarda lo que se ve en cada sesión local, en el orden de
+    /// `config.toml` (el mismo filtro que [`Self::persist`]). Las remotas no: se reconectan.
+    pub(super) fn save_screens(&self, cx: &App) {
+        let Some(dir) = self.config_path.as_deref().and_then(crate::screen_restore::dir_for) else {
+            return;
+        };
+        if !self.settings.restaurar_pantalla {
+            crate::screen_restore::clear(&dir);
+            return;
+        }
+        let items: Vec<(usize, String)> = self
+            .sessions
+            .iter()
+            .filter(|e| self.teammate_leader(e.id).is_none())
+            .enumerate()
+            .filter(|(_, e)| e.value.remote.is_none())
+            .filter_map(|(i, e)| e.value.view.read(cx).saved_text().map(|text| (i, text)))
+            .collect();
+        let _ = crate::screen_restore::save_all(&dir, &items);
     }
 
     fn persist(&mut self) {

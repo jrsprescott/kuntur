@@ -95,6 +95,19 @@
                                 KeyPath='yes'/>
                         </Component>
                     </Directory>
+                    <!-- 0.7.2 (idea 18): ConPTY de Microsoft (MIT), que portable-pty prefiere al del sistema.
+                         scripts/msi.ps1 lo baja fijado por SHA-256 y exige la firma de Microsoft. -->
+                    <Component Id='ConPtyDll' Guid='*'>
+                        <File Id='ConPtyDllFile' Name='conpty.dll' DiskId='1' Source='$(var.CargoTargetBinDir)\conpty.dll' KeyPath='yes'/>
+                    </Component>
+                    <Directory Id='ConPtyHostDir' Name='x64'>
+                        <Component Id='OpenConsoleExe' Guid='*'>
+                            <File Id='OpenConsoleExeFile' Name='OpenConsole.exe' DiskId='1' Source='$(var.CargoTargetBinDir)\x64\OpenConsole.exe' KeyPath='yes'/>
+                        </Component>
+                    </Directory>
+                    <Component Id='LicenseConPtyTxt' Guid='*'>
+                        <File Id='LicenseConPty' Name='LICENSE-conpty.txt' DiskId='1' Source='$(var.Root)\crates\kuntur-app\assets\LICENSE-conpty.txt' KeyPath='yes'/>
+                    </Component>
                     <Component Id='KunturIcon' Guid='*'>
                         <File Id='KunturIcoFile' Name='kuntur.ico' DiskId='1' Source='$(var.Assets)\kuntur.ico' KeyPath='yes'/>
                     </Component>
@@ -304,6 +317,9 @@
             <ComponentRef Id='LicenseMitTxt'/>
             <ComponentRef Id='LicenseApacheTxt'/>
             <ComponentRef Id='LicenseLobeIconsTxt'/>
+            <ComponentRef Id='ConPtyDll'/>
+            <ComponentRef Id='OpenConsoleExe'/>
+            <ComponentRef Id='LicenseConPtyTxt'/>
             <ComponentRef Id='AppUserModelId'/>
             <ComponentRef Id='FontCascadiaMonoCascadiaMonoBoldTTF'/>
             <ComponentRef Id='FontCascadiaMonoCascadiaMonoBoldItalicTTF'/>

@@ -404,6 +404,8 @@ pub struct Settings {
     pub ctrl_tab_reciente: bool,
     /// Preguntar antes de cerrar una pestaña o la ventana con un agente o un programa en marcha.
     pub confirmar_cierre: bool,
+    /// Guardar lo que se veía en cada terminal al cerrar y mostrarlo al reabrir (idea 20).
+    pub restaurar_pantalla: bool,
     /// Editor de prompt (Ctrl+Shift+G, Fase 2): Ctrl+Enter envía y Enter escribe una línea nueva. Apagado,
     /// al revés (Enter envía y Ctrl+Enter o Shift+Enter, línea nueva).
     #[serde(rename = "prompt_ctrl_enter_envia")]
@@ -507,6 +509,7 @@ impl Default for Settings {
             resume_agents: true,
             ctrl_tab_reciente: true,
             confirmar_cierre: true,
+            restaurar_pantalla: true,
             prompt_ctrl_enter: true,
             global_hotkey: GlobalHotkey::Off,
             global_hotkey_dropdown: false,

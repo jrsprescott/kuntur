@@ -99,6 +99,50 @@ impl PaneAgent {
         }
     }
 
+    /// Evento de un subagente (o compañero del equipo) `id`: actualiza su fila y, si pide permiso o
+    /// empieza a trabajar, el estado de la terminal principal. `false` si el evento es viejo.
+    fn apply_subagent(&mut self, id: &str, ev: &HookEvent, action: Option<String>, now: u64) -> bool {
+        // Un compañero que nunca empezó en esta terminal no gana una fila "libre" vacía.
+        if ev.kind == EventKind::TeammateIdle && !self.subagents.iter().any(|s| s.id == id) {
+            return false;
+        }
+        let sub = self.subagent(id, ev.agent_type.as_deref(), now);
+        // El pipe puede entregar desordenado: un evento más viejo que el último no cuenta.
+        if ev.ts != 0 && ev.ts < sub.last_ts {
+            return false;
+        }
+        sub.last_ts = ev.ts;
+        sub.since = now;
+        match ev.kind {
+            EventKind::SubagentStart => {
+                sub.working = true;
+                sub.action = None;
+            }
+            EventKind::PreTool => {
+                sub.working = true;
+                sub.action.clone_from(&action);
+            }
+            EventKind::PostTool => sub.action = None,
+            EventKind::SubagentStop | EventKind::TeammateIdle => {
+                sub.working = false;
+                sub.action = None;
+            }
+            _ => {}
+        }
+        let kind = sub.kind.clone();
+        match ev.kind {
+            EventKind::Permission => {
+                self.permission = action.map(|a| format!("{kind} · {a}"));
+                self.set_state(ExactState::Permission, now);
+            }
+            EventKind::PreTool | EventKind::SubagentStart if self.state != ExactState::Working => {
+                self.set_state(ExactState::Working, now);
+            }
+            _ => {}
+        }
+        true
+    }
+
     /// Anota una tarea creada o completada. `false` si no cambió nada.
     fn track_task(&mut self, id: Option<&str>, done: bool) -> bool {
         let Some(id) = id else { return false };
@@ -246,43 +290,10 @@ impl ExactTracker {
                 | EventKind::Permission
                 | EventKind::SubagentStart
                 | EventKind::SubagentStop
+                | EventKind::TeammateIdle
         );
         if let (Some(id), true) = (ev.agent_id.as_deref(), sub_event) {
-            let sub = p.subagent(id, ev.agent_type.as_deref(), now);
-            // El pipe puede entregar desordenado: un evento más viejo que el último no cuenta.
-            if ev.ts != 0 && ev.ts < sub.last_ts {
-                return false;
-            }
-            sub.last_ts = ev.ts;
-            sub.since = now;
-            match ev.kind {
-                EventKind::SubagentStart => {
-                    sub.working = true;
-                    sub.action = None;
-                }
-                EventKind::PreTool => {
-                    sub.working = true;
-                    sub.action.clone_from(&action);
-                }
-                EventKind::PostTool => sub.action = None,
-                EventKind::SubagentStop => {
-                    sub.working = false;
-                    sub.action = None;
-                }
-                _ => {}
-            }
-            let kind = sub.kind.clone();
-            match ev.kind {
-                EventKind::Permission => {
-                    p.permission = action.map(|a| format!("{kind} · {a}"));
-                    p.set_state(ExactState::Permission, now);
-                }
-                EventKind::PreTool | EventKind::SubagentStart if p.state != ExactState::Working => {
-                    p.set_state(ExactState::Working, now);
-                }
-                _ => {}
-            }
-            return true;
+            return p.apply_subagent(id, ev, action, now);
         }
 
         if ev.ts != 0 && ev.ts < p.last_ts {
@@ -368,7 +379,11 @@ impl ExactTracker {
                 return p.track_task(ev.detail.as_deref(), ev.kind == EventKind::TaskCompleted);
             }
             // Sin `agent_id`: se ignoran (no hay a quién atribuirlos).
-            EventKind::SubagentStart | EventKind::SubagentStop | EventKind::SessionEnd | EventKind::StatusLine => {
+            EventKind::SubagentStart
+            | EventKind::SubagentStop
+            | EventKind::TeammateIdle
+            | EventKind::SessionEnd
+            | EventKind::StatusLine => {
                 return false;
             }
         }
@@ -474,6 +489,19 @@ mod tests {
             [("a".to_string(), true), ("b".to_string(), false)]
         );
         assert!(!t.apply(&ev(EventKind::TaskCreated, 7), 106));
+        // Un compañero del equipo queda libre: su fila deja de trabajar; sin id no hay a quién.
+        let mut start = ev(EventKind::SubagentStart, 8);
+        start.agent_id = Some("a1".into());
+        assert!(t.apply(&start, 107));
+        let mut idle = ev(EventKind::TeammateIdle, 9);
+        idle.agent_id = Some("a1".into());
+        assert!(t.apply(&idle, 108));
+        assert!(!t.get("k1").unwrap().subagents.iter().any(|s| s.working));
+        assert!(!t.apply(&ev(EventKind::TeammateIdle, 10), 109));
+        let mut stranger = ev(EventKind::TeammateIdle, 11);
+        stranger.agent_id = Some("desconocido".into());
+        assert!(!t.apply(&stranger, 110));
+        assert_eq!(t.get("k1").unwrap().subagents.len(), 1, "sin fila fantasma");
     }
 
     fn sub(mut e: HookEvent, id: &str, kind: &str) -> HookEvent {

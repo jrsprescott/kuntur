@@ -39,6 +39,7 @@ mod palette_actions;
 mod prompt_editor;
 mod recent_tabs;
 mod sandbox;
+mod screen_restore;
 mod session_note;
 mod sessions;
 mod shortcut_sheet;

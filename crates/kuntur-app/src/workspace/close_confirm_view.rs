@@ -60,6 +60,9 @@ impl Workspace {
 
     /// Windows va a cerrar la ventana (× de la barra o Alt+F4): `false` la detiene y pregunta.
     pub(super) fn window_may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Idea 20: lo que se ve, por si la ventana se cierra (guardar de más no hace daño: se
+        // reemplaza en el próximo cierre y se borra al reabrir).
+        self.save_screens(cx);
         if self.close_confirm.allow_window {
             return true;
         }
@@ -80,6 +83,7 @@ impl Workspace {
 
     /// "Salir" desde el ícono de la bandeja (Fase 3): pregunta si hay algo en marcha; si no, cierra.
     pub(super) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_screens(cx);
         if !self.preview_may_close_window(cx) {
             return;
         }

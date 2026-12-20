@@ -14,6 +14,7 @@ pub mod pane;
 pub mod paste;
 pub mod progress;
 pub mod prompt_marks;
+pub mod restore;
 pub mod screen;
 pub mod shell;
 pub mod shells;

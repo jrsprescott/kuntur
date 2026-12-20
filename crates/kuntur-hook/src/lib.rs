@@ -11,6 +11,7 @@ pub mod event;
 pub mod guard;
 pub mod install;
 pub mod pipe;
+pub mod source;
 
 pub use event::{EventKind, GuardAsk, GuardReply, HookEvent, StatusLimits, decode};
 #[cfg(windows)]

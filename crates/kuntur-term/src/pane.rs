@@ -29,6 +29,9 @@ pub struct PaneOptions {
     pub size: GridSize,
     /// Variables de entorno extra para el programa (p. ej. `KUNTUR_PIPE`, `KUNTUR_SESSION`).
     pub env: Vec<(String, String)>,
+    /// Bytes que el emulador muestra antes de la primera salida del programa (idea 20: lo que se
+    /// veía al cerrar, ver [`crate::restore::preamble`]).
+    pub preamble: Vec<u8>,
 }
 
 impl PaneOptions {
@@ -49,6 +52,7 @@ impl PaneOptions {
                 cwd: None,
                 size,
                 env: Vec::new(),
+                preamble: Vec::new(),
             }
         }
         #[cfg(windows)]
@@ -76,6 +80,7 @@ impl PaneOptions {
             }
         }
         Self {
+            preamble: Vec::new(),
             program,
             args,
             cwd: None,
@@ -92,6 +97,7 @@ impl PaneOptions {
             "powershell.exe"
         };
         Self {
+            preamble: Vec::new(),
             program: program.into(),
             args: vec![
                 "-NoLogo".into(),
@@ -281,18 +287,33 @@ impl Pane {
         let reader = pair.master.try_clone_reader()?;
         let writer = pair.master.take_writer()?;
         let transport = Arc::new(LocalPty::new(pair.master, writer, child));
-        Self::with_transport(transport, reader, opts.size, on_change)
+        Self::start(transport, reader, opts.size, &opts.preamble, on_change)
     }
 
     /// Conecta un emulador nuevo a un transporte cualquiera: `reader` trae la salida del programa
     /// (su fin = el programa terminó) y `transport` lleva las teclas, el tamaño y las respuestas.
     pub fn with_transport(
         transport: Arc<dyn Transport>,
-        mut reader: Box<dyn Read + Send>,
+        reader: Box<dyn Read + Send>,
         size: GridSize,
         on_change: impl Fn() + Send + 'static,
     ) -> anyhow::Result<Pane> {
-        let emulator = Arc::new(Mutex::new(Emulator::new(size)));
+        Self::start(transport, reader, size, &[], on_change)
+    }
+
+    /// Como [`Self::with_transport`], con `preamble` ya en el emulador antes del lector.
+    fn start(
+        transport: Arc<dyn Transport>,
+        mut reader: Box<dyn Read + Send>,
+        size: GridSize,
+        preamble: &[u8],
+        on_change: impl Fn() + Send + 'static,
+    ) -> anyhow::Result<Pane> {
+        let mut first = Emulator::new(size);
+        if !preamble.is_empty() {
+            first.feed(preamble);
+        }
+        let emulator = Arc::new(Mutex::new(first));
         let exited = Arc::new(AtomicBool::new(false));
         let title = Arc::new(Mutex::new(None));
         let clipboard = Arc::new(Mutex::new(None));
@@ -492,6 +513,20 @@ impl Pane {
         Ok(())
     }
 
+    /// Texto de lo que se ve y del historial reciente, para guardarlo al cerrar (idea 20). `None`
+    /// con un programa a pantalla completa (vim, htop): esa pantalla no tiene sentido sin él.
+    pub fn saved_text(&self) -> Option<String> {
+        self.with_emulator(|e| {
+            if e.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN) {
+                return None;
+            }
+            let last = e.last_abs_line();
+            let span = i64::try_from(crate::restore::MAX_LINES * 2).unwrap_or(i64::MAX);
+            let first = last.saturating_sub(span).max(0);
+            crate::restore::trim_saved(&e.text_of_lines(first, last))
+        })
+    }
+
     /// Acceso al emulador (selección, scroll, captura de pantalla).
     pub fn with_emulator<R>(&self, f: impl FnOnce(&mut Emulator) -> R) -> R {
         f(&mut self
@@ -668,10 +703,13 @@ impl Pane {
                 })
             }
         };
-        self.with_emulator(|e| {
+        // Con el emulador bloqueado, solo la copia cruda; los colores y enlaces se resuelven después
+        // para no frenar al lector del PTY (idea 17).
+        let raw = self.with_emulator(|e| {
             e.search_refresh();
-            crate::Screen::capture_lines(e, palette, lines)
-        })
+            crate::screen::RawScreen::copy(e, lines)
+        });
+        raw.resolve(palette)
     }
 
     /// Desplaza el historial `lines` líneas visibles (positivo = hacia arriba), saltando la
@@ -962,6 +1000,7 @@ mod tests {
     #[test]
     fn ejecuta_un_programa_y_muestra_su_salida() {
         let opts = PaneOptions {
+            preamble: Vec::new(),
             program: "cmd.exe".into(),
             args: vec!["/c".into(), "echo hola-kuntur".into()],
             cwd: None,
@@ -975,6 +1014,7 @@ mod tests {
     #[test]
     fn envia_teclas_a_un_shell_interactivo() {
         let opts = PaneOptions {
+            preamble: Vec::new(),
             program: "cmd.exe".into(),
             args: vec!["/q".into(), "/k".into(), "prompt $G".into()],
             cwd: None,
@@ -1000,6 +1040,7 @@ mod tests {
     #[test]
     fn la_carpeta_actual_llega_por_osc_9_9() {
         let opts = PaneOptions {
+            preamble: Vec::new(),
             program: "cmd.exe".into(),
             args: vec!["/c".into(), "echo \x1b]9;9;C:\\Windows\x07listo-osc".into()],
             cwd: None,
@@ -1155,6 +1196,7 @@ mod tests {
     fn el_hijo_hereda_el_path_sin_duplicarlo() {
         let esperado = std::env::var_os("PATH").unwrap_or_default().encode_wide().count();
         let opts = PaneOptions {
+            preamble: Vec::new(),
             program: "powershell.exe".into(),
             args: vec![
                 "-NoProfile".into(),
@@ -1180,6 +1222,7 @@ mod tests {
     #[test]
     fn pasa_variables_y_lee_osc_7501() {
         let opts = PaneOptions {
+            preamble: Vec::new(),
             program: "cmd.exe".into(),
             args: vec![
                 "/c".into(),

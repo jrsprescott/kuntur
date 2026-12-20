@@ -165,7 +165,13 @@ fn resume_args(agent: AgentKind, session: &str) -> Option<(&'static str, Vec<Str
         AgentKind::ClaudeCode => Some(("claude", vec!["--resume".into(), id])),
         AgentKind::Codex => Some(("codex", vec!["resume".into(), id])),
         AgentKind::OpenCode => Some(("opencode", vec!["--session".into(), id])),
-        AgentKind::Qwen | AgentKind::Gemini | AgentKind::Copilot | AgentKind::Droid | AgentKind::Other => None,
+        AgentKind::Qwen
+        | AgentKind::Gemini
+        | AgentKind::Copilot
+        | AgentKind::Droid
+        | AgentKind::Kimi
+        | AgentKind::Amp
+        | AgentKind::Other => None,
     }
 }
 

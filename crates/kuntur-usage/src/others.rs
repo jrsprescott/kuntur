@@ -11,6 +11,14 @@
 //!   `inputTokens` incluye las dos cachés.
 //! - **Factory Droid**: `~/.factory/sessions/**/<id>.settings.json` con `tokenUsage` acumulado de la
 //!   sesión (un registro por sesión, con la fecha de `providerLockTimestamp` o la del archivo).
+//! - **Kimi CLI / Kimi Code** (0.7.2): `~/.kimi{,-code}/sessions/<grupo>/<sesión>/[agents/<a>/]wire.jsonl`.
+//!   Líneas `usage.record` con `usageScope: "turn"` y `usage {inputOther, output, inputCacheRead,
+//!   inputCacheCreation}` (Kimi Code) o `message.type: "StatusUpdate"` con `payload.token_usage`
+//!   en `snake_case` (Kimi CLI); `timestamp` en segundos. La caché ya viene aparte de la entrada.
+//! - **Amp** (0.7.2): `~/.local/share/amp/threads/*.json`, un JSON por hilo. Los nuevos traen el uso
+//!   en cada mensaje del asistente (`usage {inputTokens, outputTokens, cacheCreationInputTokens,
+//!   cacheReadInputTokens}`); los viejos, en `usageLedger.events` (`tokens {input, output}`, con la
+//!   caché en el mensaje `toMessageId`). Si hay libro de uso, manda él (los dos describen lo mismo).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -335,6 +343,201 @@ pub fn copilot_parse(text: &str, fallback_session: &str) -> Vec<UsageRecord> {
     out
 }
 
+// ── Kimi ────────────────────────────────────────────────────────────────────
+
+/// Modelo de Kimi cuando el registro no lo dice (el plan "Kimi for Coding").
+const KIMI_DEFAULT_MODEL: &str = "kimi-for-coding";
+
+/// `wire.jsonl` de las sesiones bajo una carpeta de Kimi (`~/.kimi` o `~/.kimi-code`).
+pub fn kimi_files(kimi_dir: &Path) -> Vec<PathBuf> {
+    files_under(&kimi_dir.join("sessions"), &["wire.jsonl"])
+}
+
+/// Modelo configurado en `config.json` de Kimi (para los registros viejos, que no lo traen).
+pub fn kimi_model(kimi_dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(kimi_dir.join("config.json")).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    s(&v, "model").map(str::to_string)
+}
+
+/// Lee un `wire.jsonl`. La sesión es la carpeta que sigue al grupo (`sessions/<grupo>/<sesión>`).
+pub fn kimi_read_file(path: &Path, default_model: Option<&str>) -> Vec<UsageRecord> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let session = component_after(path, "sessions")
+        .and_then(|group| component_after(path, &group))
+        .unwrap_or_default();
+    kimi_parse(&text, &session, default_model.unwrap_or(KIMI_DEFAULT_MODEL))
+}
+
+pub fn kimi_parse(text: &str, session: &str, default_model: &str) -> Vec<UsageRecord> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let usage = if s(&v, "type") == Some("usage.record") {
+            if s(&v, "usageScope") != Some("turn") {
+                continue;
+            }
+            v.get("usage").map(|u| {
+                (
+                    n(u, "inputOther"),
+                    n(u, "output"),
+                    n(u, "inputCacheRead"),
+                    n(u, "inputCacheCreation"),
+                )
+            })
+        } else {
+            v.get("message")
+                .filter(|m| s(m, "type") == Some("StatusUpdate"))
+                .and_then(|m| m.get("payload"))
+                .and_then(|p| p.get("token_usage"))
+                .map(|u| {
+                    (
+                        n(u, "input_other"),
+                        n(u, "output"),
+                        n(u, "input_cache_read"),
+                        n(u, "input_cache_creation"),
+                    )
+                })
+        };
+        let Some((input, output, cache_read, cache_write)) = usage else {
+            continue;
+        };
+        if input + output + cache_read + cache_write == 0 {
+            continue;
+        }
+        let Some(ts) = v.get("timestamp").and_then(Value::as_f64).and_then(seconds) else {
+            continue;
+        };
+        let mut r = record(AgentKind::Kimi, s(&v, "model").unwrap_or(default_model), ts, session);
+        r.input = input;
+        r.output = output;
+        r.cache_read = cache_read;
+        r.cache_write = cache_write;
+        // Kimi CLI puede repetir un `StatusUpdate` (sesiones reanudadas): su `message_id` lo delata.
+        r.key = v
+            .pointer("/message/payload/message_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(|id| format!("{session}|{id}"));
+        out.push(r);
+    }
+    out
+}
+
+/// Segundos Unix de una fecha en segundos con decimales; `None` si no cae entre 2000 y 2100 (dato
+/// roto o en otra unidad).
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "acotado a fechas entre 2000 y 2100 antes de convertir: cabe en i64"
+)]
+fn seconds(v: f64) -> Option<i64> {
+    const RANGE: std::ops::RangeInclusive<f64> = 946_684_800.0..=4_102_444_800.0;
+    RANGE.contains(&v).then(|| v.trunc() as i64)
+}
+
+// ── Amp ─────────────────────────────────────────────────────────────────────
+
+/// Hilos de Amp (`~/.local/share/amp/threads/*.json`).
+pub fn amp_files(root: &Path) -> Vec<PathBuf> {
+    files_under(root, &[".json"])
+}
+
+pub fn amp_read_file(path: &Path) -> Vec<UsageRecord> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let fallback = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    amp_parse(&text, &fallback)
+}
+
+/// Id de un mensaje de Amp (número o texto) como texto.
+fn amp_id(v: &Value, key: &str) -> Option<String> {
+    match v.get(key)? {
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(t) if !t.is_empty() => Some(t.clone()),
+        _ => None,
+    }
+}
+
+pub fn amp_parse(text: &str, fallback_session: &str) -> Vec<UsageRecord> {
+    let Ok(thread) = serde_json::from_str::<Value>(text) else {
+        return Vec::new();
+    };
+    let session = s(&thread, "id").unwrap_or(fallback_session).to_string();
+    let title = s(&thread, "title").map(str::to_string);
+    let messages: Vec<&Value> = thread
+        .get("messages")
+        .and_then(Value::as_array)
+        .map(|m| m.iter().filter(|m| s(m, "role") == Some("assistant")).collect())
+        .unwrap_or_default();
+    let events = thread
+        .get("usageLedger")
+        .and_then(|l| l.get("events"))
+        .and_then(Value::as_array)
+        .filter(|e| !e.is_empty());
+    let mut out = Vec::new();
+    if let Some(events) = events {
+        // Caché por mensaje, para sumarla a su evento del libro.
+        let cache: HashMap<String, (u64, u64)> = messages
+            .iter()
+            .filter_map(|m| {
+                let u = m.get("usage")?;
+                Some((
+                    amp_id(m, "messageId")?,
+                    (n(u, "cacheReadInputTokens"), n(u, "cacheCreationInputTokens")),
+                ))
+            })
+            .collect();
+        for e in events {
+            let Some(t) = e.get("tokens") else { continue };
+            let Some(ts) = s(e, "timestamp").and_then(parse_iso) else {
+                continue;
+            };
+            let mut r = record(AgentKind::Amp, s(e, "model").unwrap_or("amp"), ts, &session);
+            r.input = n(t, "input");
+            r.output = n(t, "output");
+            if let Some(&(read, write)) = amp_id(e, "toMessageId").and_then(|id| cache.get(&id)) {
+                r.cache_read = read;
+                r.cache_write = write;
+            }
+            if r.input + r.output + r.cache_read + r.cache_write == 0 {
+                continue;
+            }
+            r.key = s(e, "id").map(|id| format!("{session}|{id}"));
+            out.push(r);
+        }
+    } else {
+        for m in messages {
+            let Some(u) = m.get("usage") else { continue };
+            let model = s(m, "model").or_else(|| s(u, "model")).unwrap_or("amp");
+            let Some(ts) = s(m, "timestamp").or_else(|| s(u, "timestamp")).and_then(parse_iso) else {
+                continue;
+            };
+            let mut r = record(AgentKind::Amp, model, ts, &session);
+            r.input = n(u, "inputTokens");
+            r.output = n(u, "outputTokens");
+            r.cache_read = n(u, "cacheReadInputTokens");
+            r.cache_write = n(u, "cacheCreationInputTokens");
+            if r.input + r.output + r.cache_read + r.cache_write == 0 {
+                continue;
+            }
+            r.key = amp_id(m, "messageId").map(|id| format!("{session}|{id}"));
+            out.push(r);
+        }
+    }
+    for r in &mut out {
+        r.title.clone_from(&title);
+    }
+    out
+}
+
 // ── Factory Droid ───────────────────────────────────────────────────────────
 
 /// `<sesión>.settings.json` bajo `~/.factory/sessions`.
@@ -385,7 +588,63 @@ pub fn droid_parse(text: &str, session: &str, modified: i64, project: Option<Str
 #[cfg(test)]
 mod tests {
     use crate::AgentKind;
-    use crate::others::{copilot_parse, droid_parse, gemini_parse, qwen_parse};
+    use crate::others::{amp_parse, copilot_parse, droid_parse, gemini_parse, kimi_parse, qwen_parse};
+
+    #[test]
+    fn kimi_lee_los_dos_formatos() {
+        let text = [
+            r#"{"type":"metadata","protocol_version":"1"}"#,
+            r#"{"timestamp":1797500000.5,"message":{"type":"StatusUpdate","payload":{"token_usage":{"input_other":100,"output":20,"input_cache_read":300,"input_cache_creation":5}}}}"#,
+            r#"{"type":"usage.record","usageScope":"turn","timestamp":1797500100,"model":"kimi-k2.6","usage":{"inputOther":10,"output":2,"inputCacheRead":7,"inputCacheCreation":0}}"#,
+            r#"{"type":"usage.record","usageScope":"step","timestamp":1797500101,"usage":{"inputOther":99,"output":99}}"#,
+            r#"{"type":"usage.record","usageScope":"turn","usage":{"inputOther":1}}"#,
+        ]
+        .join("\n");
+        let r = kimi_parse(&text, "s1", "kimi-for-coding");
+        assert_eq!(r.len(), 2, "sin pasos sueltos ni registros sin fecha");
+        assert_eq!(
+            (
+                r[0].model.as_str(),
+                r[0].input,
+                r[0].output,
+                r[0].cache_read,
+                r[0].cache_write
+            ),
+            ("kimi-for-coding", 100, 20, 300, 5)
+        );
+        assert_eq!((r[1].model.as_str(), r[1].ts), ("kimi-k2.6", 1_797_500_100));
+        assert_eq!(r[0].ts, 1_797_500_000);
+        let with_id = r#"{"timestamp":1797500000,"message":{"type":"StatusUpdate","payload":{"message_id":"m1","token_usage":{"input_other":1}}}}"#;
+        assert_eq!(kimi_parse(with_id, "s1", "k")[0].key.as_deref(), Some("s1|m1"));
+    }
+
+    #[test]
+    fn amp_mensajes_y_libro_de_uso() {
+        let thread = r#"{"id":"T-1","title":"Migrar","messages":[
+            {"role":"user","messageId":0},
+            {"role":"assistant","messageId":1,"timestamp":"2026-12-20T10:00:00Z","model":"claude-sonnet-5-5","usage":{"inputTokens":10,"outputTokens":178,"cacheCreationInputTokens":986,"cacheReadInputTokens":11372}}
+        ]}"#;
+        let r = amp_parse(thread, "f");
+        assert_eq!(r.len(), 1);
+        assert_eq!(
+            (r[0].input, r[0].output, r[0].cache_read, r[0].cache_write),
+            (10, 178, 11_372, 986)
+        );
+        assert_eq!(
+            (r[0].session_id.as_str(), r[0].title.as_deref()),
+            ("T-1", Some("Migrar"))
+        );
+
+        let ledger = r#"{"id":"T-2","usageLedger":{"events":[
+            {"id":"e1","timestamp":"2026-12-20T11:00:00Z","model":"gpt-6.2-sol","tokens":{"input":1200,"output":340},"toMessageId":1}
+        ]},"messages":[{"role":"assistant","messageId":1,"usage":{"cacheCreationInputTokens":500,"cacheReadInputTokens":7000}}]}"#;
+        let r = amp_parse(ledger, "f");
+        assert_eq!(r.len(), 1, "el libro manda: el mensaje no se cuenta otra vez");
+        assert_eq!(
+            (r[0].input, r[0].output, r[0].cache_read, r[0].cache_write),
+            (1200, 340, 7000, 500)
+        );
+    }
 
     #[test]
     fn gemini_jsonl_separa_la_cache_y_toma_la_ultima_version() {

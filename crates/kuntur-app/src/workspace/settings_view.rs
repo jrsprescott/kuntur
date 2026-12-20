@@ -47,6 +47,7 @@ pub(super) enum Row {
     Marquee,
     CtrlTabRecent,
     ConfirmClose,
+    RestoreScreen,
     /// Fase 3: al cerrar la ventana, salir o seguir en la bandeja.
     CloseAction,
     Guard,
@@ -85,7 +86,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 44] = [
+    const ALL: [Row; 45] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -106,6 +107,7 @@ impl Row {
         Row::CtrlTabRecent,
         Row::ConfirmClose,
         Row::CloseAction,
+        Row::RestoreScreen,
         Row::Guard,
         Row::Sandbox,
         Row::SandboxMemory,
@@ -186,6 +188,7 @@ impl Row {
             Row::ResumeAgents => (T::ResumeAgents, Some(T::ResumeAgentsHint)),
             Row::CtrlTabRecent => (T::CtrlTabRecent, Some(T::CtrlTabRecentHint)),
             Row::ConfirmClose => (T::ConfirmClose, Some(T::ConfirmCloseHint)),
+            Row::RestoreScreen => (T::RestoreScreen, Some(T::RestoreScreenHint)),
             Row::Guard => (T::Guard, Some(T::GuardHint)),
             Row::Sandbox => (T::Sandbox, Some(T::SandboxHint)),
             Row::SandboxMemory => (T::SandboxMemory, Some(T::SandboxMemoryHint)),
@@ -264,6 +267,7 @@ impl Section {
                 &[Row::InstallFonts],
                 &[Row::Welcome, Row::ResumeAgents],
                 &[Row::CtrlTabRecent, Row::ConfirmClose, Row::CloseAction],
+                &[Row::RestoreScreen],
                 &[Row::Guard],
                 &[Row::Sandbox, Row::SandboxMemory, Row::SandboxCpu],
                 &[Row::PromptCtrlEnter],
@@ -723,6 +727,10 @@ impl Workspace {
             }
             Row::ConfirmClose => {
                 self.settings.confirmar_cierre = !self.settings.confirmar_cierre;
+                self.persist();
+            }
+            Row::RestoreScreen => {
+                self.settings.restaurar_pantalla = !self.settings.restaurar_pantalla;
                 self.persist();
             }
             Row::Guard => {
@@ -1361,6 +1369,7 @@ impl Workspace {
             Row::ResumeAgents => self.switch_row(row, self.settings.resume_agents, self.settings.bienvenida, cx),
             Row::CtrlTabRecent => self.switch_row(row, self.settings.ctrl_tab_reciente, true, cx),
             Row::ConfirmClose => self.switch_row(row, self.settings.confirmar_cierre, true, cx),
+            Row::RestoreScreen => self.switch_row(row, self.settings.restaurar_pantalla, true, cx),
             Row::Guard => self.guard_row(row, cx),
             Row::PromptCtrlEnter => self.switch_row(row, self.settings.prompt_ctrl_enter, true, cx),
             Row::Sandbox | Row::SandboxMemory | Row::SandboxCpu => self.sandbox_row(row, cx),

@@ -133,6 +133,7 @@ mod tests {
             cwd: Some(PathBuf::from(r"D:\web")),
             size: GridSize::new(100, 30),
             env: vec![("KUNTUR_SESSION".into(), "k1".into())],
+            preamble: Vec::new(),
         };
         let plan = WritePlan {
             dirs: vec![PathBuf::from(r"D:\web")],
