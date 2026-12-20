@@ -52,6 +52,7 @@ impl PaneOptions {
                 cwd: None,
                 size,
                 env: Vec::new(),
+                preamble: Vec::new(),
             }
         }
         #[cfg(windows)]
