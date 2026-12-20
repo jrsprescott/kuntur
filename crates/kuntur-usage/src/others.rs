@@ -136,17 +136,18 @@ pub fn gemini_read_file(path: &Path, project: Option<&str>) -> Vec<UsageRecord> 
 pub fn gemini_parse(text: &str, fallback_session: &str, project: Option<&str>) -> Vec<UsageRecord> {
     let mut session = fallback_session.to_string();
     let mut title = None;
-    // Por id: la última versión de cada mensaje.
-    let mut messages: Vec<(Option<String>, Value)> = Vec::new();
-    let push = |m: Value, messages: &mut Vec<(Option<String>, Value)>| {
-        let id = s(&m, "id").map(str::to_string);
-        if let Some(id) = &id
-            && let Some(slot) = messages.iter_mut().find(|(k, _)| k.as_ref() == Some(id))
-        {
-            slot.1 = m;
-            return;
+    // Por id: la última versión de cada mensaje (índice aparte: sesiones con miles de mensajes).
+    let mut messages: Vec<Value> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut push = |m: Value, messages: &mut Vec<Value>| {
+        if let Some(id) = s(&m, "id") {
+            if let Some(&i) = index.get(id) {
+                messages[i] = m;
+                return;
+            }
+            index.insert(id.to_string(), messages.len());
         }
-        messages.push((id, m));
+        messages.push(m);
     };
     // JSON viejo: un documento con `messages`.
     if let Ok(doc) = serde_json::from_str::<Value>(text)
@@ -189,7 +190,7 @@ pub fn gemini_parse(text: &str, fallback_session: &str, project: Option<&str>) -
     }
     messages
         .iter()
-        .filter_map(|(_, m)| gemini_message(m, &session))
+        .filter_map(|m| gemini_message(m, &session))
         .map(|mut r| {
             r.title.clone_from(&title);
             r.project = project.map(str::to_string);

@@ -770,7 +770,7 @@ texts! {
     EdSecretsHint => "Tapa los valores de .env, claves y tokens; se ven en la línea del cursor", "Masks .env values, keys and tokens; visible on the cursor line";
     EditSavedNotFormatted => "Guardado sin formatear", "Saved without formatting";
     EdFormat => "Formatear al guardar", "Format on save";
-    EdFormatHint => "Con el formateador del lenguaje si está instalado: rustfmt, prettier, ruff o black, gofmt, taplo, clang-format", "With the language's formatter if installed: rustfmt, prettier, ruff or black, gofmt, taplo, clang-format";
+    EdFormatHint => "Con el formateador del lenguaje si está instalado: rustfmt, prettier, ruff o black, gofmt, taplo, clang-format. Usa el prettier del proyecto (node_modules) si lo trae: actívalo solo en repositorios de confianza", "With the language's formatter if installed: rustfmt, prettier, ruff or black, gofmt, taplo, clang-format. Uses the project's prettier (node_modules) if present: turn it on only for repositories you trust";
     EdPosition => "Recordar la posición", "Remember position";
     EdPositionHint => "Cada archivo se abre en la línea donde lo dejaste", "Each file opens at the line where you left it";
 }
