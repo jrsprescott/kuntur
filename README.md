@@ -14,7 +14,7 @@ Already installed? Kuntur tells you when a new version is out and updates in one
 AI coding agents on the command line (Claude Code, Codex, OpenCode, Qwen, Gemini…). Like a condor seeing the whole
 valley from above, you see every session at a glance and what each agent is doing right now.
 
-![Kuntur with three sessions, the agents panel and a docked terminal (Dark theme)](docs/images/kuntur-dark.png)
+![Kuntur with three sessions, the agents panel (working, asking permission, done), a docked terminal and the Update button at the top right (Dark theme)](docs/images/kuntur-dark.png)
 
 - **Light:** about **60–80 MB of RAM** with one window, under **120 MB** with five sessions and several agents
   (Warp uses ~900 MB on the same machine). Native GPU rendering through [GPUI](https://www.gpui.rs/).
@@ -62,8 +62,8 @@ valley from above, you see every session at a glance and what each agent is doin
   at most one per session every few minutes, only in the background) and update checks.
 - **Local AI:** detects LM Studio and Ollama (and Jan, llama.cpp), lists their models and opens **OpenCode with a
   local model** in one click — an agent that runs 100 % on your machine, no cloud and no cost.
-- **Updates in one click:** a notice when a new version is out; Kuntur downloads the installer, verifies its SHA-256
-  and signature, installs it and reopens.
+- **Updates in one click:** when a new version is out, an **Update to X** button appears at the top right of the title
+  bar; Kuntur downloads the installer, verifies its SHA-256 and signature, installs it and reopens.
 
 | Settings (Blue) | Files and right-click menu (Dark) |
 |---|---|
@@ -72,6 +72,10 @@ valley from above, you see every session at a glance and what each agent is doin
 | Usage (Blue) | Preview (White) |
 |---|---|
 | ![Agent usage view with synthetic data](docs/images/kuntur-usage.png) | ![Markdown preview](docs/images/kuntur-preview.png) |
+
+| Editor with syntax highlighting (Grafito) | Attention inbox (Nórdico) |
+|---|---|
+| ![Built-in editor with Rust syntax highlighting](docs/images/kuntur-editor.png) | ![Attention inbox: sessions that need you, working, in review and done](docs/images/kuntur-inbox.png) |
 
 ## Install
 

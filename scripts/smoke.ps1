@@ -462,8 +462,9 @@ if ($PasteImage) {
     $smokeEnv.KUNTUR_SMOKE_PASTE_IMAGE = $synthetic
 }
 $editFile = $null
-if (($PreviewEdit -or $PreviewEditor) -and $Preview) {
-    # Copia de trabajo fuera del repo (target\ no se sube), para poder modificarla.
+if (($PreviewEdit -or $PreviewEditor) -and $Preview -and -not [System.IO.Path]::IsPathRooted($Preview)) {
+    # Copia de trabajo fuera del repo (target\ no se sube), para poder modificarla. Una ruta absoluta
+    # se edita tal cual: debe ser ya una copia desechable (p. ej. una carpeta de demostración).
     $dir = Join-Path $root 'target\smoke-preview'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $editFile = Join-Path $dir (Split-Path $Preview -Leaf)
