@@ -6,6 +6,8 @@ Spanish, are in [`docs/plans/`](docs/plans/).
 
 ## [Unreleased]
 
+## [0.6.1] — Uso de hoy al pasar el mouse por el agente
+
 ### Added
 - **Today's usage on hover:** the card of an installed agent (bottom of the left panel, also in the compact panel)
   now shows today's tokens (input, output, cache read/written), estimated API cost, messages and sessions, the last
