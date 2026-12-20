@@ -29,7 +29,7 @@ Spanish, are in [`docs/plans/`](docs/plans/).
   state); with the search open and continuous output, the search is recomputed at most every 120 ms while drawing
   instead of on every frame; OSC 8 links are checked once per URI instead of once per cell; the download progress
   repaints only when the percentage changes.
-- Dependencies: `sha2` 0.10 → 0.11 and `notify` 9 → 8, so each is compiled once (they were duplicated).
+- Dependencies: `sha2` 0.10 → 0.11, so it is compiled once (it was duplicated).
 
 ## [0.7.2] — Ganchos de Gemini CLI y Antigravity, consumo de Kimi y Amp, restaurar la pantalla y ConPTY incluido
 

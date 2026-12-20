@@ -22,7 +22,8 @@
     `rust-review`, `m10-performance`): URL de descarga solo de GitHub por https, nombre local fijo, sin `"`/`%` en
     la línea de `cmd`, `timeout_per_read`, limpieza de instaladores viejos; pantallas en la carpeta local, con el
     nombre de la sesión y guardadas solo al cerrar de verdad; un bloqueo del emulador por cuadro, búsqueda
-    limitada a cada 120 ms al dibujar, enlaces OSC 8 una vez por URI; `sha2` y `notify` sin duplicar.
+    limitada a cada 120 ms al dibujar, enlaces OSC 8 una vez por URI; `sha2` sin duplicar (`notify` 8, el de gpui-component, rompía
+    la prueba del vigilante en macOS: se queda en 9).
   - Pendiente: marquesina (redibuja el `Workspace` cada 80 ms mientras se mueve; medir antes de separarla en su
     propia vista), perfil con `codegen-units=1` (compila mucho más lento en 2 núcleos; medir), probar SFTP con VPN.
 - **0.7.1** (rama `fix/0.7.1`): correcciones de la revisión con la skill `beautiful-rust:rust-review` (subida
