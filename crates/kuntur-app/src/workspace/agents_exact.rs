@@ -774,6 +774,7 @@ impl Workspace {
             out.push(self.render_installer(inst, cx));
         }
         out.extend(self.render_guard_overlay(cx));
+        out.extend(self.render_smoke_usage_card(cx));
         if let Some((text, at)) = &self.exact.notice
             && at.elapsed() < Duration::from_secs(NOTICE_SECS)
         {

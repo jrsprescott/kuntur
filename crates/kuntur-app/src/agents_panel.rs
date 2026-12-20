@@ -66,21 +66,29 @@ impl AgentRow {
             Some(e) if e.state == ExactState::Working => {
                 e.action.clone().unwrap_or_else(|| e.state.label().to_string())
             }
-            Some(e) if e.failure.is_some() => failure_label(e.failure.as_deref().unwrap_or_default()).to_string(),
             _ => self.state_label().to_string(),
         };
-        // 0.6.0: modelo y contexto usado (de la línea de estado de Claude Code).
-        match &self.exact {
-            Some(e) if e.model.is_some() || e.context_pct.is_some() => {
-                let mut parts = vec![main];
-                parts.extend(e.model.clone());
-                if let Some(pct) = e.context_pct {
-                    parts.push(format!("contexto {pct} %"));
-                }
-                parts.join(" · ")
-            }
-            _ => main,
+        match self.extra() {
+            Some(extra) => format!("{main} · {extra}"),
+            None => main,
         }
+    }
+
+    /// Modelo y contexto usado (de la línea de estado de Claude Code), o por qué se detuvo:
+    /// "Opus · 23 % ctx", "⚠ límite de uso". `None` si no se sabe nada.
+    pub fn extra(&self) -> Option<String> {
+        let e = self.exact.as_ref()?;
+        let mut parts: Vec<String> = Vec::new();
+        if e.state != ExactState::Working
+            && let Some(f) = e.failure.as_deref()
+        {
+            parts.push(failure_label(f).to_string());
+        }
+        parts.extend(e.model.clone());
+        if let Some(pct) = e.context_pct {
+            parts.push(format!("{pct} % ctx"));
+        }
+        (!parts.is_empty()).then(|| parts.join(" · "))
     }
 
     /// ¿El estado pide atención del usuario (permiso o respuesta)? Se muestra en ámbar.
@@ -95,11 +103,11 @@ impl AgentRow {
 /// Por qué se detuvo el agente (`error` de `StopFailure`).
 fn failure_label(error: &str) -> &'static str {
     match error {
-        "rate_limit" => "detenido: límite de uso",
-        "billing_error" => "detenido: facturación",
-        "authentication_failed" => "detenido: sesión vencida",
-        "server_error" => "detenido: error del servidor",
-        _ => "detenido por un error",
+        "rate_limit" => "⚠ límite de uso",
+        "billing_error" => "⚠ facturación",
+        "authentication_failed" => "⚠ sesión vencida",
+        "server_error" => "⚠ error del servidor",
+        _ => "⚠ se detuvo por un error",
     }
 }
 
@@ -320,5 +328,24 @@ mod tests {
         r.pid = 0;
         r.docked = true;
         assert_ne!(r.key(), row("web", "claude", AgentState::Working).key());
+        // 0.6.0: modelo y contexto de la línea de estado; motivo de la detención.
+        let line = HookEvent {
+            model: Some("Opus".into()),
+            context_pct: Some(23.4),
+            ..ev(EventKind::StatusLine, None, None)
+        };
+        t.apply(&line, 4);
+        r.exact = t.get("k1").cloned();
+        assert_eq!(r.extra().as_deref(), Some("Opus · 23 % ctx"));
+        assert_eq!(r.detail(), "terminó · Opus · 23 % ctx");
+        t.apply(
+            &HookEvent {
+                message: Some("rate_limit".into()),
+                ..ev(EventKind::StopFailure, None, None)
+            },
+            5,
+        );
+        r.exact = t.get("k1").cloned();
+        assert_eq!(r.extra().as_deref(), Some("⚠ límite de uso · Opus · 23 % ctx"));
     }
 }

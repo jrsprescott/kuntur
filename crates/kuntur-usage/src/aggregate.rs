@@ -153,6 +153,11 @@ fn zoned(ts: i64, tz: &TimeZone) -> jiff::ZonedDateTime {
         .to_zoned_datetime(tz.clone())
 }
 
+/// Comienzo (segundos Unix) de hoy en la zona `tz`.
+pub fn today_start(now: i64, tz: &TimeZone) -> i64 {
+    day_start(zoned(now, tz).date(), tz)
+}
+
 /// Comienzo (segundos Unix) del día local `date`.
 fn day_start(date: Date, tz: &TimeZone) -> i64 {
     date.to_zoned_datetime(tz.clone())
@@ -358,6 +363,81 @@ fn top_tasks(records: &[&UsageRecord]) -> Vec<TaskRow> {
     rows.sort_by(|a, b| b.total.cmp(&a.total).then_with(|| a.title.cmp(&b.title)));
     rows.truncate(TOP_TASKS);
     rows
+}
+
+/// Uso de hoy de un agente, para la tarjeta al pasar el mouse por su ícono (0.6.0).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AgentToday {
+    /// Entrada (sin caché), salida, lectura y escritura de caché.
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    /// Costo en micro-dólares (estimado con precios de API, o real si la fuente lo trae).
+    pub cost_micros: u64,
+    /// `true` si algún turno no tiene precio conocido (el costo es una cota inferior).
+    pub cost_partial: bool,
+    /// Turnos (respuestas) y sesiones distintas.
+    pub turns: u64,
+    pub sessions: u64,
+    /// Modelo con más tokens hoy.
+    pub top_model: Option<String>,
+    /// Entrada + salida en las últimas 5 horas (la ventana de sesión de Claude Code).
+    pub last_5h: u64,
+    /// Segundos Unix del último turno.
+    pub last_ts: i64,
+}
+
+/// Acumulado de un agente: su uso, tokens por modelo y sesiones vistas.
+type TodayAcc<'a> = (AgentToday, HashMap<&'a str, u64>, Vec<&'a str>);
+
+/// Uso de hoy (día local) de cada agente, del que más tokens gastó al que menos. `last_5h` también
+/// cuenta lo de antes de medianoche si cae en las últimas 5 horas.
+pub fn today_by_agent(records: &[UsageRecord], now: i64, tz: &TimeZone) -> Vec<(AgentKind, AgentToday)> {
+    let today = zoned(now, tz).date();
+    let start = day_start(today, tz);
+    let five_hours_ago = now - 5 * 3600;
+    let mut by_agent: HashMap<AgentKind, TodayAcc<'_>> = HashMap::new();
+    for r in records
+        .iter()
+        .filter(|r| r.ts >= start.min(five_hours_ago) && r.ts <= now)
+    {
+        let (t, models, sessions) = by_agent.entry(r.agent).or_default();
+        if r.ts >= five_hours_ago {
+            t.last_5h += r.total();
+        }
+        // Antes de medianoche: solo cuenta para las últimas 5 h.
+        if r.ts < start {
+            continue;
+        }
+        t.input += r.input;
+        t.output += r.output;
+        t.cache_read += r.cache_read;
+        t.cache_write += r.cache_write;
+        match r.cost.micros() {
+            Some(m) => t.cost_micros += m,
+            None => t.cost_partial = true,
+        }
+        t.turns += 1;
+        t.last_ts = t.last_ts.max(r.ts);
+        *models.entry(r.model.as_str()).or_default() += r.total();
+        if !sessions.contains(&r.session_id.as_str()) {
+            sessions.push(r.session_id.as_str());
+        }
+    }
+    let mut out: Vec<(AgentKind, AgentToday)> = by_agent
+        .into_iter()
+        .map(|(agent, (mut t, models, sessions))| {
+            t.sessions = sessions.len() as u64;
+            t.top_model = models
+                .into_iter()
+                .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(a.0)))
+                .map(|(m, _)| m.to_string());
+            (agent, t)
+        })
+        .collect();
+    out.sort_by_key(|(agent, t)| (std::cmp::Reverse(t.input + t.output), *agent));
+    out
 }
 
 #[cfg(test)]
@@ -659,5 +739,30 @@ mod tests {
         assert_eq!(labels, ["Hoy", "7 días", "30 días"]);
         let days: Vec<_> = Period::ALL.iter().map(|p| p.days()).collect();
         assert_eq!(days, [1, 7, 30]);
+    }
+
+    #[test]
+    fn uso_de_hoy_por_agente() {
+        let mut ayer = rec("s0", "claude-opus-5-5", "2026-11-22T20:00:00-05:00", 999, 999);
+        ayer.cost = Cost::Estimated(1);
+        let mut a = rec("s1", "claude-opus-5-5", "2026-11-23T06:00:00-05:00", 100, 50);
+        a.cache_read = 1_000;
+        a.cost = Cost::Estimated(2_000);
+        let mut b = rec("s2", "claude-sonnet-5-5", "2026-11-23T11:00:00-05:00", 10, 5);
+        b.cost = Cost::Estimated(500);
+        let c = rec("s2", "claude-opus-5-5", "2026-11-23T11:30:00-05:00", 20, 10);
+        let mut codex = rec("c1", "gpt-5", "2026-11-23T09:00:00-05:00", 1, 1);
+        codex.agent = AgentKind::Codex;
+        let out = today_by_agent(&[ayer, a, b, c, codex], now(), &lima());
+        assert_eq!(out.len(), 2);
+        let (agent, t) = &out[0];
+        assert_eq!(*agent, AgentKind::ClaudeCode);
+        assert_eq!((t.input, t.output, t.cache_read), (130, 65, 1_000));
+        assert_eq!((t.turns, t.sessions), (3, 2));
+        assert_eq!((t.cost_micros, t.cost_partial), (2_500, true));
+        assert_eq!(t.top_model.as_deref(), Some("claude-opus-5-5"));
+        // Últimas 5 h (desde las 7:00): solo b y c.
+        assert_eq!(t.last_5h, 45);
+        assert_eq!(out[1].0, AgentKind::Codex);
     }
 }

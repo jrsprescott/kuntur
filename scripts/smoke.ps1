@@ -227,6 +227,8 @@ param(
     # Mejora 6: con -AgentEvents (eventos "prompt" con texto), la vista previa del último prompt de
     # la primera sesión como si el mouse estuviera sobre su marca en la barra de desplazamiento.
     [switch]$PromptHover,
+    # 0.6.0: tarjeta de uso de Claude Code abierta junto a su ícono (uso de hoy sintético).
+    [switch]$UsageCard,
     # Estado de git (Fase 1, mejora 1): crea en %TEMP%\kuntur-smoke-git repositorios SINTÉTICOS
     # (tienda-web: rama feat/pagos con 2 commits por subir, 1 por bajar y cambios sin confirmar;
     # api-pagos: main con cambios y sin rama remota; blog: main limpia; notas: no es repositorio). Son las carpetas de la barra
@@ -602,6 +604,7 @@ if ($PromptHover) {
     # Después de los comandos y de los eventos sintéticos (3 s + sus demoras).
     $smokeEnv.KUNTUR_SMOKE_PROMPT_HOVER = "$(2500 + 600 * $Commands.Count + 9000)"
 }
+if ($UsageCard) { $smokeEnv.KUNTUR_SMOKE_USAGE_CARD = '1' }
 if ($CtrlTab) { $smokeEnv.KUNTUR_SMOKE_CTRL_TAB = '1' }
 if ($Templates) { $smokeEnv.KUNTUR_SMOKE_TEMPLATES = $Templates }
 if ($Inbox) { $smokeEnv.KUNTUR_SMOKE_INBOX = '1' }

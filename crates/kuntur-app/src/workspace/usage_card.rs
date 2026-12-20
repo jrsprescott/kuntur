@@ -1,6 +1,8 @@
 //! Tarjeta de uso de un agente instalado, al pasar el mouse por su ícono del panel izquierdo: lo
 //! que queda de la semana (grande, con barra), cuándo se reinicia, el gráfico de la semana con la
 //! proyección al ritmo actual, y la sesión de 5 h. Los datos vienen de `kuntur_usage::LimitsLog`.
+//! Debajo (0.6.0), el uso de hoy de los registros locales: tokens, costo estimado, mensajes y
+//! modelo; ese no depende de los ganchos.
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -13,6 +15,8 @@ use super::side_panel::icon_badge;
 use super::*;
 use crate::agent_icons::AgentIcon;
 use crate::agents_panel::RingLevel;
+use crate::usage_format::{compact, usd};
+use kuntur_usage::AgentToday;
 
 /// Ancho de la tarjeta.
 const CARD_WIDTH: f32 = 272.0;
@@ -41,10 +45,24 @@ pub(super) struct UsageCard {
     /// Qué hace un clic en el ícono.
     pub(super) action: &'static str,
     pub(super) colors: UiColors,
+    /// Uso de hoy (se lee al pasar el mouse; la tarjeta se redibuja al llegar).
+    pub(super) today: Entity<super::usage_today::TodayUsage>,
+}
+
+impl UsageCard {
+    /// La tarjeta como vista del tooltip: se redibuja cuando llega el uso de hoy.
+    pub(super) fn view(&self, cx: &mut App) -> AnyView {
+        let card = self.clone();
+        cx.new(|cx| {
+            cx.observe(&card.today, |_, _, cx| cx.notify()).detach();
+            card
+        })
+        .into()
+    }
 }
 
 impl Render for UsageCard {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = &self.colors;
         let header = h_flex()
             .gap(px(8.))
@@ -63,15 +81,18 @@ impl Render for UsageCard {
                     .map(|l| div().text_color(c.muted).child(age_text(self.now - l.ts))),
             );
 
+        let today = self.today_section(cx);
         let body = match &self.limits {
             Some(limits) => v_flex()
                 .gap(px(10.))
                 .children(self.week_section(limits))
                 .children(self.session_section(limits))
+                .children(today.map(|t| div().pt(px(8.)).border_t_1().border_color(c.border).child(t)))
                 .into_any_element(),
-            None => div()
-                .text_color(c.muted)
-                .child(no_data_text(self.usage))
+            None => v_flex()
+                .gap(px(10.))
+                .children(today)
+                .children(no_data_text(self.usage).map(|t| div().text_size(px(11.)).text_color(c.muted).child(t)))
                 .into_any_element(),
         };
 
@@ -94,6 +115,22 @@ impl Render for UsageCard {
 }
 
 impl UsageCard {
+    /// Uso de hoy de los registros locales (`None` si este agente no tiene registros que Kuntur lea).
+    fn today_section(&self, cx: &App) -> Option<AnyElement> {
+        let c = &self.colors;
+        let kind = self.usage?;
+        let state = self.today.read(cx);
+        let Some(t) = state.get(kind) else {
+            let text = if state.loaded {
+                "Sin uso hoy."
+            } else {
+                "Leyendo el uso de hoy…"
+            };
+            return Some(div().text_color(c.muted).child(text).into_any_element());
+        };
+        Some(today_view(t, self.now, c))
+    }
+
     /// La semana: % disponible, barra, usado y reinicio, gráfico y proyección.
     fn week_section(&self, limits: &Limits) -> Option<AnyElement> {
         let c = &self.colors;
@@ -308,14 +345,73 @@ fn age_text(secs: i64) -> String {
 }
 
 /// Qué decir sin datos de límite, según el agente.
-fn no_data_text(usage: Option<AgentKind>) -> &'static str {
+fn no_data_text(usage: Option<AgentKind>) -> Option<&'static str> {
     match usage {
-        Some(AgentKind::ClaudeCode) => {
-            "Sin datos de límite todavía. Aparecen al usar Claude Code en Kuntur con los ganchos instalados (línea de estado)."
-        }
-        Some(AgentKind::Codex) => "Sin datos de límite todavía. Aparecen después de usar Codex.",
-        _ => "Este agente no informa sus límites de uso.",
+        Some(AgentKind::ClaudeCode) => Some(
+            "Límites semanal y de 5 h: instala los ganchos (Ctrl+Shift+P → «Claude Code: instalar ganchos de Kuntur») y reinicia Claude Code.",
+        ),
+        Some(AgentKind::Codex) => Some("Límites: aparecen después de usar Codex."),
+        Some(_) => None,
+        None => Some("Este agente no informa su uso."),
     }
+}
+
+/// "Hoy": tokens (grande), detalle, costo estimado, mensajes y sesiones, últimas 5 h y modelo.
+fn today_view(t: &AgentToday, now: i64, c: &UiColors) -> AnyElement {
+    let row = |label: &'static str, value: String| {
+        h_flex()
+            .justify_between()
+            .gap(px(8.))
+            .child(div().text_color(c.muted).child(label))
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(value),
+            )
+    };
+    let cost = match (t.cost_micros, t.cost_partial) {
+        (0, true) => "sin precio".to_string(),
+        (m, true) => format!("{} o más", usd(m)),
+        (m, false) => usd(m),
+    };
+    let cache = format!("{} leída · {} escrita", compact(t.cache_read), compact(t.cache_write));
+    v_flex()
+        .gap(px(4.))
+        .child(
+            h_flex()
+                .justify_between()
+                .child(div().font_weight(FontWeight::MEDIUM).child("Hoy"))
+                .when(t.last_ts > 0, |this| {
+                    this.child(
+                        div()
+                            .text_color(c.muted)
+                            .child(format!("último {}", age_text((now - t.last_ts).max(0)))),
+                    )
+                }),
+        )
+        .child(
+            h_flex()
+                .gap(px(6.))
+                .items_baseline()
+                .child(
+                    div()
+                        .text_size(px(24.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(compact(t.input + t.output)),
+                )
+                .child(div().text_color(c.muted).child("tokens (entrada + salida)")),
+        )
+        .child(row("Entrada", compact(t.input)))
+        .child(row("Salida", compact(t.output)))
+        .child(row("Caché", cache))
+        .child(row("Costo estimado (API)", cost))
+        .child(row("Mensajes · sesiones", format!("{} · {}", t.turns, t.sessions)))
+        .child(row("Últimas 5 h", format!("{} tokens", compact(t.last_5h))))
+        .children(t.top_model.clone().map(|m| row("Modelo", m)))
+        .into_any_element()
 }
 
 fn zoned(ts: i64) -> Option<jiff::ZonedDateTime> {

@@ -117,7 +117,7 @@ fn data_dir() -> Option<PathBuf> {
 
 /// Tabla incluida + la del usuario encima. Si la del usuario tiene un error, se usan los precios
 /// incluidos y se devuelve el aviso.
-fn load_prices() -> (PriceTable, Option<String>) {
+pub(super) fn load_prices() -> (PriceTable, Option<String>) {
     let builtin = PriceTable::builtin();
     let Some(path) = data_dir().map(|d| d.join("pricing.toml")).filter(|p| p.is_file()) else {
         return (builtin, None);
@@ -138,7 +138,7 @@ fn load_prices() -> (PriceTable, Option<String>) {
 
 /// Historial real por el almacén incremental (`usage.db`): solo se releen los archivos que
 /// cambiaron. Si la base no se puede usar, se lee todo directamente.
-fn load_real(home: &Path, since: i64) -> Vec<UsageRecord> {
+pub(super) fn load_real(home: &Path, since: i64) -> Vec<UsageRecord> {
     let sources = Sources::under_home(home);
     if let Some(mut store) = data_dir().and_then(|d| UsageStore::open(&d.join("usage.db")).ok())
         && store.import(&sources).is_ok()
