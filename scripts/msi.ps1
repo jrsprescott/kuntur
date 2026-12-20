@@ -57,6 +57,8 @@ function Copy-ConPty([string]$Dest) {
     New-Item -ItemType Directory -Force $cache | Out-Null
     if (-not (Test-Path $pkg) -or (Get-FileHash $pkg -Algorithm SHA256).Hash -ne $ConPtySha256) {
         $url = "https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/$ConPtyVersion/microsoft.windows.console.conpty.$ConPtyVersion.nupkg"
+        # Sin la barra de progreso, Invoke-WebRequest de PowerShell 5.1 es mucho más rápido.
+        $ProgressPreference = 'SilentlyContinue'
         Invoke-WebRequest -Uri $url -OutFile $pkg -UseBasicParsing
     }
     if ((Get-FileHash $pkg -Algorithm SHA256).Hash -ne $ConPtySha256) { throw 'El paquete de ConPTY no coincide con el SHA-256 fijado: no se arma el MSI.' }

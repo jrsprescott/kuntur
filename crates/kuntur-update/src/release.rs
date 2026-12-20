@@ -6,6 +6,8 @@
 //!   0.2.0. Los borradores (`draft`) nunca.
 //! - Gana la versión semver más alta **mayor que la instalada**; el orden de la lista no importa.
 //! - El instalador es el asset `kuntur-<versión>-x86_64.msi` (o, si no, el único `.msi`).
+//! - La descarga solo se acepta de `https://github.com/…/releases/download/…`, y el archivo local
+//!   siempre se llama `kuntur-<versión>-x86_64.msi` (no se usa el nombre que manda GitHub).
 //! - SHA-256: el campo `digest` del asset (`sha256:<hex>`, lo calcula GitHub) y, si no está, la
 //!   línea ``SHA-256: `<hex>` `` de la nota de la versión. Sin SHA-256 no se instala.
 
@@ -51,6 +53,7 @@ pub struct Update {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installer {
+    /// Nombre del archivo local: siempre `kuntur-<versión>-x86_64.msi`.
     pub name: String,
     pub url: String,
     pub size: u64,
@@ -89,6 +92,12 @@ pub fn sha_from_notes(body: &str) -> Option<String> {
         })
 }
 
+/// ¿Es una descarga de una versión publicada en GitHub, por https?
+fn is_release_download(url: &str) -> bool {
+    url.strip_prefix("https://github.com/")
+        .is_some_and(|rest| rest.split('/').nth(2) == Some("releases") && rest.split('/').nth(3) == Some("download"))
+}
+
 fn is_sha256(s: &str) -> bool {
     s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
@@ -105,13 +114,16 @@ fn installer_of(release: &Release, version: &Version) -> Option<Installer> {
         .iter()
         .find(|a| a.name.eq_ignore_ascii_case(&expected))
         .or_else(|| (msis.len() == 1).then(|| &msis[0]))?;
+    if !is_release_download(&asset.browser_download_url) {
+        return None;
+    }
     let sha256 = asset
         .digest
         .as_deref()
         .and_then(parse_digest)
         .or_else(|| release.body.as_deref().and_then(sha_from_notes))?;
     Some(Installer {
-        name: asset.name.clone(),
+        name: expected,
         url: asset.browser_download_url.clone(),
         size: asset.size,
         sha256,
@@ -261,6 +273,27 @@ mod tests {
     }
 
     #[test]
+    fn solo_descargas_de_github_por_https() {
+        assert!(is_release_download(
+            "https://github.com/demo/kuntur/releases/download/v1.0.0/kuntur-1.0.0-x86_64.msi"
+        ));
+        assert!(!is_release_download(
+            "http://github.com/demo/kuntur/releases/download/v1/k.msi"
+        ));
+        assert!(!is_release_download(
+            "https://github.com.evil.example/demo/kuntur/releases/download/v1/k.msi"
+        ));
+        assert!(!is_release_download(
+            "https://example.com/demo/kuntur/releases/download/v1/k.msi"
+        ));
+        assert!(!is_release_download("https://github.com/demo/kuntur/archive/k.msi"));
+        let mut otro = msi("0.2.0", Some(&format!("sha256:{SHA}")));
+        otro.browser_download_url = "https://example.com/kuntur-0.2.0-x86_64.msi".into();
+        let list = vec![release("v0.2.0", false, false, vec![otro], "")];
+        assert_eq!(choose_update(&list, "0.1.0").unwrap().installer, None);
+    }
+
+    #[test]
     fn elige_el_msi_por_nombre_o_el_unico() {
         let mut otro = msi("0.2.0", Some(&format!("sha256:{SHA}")));
         otro.name = "Kuntur-Setup.msi".into();
@@ -271,10 +304,10 @@ mod tests {
             digest: None,
         };
         let list = vec![release("v0.2.0", false, false, vec![zip.clone(), otro], "")];
-        assert_eq!(
-            choose_update(&list, "0.1.0").unwrap().installer.unwrap().name,
-            "Kuntur-Setup.msi"
-        );
+        let i = choose_update(&list, "0.1.0").unwrap().installer.unwrap();
+        assert!(i.url.ends_with("/kuntur-0.2.0-x86_64.msi"), "el único .msi: {}", i.url);
+        // El archivo local siempre con el nombre fijo, no el de GitHub.
+        assert_eq!(i.name, "kuntur-0.2.0-x86_64.msi");
         let sin_msi = vec![release("v0.2.0", false, false, vec![zip], "")];
         assert_eq!(choose_update(&sin_msi, "0.1.0").unwrap().installer, None);
     }

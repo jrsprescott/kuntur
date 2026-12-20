@@ -361,16 +361,18 @@ texts! {
     // ── Actualizaciones ──
     Updates => "Actualizaciones", "Updates";
     UpdatesAuto => "Buscar actualizaciones automáticamente", "Check for updates automatically";
-    UpdatesAutoHint => "Al abrir Kuntur y cada 24 h, en GitHub", "When Kuntur opens and every 24 h, on GitHub";
+    UpdatesAutoHint => "Al abrir Kuntur y cada 6 h, en GitHub", "When Kuntur opens and every 6 h, on GitHub";
     UpdatesCheckNow => "Buscar ahora", "Check now";
     UpdatesVersion => "Versión instalada", "Installed version";
     UpdatesChecking => "Buscando…", "Checking…";
     UpdatesUpToDate => "Kuntur está al día", "Kuntur is up to date";
     UpdatesAvailable => "disponible", "available";
     UpdatesInstall => "Actualizar", "Update";
+    UpdatesInstallTo => "Actualizar a", "Update to";
     UpdatesDownloading => "Descargando", "Downloading";
     UpdatesInstalling => "Abriendo el instalador…", "Starting the installer…";
     UpdatesFailed => "No se pudo actualizar", "Could not update";
+    UpdatesOddPath => "La ruta del instalador o de Kuntur tiene \" o %: descárgalo desde la página de la versión", "The installer or Kuntur path contains \" or %: download it from the release page";
     UpdatesOpenPage => "Ver la versión", "View release";
     UpdatesTip => "Descarga el instalador, verifica su SHA-256 y su firma, y lo ejecuta", "Downloads the installer, checks its SHA-256 and signature, and runs it";
     // ── Bienvenida en una sesión nueva (Ronda 2) ──
