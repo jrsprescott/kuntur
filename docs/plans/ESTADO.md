@@ -7,8 +7,8 @@
   estado), traductor en `kuntur-hook/src/source.rs` (enum `Source`), guardarraíl para `run_shell_command` /
   `run_command`; consumo de Kimi y Amp (`others.rs`, códigos 8 y 9 en la base); `TeammateIdle`. Revisado con
   `beautiful-rust:rust-review` (4 correcciones aplicadas). El SFTP se probó de punta a punta con el servidor de
-  pruebas (`sftp_editar_en_sitio_como_el_editor`): los servidores reales (172.16.0.30–32) no responden desde la red
-  de casa (192.168.18.x); falta probarlo con VPN o en la oficina.
+  pruebas (`sftp_editar_en_sitio_como_el_editor`): los servidores reales no responden desde fuera de su red; falta
+  probarlo con VPN o desde esa red.
   - Fase C (misma versión): la prueba de libghostty-vt (`docs/plans/fase-c-ghostty-resultados.md`; el código del
     spike quedó en la rama local `fase/c-ghostty`) llevó a **seguir con alacritty** hasta su 1.0; Zig se
     desinstaló. Hechas sobre el motor actual: **17** (`kuntur_term::screen::RawScreen`: copia cruda con el
@@ -36,7 +36,7 @@
   Gemini CLI / Qwen Code / Copilot CLI / Factory Droid (`kuntur-usage/src/others.rs`, formatos verificados con
   los lectores de ccusage), `kuntur-hook install-codex` e `install-claude`, eventos `PostCompact`/`TaskCreated`/
   `TaskCompleted`, precios `gpt-6.3-astra`/`gpt-6.2-astra`/`gpt-6.2-sol`, `sysinfo` solo con procesos.
-  - Medido (Teros, 3 veces): reposo 1,56–1,87 % de un núcleo, 66 MB. El piso es el vsync de GPUI (redibuja en cada
+  - Medido (monitor secundario, 3 veces): reposo 1,56–1,87 % de un núcleo, 66 MB. El piso es el vsync de GPUI (redibuja en cada
     cuadro), no de Kuntur.
   - Sandbox: la prueba fallaba por el `whoami` de Git en el PATH y la salida no UTF-8; corregida (la integridad
     baja sí funcionaba).
@@ -50,7 +50,7 @@
   Markdown formato/código (Ctrl+Shift+K), posición recordada, «Preguntar al agente» (`@ruta#Lx-y`), errores de
   JSON/TOML/YAML, autoguardado opcional, archivos en la paleta, guardado con `ReplaceFileW`; modelo y % de contexto
   por agente, eventos `StopFailure`/`Interrupt`/`PostModelSwitch`, `agy` en el catálogo.
-  - Medido (Teros, `smoke.ps1 -Measure`): reposo 517 ms, 70 MB, 2 hijos; con editor 309 ms, 78 MB (igual que 0.5.0).
+  - Medido (monitor secundario, `smoke.ps1 -Measure`): reposo 517 ms, 70 MB, 2 hijos; con editor 309 ms, 78 MB (igual que 0.5.0).
   - **Pendiente para mañana:** 9 (editar por SFTP), 14 (ganchos de Codex, Gemini CLI y Antigravity: verificar sus
     formatos oficiales), precios de `gpt-6.3-astra` y `gpt-6.2-sol` (solo de páginas oficiales), formatear al
     guardar (`editor.formatear_al_guardar` existe en la configuración, sin interfaz ni efecto todavía), vista de tabla para `.env`/CSV, pegar

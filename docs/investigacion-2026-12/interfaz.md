@@ -362,7 +362,7 @@ está en todos.
 - Ningún release menciona IA.
 https://nova.app/releases/ · https://help.panic.com/keyterms/nova
 
-**Para Kuntur.** Kuntur puede **descubrir proyectos en carpetas raíz configuradas** (por ejemplo `D:\DESARROLLO_IA`)
+**Para Kuntur.** Kuntur puede **descubrir proyectos en carpetas raíz configuradas** (por ejemplo `D:\Proyectos`)
 además de los visitados: la bienvenida y la paleta mostrarían también carpetas que todavía no se abrieron en Kuntur.
 
 ---
@@ -444,7 +444,7 @@ Esfuerzo: S (≤1 día), M (2-4 días), L (≥1 semana). Impacto: alto, medio o 
    (https://resources.arc.net/hc/en-us/articles/20498463803799).
 
 10. **Raíces de proyectos: descubrir carpetas que nunca se abrieron.** En Configuración, "carpetas raíz" (por ejemplo
-    `D:\DESARROLLO_IA`). La paleta y el filtro de la barra incluyen sus subcarpetas con `.git` aunque no figuren en
+    `D:\Proyectos`). La paleta y el filtro de la barra incluyen sus subcarpetas con `.git` aunque no figuren en
     la base de visitadas, en una sección aparte "Proyectos". **S-M · medio.** Origen: Nova 13 "Open Quickly in
     Projects" (https://nova.app/releases/).
 
