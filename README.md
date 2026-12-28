@@ -2,7 +2,7 @@
 
 **English** · [Español](README.es.md)
 
-> **Status: early preview (0.2).** Usable day to day on Windows 11, but expect rough edges. Feedback is welcome.
+> **Status: early preview (0.7).** Usable day to day on Windows 11, but expect rough edges. Feedback is welcome.
 
 [![Download for Windows](https://img.shields.io/badge/Download-Windows%20x64%20(.msi)-2f81f7?style=for-the-badge&logo=windows)](https://github.com/jrsprescott/kuntur/releases/latest)
 [![Latest release](https://img.shields.io/github/v/release/jrsprescott/kuntur?include_prereleases&style=for-the-badge&label=version)](https://github.com/jrsprescott/kuntur/releases/latest)

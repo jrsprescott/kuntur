@@ -2,7 +2,7 @@
 
 [English](README.md) · **Español**
 
-> **Estado: versión preliminar (0.2).** Se puede usar a diario en Windows 11, pero todavía tiene asperezas.
+> **Estado: versión preliminar (0.7).** Se puede usar a diario en Windows 11, pero todavía tiene asperezas.
 > Los comentarios son bienvenidos.
 
 [![Descargar para Windows](https://img.shields.io/badge/Descargar-Windows%20x64%20(.msi)-2f81f7?style=for-the-badge&logo=windows)](https://github.com/jrsprescott/kuntur/releases/latest)
