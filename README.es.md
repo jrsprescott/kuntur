@@ -127,7 +127,7 @@ kuntur/
 ├── themes/                blue.toml · dark.toml · white.toml
 ├── assets/                ícono
 ├── scripts/               smoke.ps1 (prueba de humo), msi.ps1 (instalador)
-└── docs/                  plan, especificación, planes y resultados de cada fase
+└── docs/                  guías de uso: CLI, control móvil, modo aislado, agent teams…
 ```
 
 ## Atajos de teclado
@@ -182,7 +182,7 @@ GPUI no expone un árbol de accesibilidad (UI Automation) en Windows.
 ## Contribuir y seguridad
 
 Ver [CONTRIBUTING.md](CONTRIBUTING.md) y [SECURITY.md](SECURITY.md). Los cambios están en [CHANGELOG.md](CHANGELOG.md).
-La documentación del proyecto está en [`docs/`](docs/), empezando por [`docs/plans/README.md`](docs/plans/README.md).
+Las guías de uso están en [`docs/`](docs/).
 
 ## Licencia
 

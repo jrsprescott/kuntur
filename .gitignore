@@ -2,3 +2,5 @@ target/
 **/target/
 .wt/
 
+# Notas internas (planes, investigación, simulaciones): solo en local
+/interno/

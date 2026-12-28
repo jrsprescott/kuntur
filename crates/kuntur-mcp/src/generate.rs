@@ -1,5 +1,5 @@
 //! Configuración MCP y opciones del agente en el formato de cada CLI (verificado en su
-//! documentación oficial; ver `docs/plans/f10-resultados.md`):
+//! documentación oficial):
 //!
 //! - **Claude Code**: archivo JSON `{"mcpServers": {…}}` para `--mcp-config`; stdio con
 //!   `type/command/args/env`, http con `type/url/headers`. Opciones: `--model`, `--effort`,

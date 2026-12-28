@@ -6,7 +6,6 @@
 //! PC (`localhost:3000`…) también se abren aquí, con atrás, adelante, recargar y su dirección.
 //!
 //! La lógica (tipo de archivo, lectura, diff, vigilancia) vive en `kuntur-preview`, con pruebas.
-//! El resultado del spike de `wry` está en `docs/plans/f8-spike-wry.md`.
 #![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 
 use std::cell::RefCell;

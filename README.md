@@ -160,8 +160,7 @@ an accessibility tree (UI Automation) on Windows.
 ## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Changes are listed in
-[CHANGELOG.md](CHANGELOG.md). Project docs (in Spanish) live in [`docs/`](docs/), starting with
-[`docs/plans/README.md`](docs/plans/README.md).
+[CHANGELOG.md](CHANGELOG.md). Feature guides (in Spanish) live in [`docs/`](docs/).
 
 ## License
 

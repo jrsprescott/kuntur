@@ -33,7 +33,6 @@ sysinfo = { version = "0.40", default-features = false, features = ["system"] } 
 notify = "9"
 similar = "2"
 wry = "0.57"
-# Se irán activando por fase (ver docs/plans/README.md).
 # F9 (kuntur-complete): solo el buscador difuso de nucleo, sin su motor con hilos.
 nucleo-matcher = "0.3"
 

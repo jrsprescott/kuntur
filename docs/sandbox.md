@@ -1,8 +1,8 @@
 # Modo aislado para agentes (experimental)
 
 Claude Code no tiene sandbox en Windows nativo ("On native Windows, Claude Code runs commands unsandboxed",
-<https://code.claude.com/docs/en/sandboxing>) y el de Codex falla a menudo al instalarse (ver
-`docs/investigacion-2026-12/mercado.md` §3). Kuntur ofrece un **modo aislado opcional**: el agente y todo lo que
+<https://code.claude.com/docs/en/sandboxing>) y el de Codex falla a menudo al instalarse.
+Kuntur ofrece un **modo aislado opcional**: el agente y todo lo que
 lance (node, git, PowerShell, servidores MCP…) solo pueden **escribir** en la carpeta del proyecto, en la de
 configuración del agente y en una carpeta temporal propia. En el resto del disco del usuario, Windows les niega la
 escritura.

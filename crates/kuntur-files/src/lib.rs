@@ -2,8 +2,7 @@
 //! trait [`FileSystem`] (local, SFTP, memoria) y la cola de [`transfer`]encias. Sin UI: la app lo
 //! llama fuera del hilo de la interfaz.
 //!
-//! Más adelante: portapapeles de archivos (`CF_HDROP`) y arrastre hacia el Explorador
-//! (ver docs/PLAN.md §5.6).
+//! Más adelante: portapapeles de archivos (`CF_HDROP`) y arrastre hacia el Explorador.
 
 use std::cmp::Ordering;
 use std::path::Path;
