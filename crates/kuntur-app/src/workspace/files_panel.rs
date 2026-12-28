@@ -2080,10 +2080,8 @@ impl Workspace {
                     this.menu_nav.hover_sub(n, *inside)
                 } else if !*inside {
                     this.menu_nav.leave(n)
-                } else if item.enabled {
-                    this.menu_nav.enter(n, item.submenu)
                 } else {
-                    false
+                    item.enabled && this.menu_nav.enter(n, item.submenu)
                 };
                 if changed {
                     cx.notify();

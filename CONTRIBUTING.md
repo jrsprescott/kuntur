@@ -28,6 +28,8 @@ help with the Spanish parts.
 6. **Design:** minimal (one bar on top, hierarchy through text weight and color, color only for state), shortcuts
    with Ctrl+Shift. Text must keep WCAG AA contrast in the three themes (a test checks `themes/*.toml`).
 7. **Commits:** small, with a message that explains the *why*. Spanish is preferred.
+8. **Before pushing / antes de subir:** install [gitleaks](https://github.com/gitleaks/gitleaks) and run
+   `git config core.hooksPath .githooks` once. The `pre-push` hook blocks secrets, key files and internal notes.
 
 ## Building the MSI installer
 
@@ -43,9 +45,7 @@ The installer source is `crates/kuntur-app/wix/main.wxs`; the version comes from
 
 ## Layout
 
-See the structure section of [README.es.md](README.es.md) and the roadmap in
-[`docs/plans/README.md`](docs/plans/README.md). Each phase has its plan (`docs/plans/2026-…-fN-….md`) and its results
-(`docs/plans/fN-resultados.md`).
+See the structure section of [README.es.md](README.es.md). Feature guides (in Spanish) live in [`docs/`](docs/).
 
 ## License
 

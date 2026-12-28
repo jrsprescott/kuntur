@@ -1,8 +1,7 @@
 # Changelog
 
 All notable changes to Kuntur. The format follows [Keep a Changelog](https://keepachangelog.com/) and the project
-uses [Semantic Versioning](https://semver.org/). Development happened in phases (F1…F11); details of each phase, in
-Spanish, are in [`docs/plans/`](docs/plans/).
+uses [Semantic Versioning](https://semver.org/). Development happened in phases (F1…F11).
 
 ## [Unreleased]
 

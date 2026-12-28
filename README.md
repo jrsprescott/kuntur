@@ -2,7 +2,7 @@
 
 **English** · [Español](README.es.md)
 
-> **Status: early preview (0.2).** Usable day to day on Windows 11, but expect rough edges. Feedback is welcome.
+> **Status: early preview (0.7).** Usable day to day on Windows 11, but expect rough edges. Feedback is welcome.
 
 [![Download for Windows](https://img.shields.io/badge/Download-Windows%20x64%20(.msi)-2f81f7?style=for-the-badge&logo=windows)](https://github.com/jrsprescott/kuntur/releases/latest)
 [![Latest release](https://img.shields.io/github/v/release/jrsprescott/kuntur?include_prereleases&style=for-the-badge&label=version)](https://github.com/jrsprescott/kuntur/releases/latest)
@@ -160,8 +160,7 @@ an accessibility tree (UI Automation) on Windows.
 ## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Changes are listed in
-[CHANGELOG.md](CHANGELOG.md). Project docs (in Spanish) live in [`docs/`](docs/), starting with
-[`docs/plans/README.md`](docs/plans/README.md).
+[CHANGELOG.md](CHANGELOG.md). Feature guides (in Spanish) live in [`docs/`](docs/).
 
 ## License
 

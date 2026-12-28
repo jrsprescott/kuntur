@@ -7,3 +7,4 @@
 *.ico binary
 *.pdf binary
 *.ttf binary
+.githooks/* text eol=lf
