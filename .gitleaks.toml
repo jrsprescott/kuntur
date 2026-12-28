@@ -1,0 +1,24 @@
+# Escáner de secretos (gitleaks): reglas por defecto y excepciones revisadas a mano.
+# Lo usa `.githooks/pre-push`. Agregar aquí solo falsos positivos comprobados, lo más acotados posible.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Atajos de teclado (KeyXxx => \"Ctrl+…\")"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+regexes = ['''"Ctrl\+(Shift\+)?[A-Za-z]+"''']
+paths = ['''crates/kuntur-app/src/(i18n|shortcut_sheet)\.rs$''']
+
+[[allowlists]]
+description = "Datos inventados de las pruebas del ocultador de secretos"
+condition = "AND"
+regexTarget = "line"
+regexes = [
+  '''Bearer abcdefghijklmnop1234''',
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U''',
+  '''MIIEowIBAAKCAQEA\\nabc\\n''',
+  '''b3BlbnNzaC1rZXk"''',
+]
+paths = ['''crates/kuntur-audit/src/(guard_log|redact)\.rs$''']

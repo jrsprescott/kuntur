@@ -1,0 +1,46 @@
+#!/bin/sh
+# Revisa lo que se va a publicar ANTES de subirlo. Si algo falla o falta, no sube nada.
+# Activar una vez por clon: git config core.hooksPath .githooks
+#   1. Secretos en los commits nuevos (gitleaks, sin conexión).
+#   2. Archivos que no deben publicarse (claves, .env, bases de datos, Office, notas internas).
+#   3. Datos personales: una expresión regular por línea en interno/palabras-privadas.txt (solo local).
+remote=$1
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+zero='^0+$'
+prohibidos='(^|/)(\.env(\.[^/]*)?|id_(rsa|dsa|ecdsa|ed25519)|credentials\.json|settings\.local\.json)$|\.(pem|key|pfx|p12|ppk|kdbx|sqlite3?|db|docx?|xlsx?|pptx?)$|^interno/|^docs/(plans|simulacion|investigacion[^/]*)/|^docs/(PLAN|ESPECIFICACION|INVESTIGACION)\.md$'
+privadas=interno/palabras-privadas.txt
+
+parar() { echo "pre-push: $1. No se subió nada." >&2; exit 1; }
+command -v gitleaks >/dev/null 2>&1 ||
+    parar "falta gitleaks (https://github.com/gitleaks/gitleaks/releases)"
+
+while read -r _ref sha _rref rsha; do
+    echo "$sha" | grep -qE "$zero" && continue # borrar una rama remota
+    if ! echo "$rsha" | grep -qE "$zero" && git cat-file -e "$rsha" 2>/dev/null; then
+        rango="$rsha..$sha"
+    else
+        rango="$sha --not --remotes=$remote"
+    fi
+    # shellcheck disable=SC2086
+    lista=$(git rev-list $rango) || parar "no se pudieron listar los commits"
+    [ -z "$lista" ] && continue
+
+    gitleaks git . --log-opts="$rango" --config .gitleaks.toml --redact --no-banner -v >&2 ||
+        parar "gitleaks encontró un posible secreto o falló"
+
+    # shellcheck disable=SC2086
+    nombres=$(git log -m --no-renames --diff-filter=AM --name-only --format= $rango) ||
+        parar "no se pudieron listar los archivos"
+    malos=$(printf '%s\n' "$nombres" | sort -u | grep -iE "$prohibidos")
+    [ -n "$malos" ] && { echo "$malos" >&2; parar "hay archivos que no deben publicarse"; }
+
+    if [ -s "$privadas" ]; then
+        # shellcheck disable=SC2086
+        cambios=$(git log -m -p --no-color --format='+%B' $rango | tr -d '\000') ||
+            parar "no se pudieron leer los cambios"
+        datos=$(printf '%s\n' "$cambios" | grep -a '^+' | grep -aiE -f "$privadas")
+        [ -n "$datos" ] && { printf '%s\n' "$datos" | cut -c1-160 >&2; parar "hay datos personales"; }
+    fi
+done
+echo "pre-push: revisado, sin secretos ni archivos internos." >&2
