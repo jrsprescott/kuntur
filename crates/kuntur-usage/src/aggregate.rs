@@ -144,7 +144,7 @@ fn provider_by_name(name: &str) -> &'static str {
 
 /// Porcentaje de cambio de `current` respecto de `previous` (`None` si no hay base).
 pub fn pct_change(current: u64, previous: u64) -> Option<f64> {
-    (previous > 0).then(|| (current as f64 - previous as f64) / previous as f64 * 100.0)
+    (previous > 0).then_some((current as f64 - previous as f64) / previous as f64 * 100.0)
 }
 
 fn zoned(ts: i64, tz: &TimeZone) -> jiff::ZonedDateTime {
