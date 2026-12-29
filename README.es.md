@@ -151,6 +151,7 @@ kuntur/
 | Ctrl+Shift+R | Reconectar una pestaña remota |
 | Ctrl+= / Ctrl+− / Ctrl+0 | Tamaño de letra |
 | Clic sobre una URL | Abrirla en la vista previa (arrastrar sigue seleccionando texto) |
+| Ctrl+Shift+clic sobre un enlace | Abrir fuera de Kuntur: URL → navegador, archivo → seleccionado en el Explorador, carpeta → Explorador |
 | Ctrl+clic / clic derecho sobre un enlace | Abrir (URL → navegador, archivo → vista previa) / menú del enlace (también hipervínculos OSC 8; con Ctrl encima se ve adónde lleva) |
 | Ctrl+Shift+F | Buscar en la salida (Enter / Shift+Enter o ↑ ↓: siguiente / anterior, Esc: cerrar) |
 | Ctrl+Shift+↑ / ↓ | Saltar al comando anterior / siguiente |

@@ -480,6 +480,11 @@ impl Workspace {
     fn on_link(&mut self, ev: LinkEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             LinkEvent::Open(link) => self.open_link(link, window, cx),
+            // El archivo solo se muestra elegido en su carpeta: abrirlo podría ejecutarlo (`.exe`, `.bat`).
+            LinkEvent::OpenOutside(link) => match link {
+                Link::File { path, .. } if !path.is_dir() => cx.reveal_path(&path),
+                other => self.open_link(other, window, cx),
+            },
             LinkEvent::Preview(link) => match link {
                 Link::Url(url) => self.open_page(url, window, cx),
                 file @ Link::File { .. } => self.open_link(file, window, cx),

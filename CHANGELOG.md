@@ -5,6 +5,10 @@ uses [Semantic Versioning](https://semver.org/). Development happened in phases 
 
 ## [Unreleased]
 
+### Added
+- **Ctrl+Shift+click on a link** opens it outside Kuntur: a URL in the browser, a file selected in File Explorer (it is
+  never run) and a folder in File Explorer. It also works when the program in the terminal captures the mouse.
+
 ## [0.7.3] — Botón de actualizar en la barra de título y revisión de seguridad y rendimiento
 
 ### Added

@@ -1,5 +1,6 @@
 //! Enlaces en la salida (F8, especificación §9): con **Ctrl** pulsado se subraya la ruta o URL
-//! bajo el mouse; **Ctrl+clic** la abre (URL → navegador; ruta → vista previa); **clic derecho**
+//! bajo el mouse; **Ctrl+clic** la abre (URL → navegador; ruta → vista previa);
+//! **Ctrl+Shift+clic** la abre fuera de Kuntur (URL → navegador; ruta → Explorador); **clic derecho**
 //! sobre ella pide el menú contextual. Las URL se subrayan también sin Ctrl y un **clic** normal
 //! (sin arrastrar) las abre en la vista previa.
 //! La detección es pura (`kuntur_term::links`); aquí solo se conecta con el mouse y se avisa al
@@ -14,6 +15,8 @@ use super::*;
 pub enum LinkEvent {
     /// Ctrl+clic: abrir (URL → navegador; ruta → vista previa).
     Open(Link),
+    /// Ctrl+Shift+clic: abrir fuera de Kuntur (URL → navegador; ruta → gestor de archivos).
+    OpenOutside(Link),
     /// Clic normal sobre una URL: abrirla en la vista previa de Kuntur.
     Preview(Link),
     /// Clic derecho sobre un enlace: menú contextual en esa posición de la ventana.
@@ -58,7 +61,7 @@ impl TerminalView {
     }
 
     /// Movimiento del mouse: con Ctrl se busca el enlace bajo el puntero; sin Ctrl, solo URL (las
-    /// abre un clic normal). Se recalcula solo al cambiar de celda o de Ctrl.
+    /// abre un clic normal). Se recalcula solo al cambiar de celda, de Ctrl o de Shift.
     pub(super) fn update_hover(
         &mut self,
         pos: Point<Pixels>,
@@ -69,12 +72,12 @@ impl TerminalView {
         self.last_mouse = Some(pos);
         let ctrl = mods.control && !mods.alt;
         let (col, row, _) = self.cell_at(pos, self.metrics(window));
-        let key = (col, row, ctrl);
+        let key = (col, row, ctrl, mods.shift);
         if self.hover_cell == Some(key) && !self.selecting {
             return;
         }
         self.hover_cell = Some(key);
-        let hover = if self.selecting || mods.alt || mods.shift {
+        let hover = if self.selecting || mods.alt || (mods.shift && !ctrl) {
             None
         } else if ctrl {
             self.link_under(pos, window)
@@ -128,15 +131,19 @@ impl TerminalView {
     }
 
     /// Clic sobre un enlace. Devuelve `true` si lo atendió (y el clic no sigue a la selección ni al
-    /// programa): Ctrl+clic izquierdo lo abre; clic derecho sin selección pide el menú.
+    /// programa): Ctrl+clic izquierdo lo abre (con Shift, fuera de Kuntur); clic derecho sin selección pide el menú.
     pub(super) fn link_click(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let m = ev.modifiers;
         match ev.button {
-            MouseButton::Left if m.control && !m.alt && !m.shift => match self.link_under(ev.position, window) {
+            MouseButton::Left if m.control && !m.alt => match self.link_under(ev.position, window) {
                 Some(h) => {
                     self.hover_link = None;
                     self.hover_cell = None;
-                    cx.emit(LinkEvent::Open(h.link));
+                    cx.emit(if m.shift {
+                        LinkEvent::OpenOutside(h.link)
+                    } else {
+                        LinkEvent::Open(h.link)
+                    });
                     cx.notify();
                     true
                 }
