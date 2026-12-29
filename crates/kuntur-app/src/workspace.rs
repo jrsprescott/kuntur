@@ -7,6 +7,7 @@
 mod agent_resume_view;
 mod agents_exact;
 mod audit_view;
+mod background_view;
 mod block_menu_view;
 mod close_confirm_view;
 mod connections_view;
@@ -21,6 +22,7 @@ mod guard_view;
 mod hotkey_view;
 mod image_paste_view;
 mod inbox_view;
+mod limits_view;
 mod local_ai_view;
 mod mcp_view;
 mod menu_keys;
@@ -188,6 +190,10 @@ pub struct Workspace {
     codex_limits: Option<Limits>,
     /// Historial de los límites (Claude Code y Codex): anillo desde el arranque y gráfico semanal.
     limits_log: kuntur_usage::LimitsLog,
+    /// Avisos de límite de uso ya mostrados (80 % y 95 %).
+    limit_alerts: crate::limit_alerts::LimitAlerts,
+    /// Agentes de Claude Code en segundo plano (sin terminal).
+    background: background_view::BackgroundAgents,
     /// Uso de hoy por agente, para la tarjeta del agente instalado (0.6.0).
     today_usage: Entity<usage_today::TodayUsage>,
     /// Memoria de trabajo de Kuntur (bytes).
@@ -365,6 +371,8 @@ impl Workspace {
             home: home_dir(),
             record_folders: true,
             exact: ExactAgents::default(),
+            limit_alerts: crate::limit_alerts::LimitAlerts::default(),
+            background: background_view::BackgroundAgents::default(),
             welcome: welcome_view::WelcomeState::default(),
             resume: agent_resume_view::ResumeState::default(),
             ctrl_tab: ctrl_tab_view::CtrlTabState::default(),
@@ -415,6 +423,7 @@ impl Workspace {
         // El último dato guardado: el anillo se ve desde el arranque, antes de la primera lectura.
         this.codex_limits = this.limits_log.latest(AgentKind::Codex).cloned();
         this.exact.claude_limits = this.limits_log.latest(AgentKind::ClaudeCode).cloned();
+        this.seed_limit_alerts();
         this.start_exact(window, cx);
         // Fase 3: `TMUX` y `tmux` en el PATH de las terminales (antes de abrirlas).
         this.start_tmux(window, cx);
@@ -766,8 +775,12 @@ impl Workspace {
         if let Some(slow) = slow {
             self.installed = slow.installed;
             self.apply_local_ai(slow.local);
+            if let Some(l) = &slow.codex_limits {
+                self.check_limits(AgentKind::Codex, l, cx);
+            }
             self.set_codex_limits(slow.codex_limits);
         }
+        self.poll_background(cx);
         self.check_alerts(cx);
         self.check_long_commands(cx);
         self.note_recent_folder(cx);
@@ -799,8 +812,12 @@ impl Workspace {
             .into_iter()
             .map(|r| {
                 let since = r.exact.as_ref().map_or(r.started_at, |e| e.since);
-                let elapsed = crate::agents_panel::format_elapsed(now.saturating_sub(since));
-                (r, elapsed)
+                let mut shown = crate::agents_panel::format_elapsed(now.saturating_sub(since));
+                // La caché del prompt baja sola con el tiempo.
+                if let Some(cache) = r.cache(now) {
+                    shown.push_str(&cache.label());
+                }
+                (r, shown)
             })
             .collect();
         let mut status = vec![

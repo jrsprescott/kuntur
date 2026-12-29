@@ -217,6 +217,7 @@ impl Workspace {
                 if let Some(l) = &ev.limits {
                     let limits = limits_from(l);
                     self.record_claude_limits(&limits);
+                    self.check_limits(AgentKind::ClaudeCode, &limits, cx);
                     self.exact.claude_limits = Some(limits);
                     changed = true;
                 }

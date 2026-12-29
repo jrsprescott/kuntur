@@ -64,6 +64,7 @@ pub(super) enum Row {
     Waiting,
     Permission,
     Finished,
+    Limits,
     Interval,
     Background,
     UpdatesAuto,
@@ -86,7 +87,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 45] = [
+    const ALL: [Row; 46] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -120,6 +121,7 @@ impl Row {
         Row::Waiting,
         Row::Permission,
         Row::Finished,
+        Row::Limits,
         Row::Interval,
         Row::Background,
         // Idioma
@@ -150,7 +152,7 @@ impl Row {
     fn needs_notify(self) -> bool {
         matches!(
             self,
-            Row::Waiting | Row::Permission | Row::Finished | Row::Interval | Row::Background
+            Row::Waiting | Row::Permission | Row::Finished | Row::Limits | Row::Interval | Row::Background
         )
     }
 
@@ -200,6 +202,7 @@ impl Row {
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
             Row::Finished => (T::NotifyFinished, None),
+            Row::Limits => (T::NotifyLimits, Some(T::NotifyLimitsHint)),
             Row::Interval => (T::NotifyInterval, Some(T::NotifyIntervalHint)),
             Row::Background => (T::NotifyBackground, None),
             Row::Language => (T::Language, None),
@@ -275,7 +278,7 @@ impl Section {
             ],
             Section::Notifications => &[
                 &[Row::Notify],
-                &[Row::Waiting, Row::Permission, Row::Finished],
+                &[Row::Waiting, Row::Permission, Row::Finished, Row::Limits],
                 &[Row::Interval, Row::Background],
             ],
             Section::Language => &[&[Row::Language]],
@@ -768,6 +771,7 @@ impl Workspace {
             Row::Waiting => self.set_notifications(|n| n.waiting = !n.waiting),
             Row::Permission => self.set_notifications(|n| n.permission = !n.permission),
             Row::Finished => self.set_notifications(|n| n.finished = !n.finished),
+            Row::Limits => self.set_notifications(|n| n.limits = !n.limits),
             Row::Interval => self.set_notifications(|n| n.interval_min = step_interval(n.interval_min, forward)),
             Row::Background => self.set_notifications(|n| n.only_background = !n.only_background),
             Row::UpdatesAuto => {
@@ -1391,6 +1395,7 @@ impl Workspace {
             Row::Waiting => self.switch_row(row, n.waiting, notify_on, cx),
             Row::Permission => self.switch_row(row, n.permission, notify_on, cx),
             Row::Finished => self.switch_row(row, n.finished, notify_on, cx),
+            Row::Limits => self.switch_row(row, n.limits, notify_on, cx),
             Row::Interval => {
                 let options = INTERVALS
                     .iter()

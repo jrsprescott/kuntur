@@ -8,6 +8,15 @@ uses [Semantic Versioning](https://semver.org/). Development happened in phases 
 ### Added
 - **Ctrl+Shift+click on a link** opens it outside Kuntur: a URL in the browser, a file selected in File Explorer (it is
   never run) and a folder in File Explorer. It also works when the program in the terminal captures the mouse.
+- **Usage limit alerts:** Kuntur warns once at 80% and once at 95% of the 5-hour and weekly limits of Claude Code
+  (through its status line) and Codex, with the reset time. Settings → Notifications → "Cuando se acerca al límite de
+  uso" (`limite` in `[notificaciones]`, on by default).
+- **Prompt cache in the Agents panel:** when Claude Code is not working, its row says how long the prompt cache still
+  lasts ("caché 42 min") or that it expired; the tooltip says how many tokens the next message would reprocess. Needs
+  Claude Code 2.1.251+ with Kuntur's status line.
+- **Claude Code background agents** (`claude --bg`) are listed under "En segundo plano" in the Agents section with their
+  state; clicking one opens it in a new tab (`claude attach`). Kuntur asks `claude agents --json` every 30 s (2 min while
+  its window is not focused).
 
 ## [0.7.3] — Botón de actualizar en la barra de título y revisión de seguridad y rendimiento
 

@@ -155,6 +155,9 @@ param(
     # Eventos SINTÉTICOS de agentes (líneas JSON, "pane": "#1" = sesión 1, "#1d" = su acoplada) que
     # la app manda por su named pipe real a los 3 s. Nunca se abre un agente real.
     [string]$AgentEvents = '',
+    # Agentes de Claude Code en segundo plano: lista SINTÉTICA (scripts\smoke-segundo-plano.json). Nunca
+    # se consultan los reales.
+    [string]$Background = '',
     # "Clic" en "Enviar a terminal" del comando sugerido de la sesión n (a los 7 s; usar con -AgentEvents).
     [int]$SendSuggestion = 0,
     # Abre "Instalar ganchos de Claude Code" contra target\smoke-claude-settings.json (se crea con un
@@ -428,6 +431,7 @@ if ($Launch) { $smokeEnv.KUNTUR_SMOKE_LAUNCH = $Launch }
 if ($Config) { $smokeEnv.KUNTUR_CONFIG = (Resolve-Path $Config).Path }
 if ($Dock) { $smokeEnv.KUNTUR_SMOKE_DOCK = $Dock }
 if ($AgentEvents) { $smokeEnv.KUNTUR_SMOKE_AGENT_EVENTS = (Resolve-Path $AgentEvents).Path }
+if ($Background) { $smokeEnv.KUNTUR_SMOKE_BACKGROUND = (Resolve-Path $Background).Path }
 if ($SendSuggestion -gt 0) { $smokeEnv.KUNTUR_SMOKE_SEND_SUGGESTION = "$SendSuggestion" }
 if ($HooksInstall) {
     $claudeSettings = Join-Path $root 'target\smoke-claude-settings.json'

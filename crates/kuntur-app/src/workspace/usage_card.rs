@@ -421,7 +421,7 @@ fn zoned(ts: i64) -> Option<jiff::ZonedDateTime> {
 }
 
 /// "03 dic · 04:20" en la hora local.
-fn date_text(ts: i64) -> String {
+pub(super) fn date_text(ts: i64) -> String {
     zoned(ts).map_or_else(String::new, |z| {
         let month = MONTHS
             .get(usize::from(z.month().unsigned_abs()).saturating_sub(1))
@@ -432,7 +432,7 @@ fn date_text(ts: i64) -> String {
 }
 
 /// "14:32" en la hora local.
-fn time_text(ts: i64) -> String {
+pub(super) fn time_text(ts: i64) -> String {
     zoned(ts).map_or_else(String::new, |z| format!("{:02}:{:02}", z.hour(), z.minute()))
 }
 

@@ -38,6 +38,8 @@ valley from above, you see every session at a glance and what each agent is doin
   55 s, the agent decides with its usual permissions. Settings → Terminal → "Guardarraíl de comandos peligrosos".
 - **Docked terminal** (Ctrl+`) under each session, in the session's folder or the agent's worktree.
 - **Alerts:** a badge on the tab and a Windows notification when an agent in a hidden tab finishes or needs you.
+- **Limits and cache in sight:** a warning at 80% and 95% of the 5-hour and weekly limits (Claude Code and Codex), how
+  long Claude Code's prompt cache still lasts, and its background agents (`claude --bg`) in the same panel.
 - **Agent usage:** tokens per day, hour heat map, models, top tasks and an **estimated cost**
   (editable `pricing.toml`), for Today / 7 days / 30 days (only the last 30 days are loaded), with CSV export; click a
   top task to resume that chat in a new tab. Read incrementally from the agents' own local logs into a local SQLite

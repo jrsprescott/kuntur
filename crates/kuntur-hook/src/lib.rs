@@ -13,7 +13,7 @@ pub mod install;
 pub mod pipe;
 pub mod source;
 
-pub use event::{EventKind, GuardAsk, GuardReply, HookEvent, StatusLimits, decode};
+pub use event::{EventKind, GuardAsk, GuardReply, HookEvent, PromptCache, StatusLimits, decode};
 #[cfg(windows)]
 pub use pipe::PipeServer;
 pub use pipe::{instances, pipe_name, send};

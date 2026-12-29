@@ -96,11 +96,47 @@ impl AgentRow {
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
 
+    /// La caché del prompt mientras el agente no trabaja (trabajando se renueva sola). `None` si no
+    /// se sabe. `now`: segundos Unix.
+    pub fn cache(&self, now: u64) -> Option<CacheState> {
+        let e = self.exact.as_ref().filter(|e| e.state != ExactState::Working)?;
+        let left = e
+            .cache?
+            .expires_at
+            .saturating_sub(i64::try_from(now).unwrap_or(i64::MAX));
+        Some(match u64::try_from(left) {
+            Ok(secs) if secs > 0 => CacheState::Warm { mins: secs / 60 },
+            _ => CacheState::Expired,
+        })
+    }
+
     /// ¿El estado pide atención del usuario (permiso o respuesta)? Se muestra en ámbar.
     pub fn needs_user(&self) -> bool {
         match self.exact_state() {
             Some(e) => matches!(e, ExactState::Permission | ExactState::Reply),
             None => self.state == AgentState::Waiting,
+        }
+    }
+}
+
+/// Caché del prompt de un agente detenido.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CacheState {
+    /// Sigue activa: minutos enteros que le quedan.
+    Warm {
+        mins: u64,
+    },
+    Expired,
+}
+
+impl CacheState {
+    /// "caché 42 min", "caché <1 min" o "caché vencida".
+    pub fn label(self) -> String {
+        use crate::i18n::{T, t};
+        match self {
+            Self::Warm { mins: 0 } => format!("{} <1 min", t(T::Cache)),
+            Self::Warm { mins } => format!("{} {}", t(T::Cache), format_elapsed(mins * 60)),
+            Self::Expired => t(T::CacheExpired).to_string(),
         }
     }
 }
@@ -343,6 +379,25 @@ mod tests {
         r.exact = t.get("k1").cloned();
         assert_eq!(r.extra().as_deref(), Some("Opus · 23 % ctx"));
         assert_eq!(r.detail(), "terminó · Opus · 23 % ctx");
+        // La caché del prompt: solo con el agente detenido y si se sabe cuándo vence.
+        assert_eq!(r.cache(100), None);
+        t.apply(
+            &HookEvent {
+                cache: Some(kuntur_hook::PromptCache {
+                    expires_at: 3_700,
+                    recache_tokens: None,
+                }),
+                ..line
+            },
+            4,
+        );
+        r.exact = t.get("k1").cloned();
+        assert_eq!(r.cache(100), Some(CacheState::Warm { mins: 60 }));
+        assert_eq!(r.cache(3_699), Some(CacheState::Warm { mins: 0 }));
+        assert_eq!(r.cache(3_700), Some(CacheState::Expired));
+        t.apply(&ev(EventKind::Prompt, None, None), 5);
+        r.exact = t.get("k1").cloned();
+        assert_eq!(r.cache(100), None);
         t.apply(
             &HookEvent {
                 message: Some("rate_limit".into()),

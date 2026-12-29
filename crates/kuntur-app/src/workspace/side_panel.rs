@@ -210,7 +210,11 @@ impl Workspace {
             let (items, empty) = match section {
                 Section::Sessions => (self.sidebar_sessions(&query, &rows, cx), None),
                 Section::Agents => (
-                    self.sidebar_agents(&query, &rows, cx),
+                    {
+                        let mut items = self.sidebar_agents(&query, &rows, cx);
+                        items.extend(self.sidebar_background(&query, cx));
+                        items
+                    },
                     Some(self.side_note(t(T::SideNoAgents)).into_any_element()),
                 ),
                 Section::Folders => (
@@ -369,7 +373,7 @@ impl Workspace {
     }
 
     /// Color de un tono de estado.
-    fn tone_color(&self, tone: Tone) -> Hsla {
+    pub(super) fn tone_color(&self, tone: Tone) -> Hsla {
         match tone {
             Tone::Ok => self.colors.ok,
             Tone::Warn => self.colors.warn,
@@ -575,9 +579,20 @@ impl Workspace {
             None => place.clone(),
         };
         // 0.6.0: modelo, contexto usado o por qué se detuvo, en una línea propia.
-        let extra = r.extra();
+        let cache = r.cache(now);
+        let extra = match (r.extra(), cache) {
+            (Some(e), Some(c)) => Some(format!("{e} · {}", c.label())),
+            (e, c) => e.or_else(|| c.map(crate::agents_panel::CacheState::label)),
+        };
         let elapsed = format_elapsed(now.saturating_sub(r.exact.as_ref().map_or(r.started_at, |e| e.since)));
-        let tip: SharedString = format!("{} · {place} · {elapsed}", r.name()).into();
+        let mut tip = format!("{} · {place} · {elapsed}", r.name());
+        if cache.is_some()
+            && let Some(tokens) = r.exact.as_ref().and_then(|e| e.cache?.recache_tokens)
+        {
+            let tokens = crate::usage_format::compact(tokens);
+            tip = format!("{tip}\n{} {tokens} tokens", t(T::CacheRecache));
+        }
+        let tip = SharedString::from(tip);
         let main = h_flex()
             .id(("agent", usize::try_from(r.key()).unwrap_or(usize::MAX)))
             .py(px(5.))
@@ -696,7 +711,7 @@ impl Workspace {
     }
 
     /// Subtítulo chico dentro de una sección (Favoritas, Recientes).
-    fn side_subtitle(&self, text: &'static str) -> Div {
+    pub(super) fn side_subtitle(&self, text: &'static str) -> Div {
         div()
             .px(px(10.))
             .pt(px(6.))

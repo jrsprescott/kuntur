@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use kuntur_hook::{EventKind, HookEvent};
+use kuntur_hook::{EventKind, HookEvent, PromptCache};
 
 use crate::running::AgentState;
 use crate::suggest::suggested_commands;
@@ -75,6 +75,8 @@ pub struct PaneAgent {
     pub model: Option<String>,
     /// Porcentaje del contexto usado, redondeado (línea de estado).
     pub context_pct: Option<u8>,
+    /// Caché del prompt: cuándo vence (línea de estado de Claude Code).
+    pub cache: Option<PromptCache>,
     /// El último turno terminó por un error de la API (`rate_limit`, `billing_error`…).
     pub failure: Option<String>,
     /// Tareas de la sesión (`TaskCreated` / `TaskCompleted`, 0.7.0): id y si se completó.
@@ -94,6 +96,7 @@ impl PaneAgent {
             last_ts: 0,
             model: None,
             context_pct: None,
+            cache: None,
             failure: None,
             tasks: Vec::new(),
         }
@@ -247,19 +250,21 @@ impl ExactTracker {
         }
     }
 
-    /// Línea de estado: modelo y contexto del agente que ya se conoce (no crea uno).
+    /// Línea de estado: modelo, contexto y caché del agente que ya se conoce (no crea uno).
     fn apply_status_line(&mut self, ev: &HookEvent) -> bool {
         let Some(p) = self.panes.get_mut(&ev.pane) else {
             return false;
         };
-        let before = (p.model.clone(), p.context_pct);
+        let before = (p.model.clone(), p.context_pct, p.cache);
         if ev.model.is_some() {
             p.model.clone_from(&ev.model);
         }
         if let Some(pct) = ev.context_pct {
             p.context_pct = Some(percent(pct));
         }
-        before != (p.model.clone(), p.context_pct)
+        // Sin dato (chat nuevo, o la caché apagada) el vencimiento anterior ya no vale.
+        p.cache = ev.cache;
+        before != (p.model.clone(), p.context_pct, p.cache)
     }
 
     /// Aplica un evento de un hook. `now`: segundos Unix. Devuelve `true` si algo cambió.
@@ -508,6 +513,26 @@ mod tests {
         e.agent_id = Some(id.into());
         e.agent_type = Some(kind.into());
         e
+    }
+
+    #[test]
+    fn cache_de_la_linea_de_estado() {
+        let mut t = ExactTracker::default();
+        t.apply(&ev(EventKind::Prompt, 1), 100);
+        let cache = Some(PromptCache {
+            expires_at: 3_700,
+            recache_tokens: Some(45_000),
+        });
+        let line = HookEvent {
+            cache,
+            ..ev(EventKind::StatusLine, 2)
+        };
+        assert!(t.apply(&line, 101));
+        assert_eq!(t.get("k1").unwrap().cache, cache);
+        assert!(!t.apply(&line, 102), "sin cambios no se redibuja");
+        // Un chat nuevo todavía no tiene caché.
+        assert!(t.apply(&ev(EventKind::StatusLine, 3), 103));
+        assert_eq!(t.get("k1").unwrap().cache, None);
     }
 
     #[test]

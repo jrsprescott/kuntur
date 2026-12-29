@@ -173,6 +173,9 @@ pub struct NotificationSettings {
     /// El agente terminó.
     #[serde(rename = "termino")]
     pub finished: bool,
+    /// Un agente llegó al 80 % o al 95 % de un límite de uso.
+    #[serde(rename = "limite")]
+    pub limits: bool,
     /// Minutos mínimos entre dos notificaciones de la misma sesión (0 = sin límite).
     #[serde(rename = "intervalo_minutos")]
     pub interval_min: u32,
@@ -191,6 +194,7 @@ impl Default for NotificationSettings {
             waiting: true,
             permission: true,
             finished: true,
+            limits: true,
             interval_min: 5,
             only_background: true,
         }
@@ -1013,7 +1017,7 @@ letra = \"M\"
         assert_eq!(s.language, Language::Auto);
         assert_eq!(s.notifications, NotificationSettings::default());
         let n = &s.notifications;
-        assert!(n.waiting && n.permission && n.finished && n.only_background);
+        assert!(n.waiting && n.permission && n.finished && n.limits && n.only_background);
         assert_eq!(n.interval_min, 5);
     }
 
@@ -1036,6 +1040,7 @@ letra = \"M\"
                 waiting: false,
                 permission: true,
                 finished: false,
+                limits: false,
                 interval_min: 15,
                 only_background: false,
             },

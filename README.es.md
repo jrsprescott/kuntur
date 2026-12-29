@@ -37,6 +37,8 @@ valle desde lo alto, ves de un vistazo todas tus sesiones y lo que hace cada age
 - **Terminal acoplada** (Ctrl+`) debajo de cada sesión, en su carpeta o en el worktree del agente.
 - **Alertas:** insignia en la pestaña y notificación de Windows cuando un agente de una pestaña oculta termina o te
   necesita.
+- **Límites y caché a la vista:** aviso al 80 % y al 95 % de los límites de 5 h y semanal (Claude Code y Codex), cuánto
+  le queda a la caché del prompt de Claude Code, y sus agentes en segundo plano (`claude --bg`) en el mismo panel.
 - **Uso de agentes:** tokens por día, mapa de horas, modelos, tareas principales y **costo estimado** (`pricing.toml`
   editable), para Hoy / 7 días / 30 días (solo se cargan los últimos 30 días), con exportación a CSV; un clic en una
   tarea reanuda ese chat en una pestaña nueva. Se lee de forma incremental de los registros locales de cada agente a

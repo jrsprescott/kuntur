@@ -27,6 +27,7 @@ mod idle;
 mod image_paste;
 mod inbox;
 mod keynav;
+mod limit_alerts;
 mod marquee;
 mod menu;
 mod menu_nav;
