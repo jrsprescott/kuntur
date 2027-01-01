@@ -293,7 +293,7 @@ impl UsageCard {
 }
 
 /// Barra de progreso (`pct` de 0 a 100).
-fn bar(pct: f64, color: Hsla, c: &UiColors) -> Div {
+pub(super) fn bar(pct: f64, color: Hsla, c: &UiColors) -> Div {
     div()
         .w_full()
         .h(px(5.))
@@ -303,7 +303,7 @@ fn bar(pct: f64, color: Hsla, c: &UiColors) -> Div {
 }
 
 /// Verde, amarillo o rojo según lo usado (como el anillo).
-fn level_color(used: f64, c: &UiColors) -> Hsla {
+pub(super) fn level_color(used: f64, c: &UiColors) -> Hsla {
     match RingLevel::from_pct(crate::num::to_f32(used)) {
         RingLevel::Normal => c.ok,
         RingLevel::High => c.warn,
@@ -321,7 +321,7 @@ fn week_fraction(ts: i64, start: i64) -> f32 {
 }
 
 /// "80 %" (sin decimales).
-fn pct_text(pct: f64) -> String {
+pub(super) fn pct_text(pct: f64) -> String {
     format!("{} %", pct.round())
 }
 
@@ -345,7 +345,7 @@ fn age_text(secs: i64) -> String {
 }
 
 /// Qué decir sin datos de límite, según el agente.
-fn no_data_text(usage: Option<AgentKind>) -> Option<&'static str> {
+pub(super) fn no_data_text(usage: Option<AgentKind>) -> Option<&'static str> {
     match usage {
         Some(AgentKind::ClaudeCode) => Some(
             "Límites semanal y de 5 h: instala los ganchos (Ctrl+Shift+P → «Claude Code: instalar ganchos de Kuntur») y reinicia Claude Code.",

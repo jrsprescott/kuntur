@@ -17,7 +17,7 @@ use kuntur_agents::{ImagePaste, ShellFlavor, quote_arg};
 /// Lado máximo (px) de la imagen que se guarda: más grande no aporta al modelo y pesa más.
 pub const MAX_SIDE: u32 = 2000;
 /// Las capturas guardadas de más de 7 días se borran al arrancar.
-pub const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+pub const MAX_AGE: Duration = Duration::from_hours(7 * 24);
 const PREFIX: &str = "captura-";
 /// Formatos que se aceptan como imagen (al pegar archivos o arrastrarlos).
 const EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
@@ -317,7 +317,7 @@ mod tests {
     #[test]
     fn solo_borra_capturas_viejas_de_kuntur() {
         let now = SystemTime::now();
-        let old = now - Duration::from_secs(8 * 24 * 3600);
+        let old = now - Duration::from_hours(8 * 24);
         let new = now - Duration::from_secs(3600);
         let entries = vec![
             ("captura-20261101-100000.png".to_string(), old),

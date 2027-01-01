@@ -20,6 +20,7 @@ mod file_menu;
 mod fit;
 mod folder_color;
 mod fonts;
+mod git_marks;
 mod git_status;
 mod global_hotkey;
 mod i18n;
@@ -210,7 +211,7 @@ fn smoke_window(options: &mut WindowOptions, cx: &App) {
 
 fn main() {
     let config = config_path();
-    let settings = config.as_deref().map(Settings::load).unwrap_or_default();
+    let settings = config.as_deref().map_or_default(Settings::load);
     terminal_view::ghost::init(settings.autocompletado);
 
     gpui_kit::application().with_assets(KunturAssets).run(move |cx| {
@@ -243,9 +244,13 @@ fn main() {
             ..TitleBar::window_options()
         };
         smoke_window(&mut options, cx);
-        gpui_kit::open_window(options, cx, |window, cx| {
+        // Abrir la ventana es asíncrono desde gpui-kit 0.13; sin ventana no hay nada que hacer.
+        let opening = gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| Workspace::new(window, cx, settings, config))
+        });
+        cx.spawn(async move |_| {
+            opening.await.expect("no se pudo abrir la ventana");
         })
-        .expect("no se pudo abrir la ventana");
+        .detach();
     });
 }

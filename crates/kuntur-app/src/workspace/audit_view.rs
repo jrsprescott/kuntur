@@ -82,8 +82,7 @@ fn slug(period: Period) -> &'static str {
 /// Fecha local corta de una fila: "2026-11-23 14:05".
 fn short_date(ts: i64, tz: &TimeZone) -> String {
     jiff::Timestamp::from_second(ts)
-        .map(|t| t.to_zoned_datetime(tz.clone()).strftime("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_default()
+        .map_or_default(|t| t.to_zoned_datetime(tz.clone()).strftime("%Y-%m-%d %H:%M").to_string())
 }
 
 /// Los comandos de varias líneas se muestran en una sola.
@@ -289,8 +288,7 @@ impl Workspace {
             },
         );
         let today = jiff::Timestamp::from_second(now_secs_i64())
-            .map(|t| t.to_zoned_datetime(TimeZone::system()).date().to_string())
-            .unwrap_or_default();
+            .map_or_default(|t| t.to_zoned_datetime(TimeZone::system()).date().to_string());
         let name = format!("kuntur-auditoria-{}-{today}.csv", slug(self.audit.filter.period));
         let picked = cx.prompt_for_new_path(&dir, Some(&name));
         cx.spawn(async move |this, cx| {
@@ -600,8 +598,8 @@ impl Workspace {
                 let alert = r.alert.clone();
                 let tip: SharedString = format!(
                     "{}{}{} · {} · {} · {}{}\n{}",
-                    alert.as_deref().map(|a| format!("{a}\n")).unwrap_or_default(),
-                    r.chat.as_deref().map(|t| format!("Chat: {t}\n")).unwrap_or_default(),
+                    alert.as_deref().map_or_default(|a| format!("{a}\n")),
+                    r.chat.as_deref().map_or_default(|t| format!("Chat: {t}\n")),
                     r.agent.name(),
                     r.tool,
                     r.host,

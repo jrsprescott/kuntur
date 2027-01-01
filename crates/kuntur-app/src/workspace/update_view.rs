@@ -23,7 +23,7 @@ use crate::i18n::{T, t};
 /// Primera búsqueda después de abrir Kuntur (no compite con el arranque).
 const FIRST_CHECK: Duration = Duration::from_secs(10);
 /// Búsquedas siguientes: 4 por día (la API pública de GitHub permite 60 por hora).
-const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const EVERY: Duration = Duration::from_hours(6);
 /// Repintado del progreso de la descarga.
 const PROGRESS_TICK: Duration = Duration::from_millis(250);
 

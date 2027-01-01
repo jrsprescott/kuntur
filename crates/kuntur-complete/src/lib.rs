@@ -120,7 +120,7 @@ impl Completer {
 
     /// El usuario ejecutó `command` en `cwd` (Enter en el prompt).
     pub fn record_command(&mut self, command: &str, cwd: Option<&Path>, now: u64) {
-        let cwd = cwd.map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
+        let cwd = cwd.map_or_default(|c| c.to_string_lossy().into_owned());
         self.memory.record_command(command, &cwd, now);
     }
 

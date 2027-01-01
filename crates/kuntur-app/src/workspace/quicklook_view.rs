@@ -244,7 +244,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(delay).await;
             let _ = this.update_in(cx, |w, window, cx| {
-                let rows = w.files.tree.rows();
+                let rows = w.file_tree_rows();
                 // Con un nombre, solo ese archivo (si el árbol aún no está en la carpeta de prueba,
                 // no se muestra otro cualquiera); con `1`, el primero.
                 let pick = if name == "1" {

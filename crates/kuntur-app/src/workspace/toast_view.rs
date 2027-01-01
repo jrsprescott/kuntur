@@ -703,7 +703,7 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .bg(bg)
-                .child(Icon::new(name).size(px(16.)).text_color(white()))
+                .child(Icon::new(name).size(px(16.)).text_color(c.on_accent))
                 .into_any_element()
         };
         match icon {
@@ -721,7 +721,7 @@ impl Workspace {
     fn toast_button(&self, id: u64, n: usize, b: &ToastButton, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let (bg, hover, fg) = if b.primary {
-            (c.accent, c.accent.opacity(0.85), white())
+            (c.accent, c.accent.opacity(0.85), c.on_accent)
         } else {
             (c.hover, c.text.opacity(0.14), c.text)
         };

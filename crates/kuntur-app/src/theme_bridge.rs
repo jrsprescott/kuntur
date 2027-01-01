@@ -57,6 +57,51 @@ fn with_alpha(c: Rgba8, a: f32) -> Rgba8 {
     }
 }
 
+/// Fondo de lo elegido: el acento, más suave en los temas claros. Con algunos acentos de Windows
+/// (muy claros o muy oscuros) taparía el texto tenue o los estados: baja hasta que se lean.
+fn selected_layer(t: &Theme) -> Rgba8 {
+    let ui = &t.ui;
+    let bases: Vec<Rgb8> = with_each_backdrop(t, layer_backgrounds)
+        .into_iter()
+        .filter(|(nombre, _)| nombre.starts_with("popover") || nombre.starts_with("surface sobre"))
+        .map(|(_, c)| c)
+        .collect();
+    let reads = |layer: Rgba8| {
+        bases.iter().all(|&base| {
+            let bg = over(layer, base);
+            [ui.muted, ui.accent, ui.ok, ui.warn, ui.error]
+                .into_iter()
+                .all(|c| opaque(c).contrast(bg) >= MIN_CONTRAST_UI)
+        })
+    };
+    let steps: &[f32] = if t.is_light() {
+        &[0.14, 0.11, 0.08]
+    } else {
+        &[0.20, 0.16, 0.12, 0.08]
+    };
+    steps
+        .iter()
+        .map(|&a| with_alpha(ui.accent, a))
+        .find(|&layer| reads(layer))
+        .unwrap_or_else(|| with_alpha(ui.accent, 0.05))
+}
+
+/// Texto sobre el acento: blanco si se lee; si no (acentos claros), casi negro.
+fn on_accent(accent: Rgba8) -> Rgba8 {
+    const WHITE: Rgb8 = Rgb8 { r: 255, g: 255, b: 255 };
+    let v = if opaque(accent).contrast(WHITE) >= MIN_CONTRAST_UI {
+        u8::MAX
+    } else {
+        0x14
+    };
+    Rgba8 {
+        r: v,
+        g: v,
+        b: v,
+        a: u8::MAX,
+    }
+}
+
 /// Paleta de la terminal: 16 ANSI del tema, texto = `ui.text`, fondo = `ui.terminal_bg` ya mezclado
 /// sobre el primer color del degradado, cursor = acento y selección = acento al 30 % sobre el fondo.
 pub fn palette_from(t: &Theme) -> Palette {
@@ -129,6 +174,14 @@ pub struct UiColors {
     pub error: Hsla,
     /// Fondo al pasar el mouse (texto al 7 %): funciona igual en temas claros y oscuros.
     pub hover: Hsla,
+    /// Elemento elegido (fila, opción de menú): el acento muy suave; el texto sigue siendo `text`.
+    pub selected: Hsla,
+    /// Texto sobre un relleno de acento (botón principal): blanco o casi negro, lo que se lea mejor.
+    pub on_accent: Hsla,
+    /// Grupo de controles apenas separado del marco (texto al 4 %).
+    pub card: Hsla,
+    /// Resplandor de la esquina inferior izquierda (temas con `glow`).
+    pub glow: Option<Background>,
     /// Fondo del área de terminal (con alfa: deja ver el degradado de la ventana).
     pub terminal: Hsla,
     /// Colores del código (sección `[syntax]` del tema).
@@ -170,6 +223,16 @@ impl UiColors {
             warn: to_hsla(ui.warn),
             error: to_hsla(ui.error),
             hover: to_hsla(with_alpha(ui.text, 0.07)),
+            selected: to_hsla(selected_layer(t)),
+            on_accent: to_hsla(on_accent(ui.accent)),
+            card: to_hsla(with_alpha(ui.text, 0.04)),
+            glow: ui.glow.map(|g| {
+                linear_gradient(
+                    45.0,
+                    linear_color_stop(to_hsla(g), 0.0),
+                    linear_color_stop(to_hsla(Rgba8 { a: 0, ..g }), 0.5),
+                )
+            }),
             terminal: to_hsla(ui.terminal_bg),
             syntax: SyntaxColors::from_palette(&t.syntax_palette()),
             light: t.is_light(),
@@ -223,13 +286,32 @@ pub fn mica_backdrops(light: bool) -> [u32; 3] {
 /// cada color del degradado (`surface_2` también sobre `surface`). Con `detras` (Mica o
 /// acrílico), el degradado es translúcido sobre ese color.
 pub fn text_backgrounds(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, Rgb8)> {
+    let mut out = layer_backgrounds(t, detras);
+    let selected = selected_layer(t);
+    let chosen: Vec<_> = out
+        .iter()
+        .filter(|(nombre, _)| nombre.starts_with("popover") || nombre.starts_with("surface sobre"))
+        .map(|(nombre, base)| (format!("selección sobre {nombre}"), over(selected, *base)))
+        .collect();
+    out.extend(chosen);
+    out
+}
+
+/// Los fondos de [`text_backgrounds`] sin los de la selección (que se calcula con estos).
+fn layer_backgrounds(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, Rgb8)> {
     let ui = &t.ui;
     let mut out = Vec::new();
-    for (i, &stop) in ui.window_gradient.iter().enumerate() {
+    // Con resplandor, cada color del degradado cuenta también con el resplandor encima.
+    let stops = ui
+        .window_gradient
+        .iter()
+        .flat_map(|&stop| std::iter::once((stop, None)).chain(ui.glow.map(|g| (stop, Some(g)))));
+    for (i, (stop, glow)) in stops.enumerate() {
         let base = match detras {
             Some((color, alfa)) => over(with_alpha(stop, alfa), color),
             None => opaque(stop),
         };
+        let base = glow.map_or(base, |g| over(g, base));
         out.push((format!("degradado[{i}]"), base));
         let mica = detras.is_some();
         let capas: [(&str, Rgba8); 5] = [
@@ -250,18 +332,25 @@ pub fn text_backgrounds(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, 
     out
 }
 
-/// Todos los fondos del tema, sin efecto y con Mica sobre cada extremo de [`mica_backdrops`].
-fn all_backgrounds(t: &Theme) -> Vec<Rgb8> {
+/// Los fondos que da `f` sin efecto y con Mica sobre cada extremo de [`mica_backdrops`].
+fn with_each_backdrop<F>(t: &Theme, f: F) -> Vec<(String, Rgb8)>
+where
+    F: Fn(&Theme, Option<(Rgb8, f32)>) -> Vec<(String, Rgb8)>,
+{
     let alpha = crate::window_effect::window_alpha(WindowEffect::Mica);
-    let mut out: Vec<Rgb8> = text_backgrounds(t, None).into_iter().map(|(_, c)| c).collect();
+    let mut out = f(t, None);
     for color in mica_backdrops(t.is_light()) {
-        out.extend(
-            text_backgrounds(t, Some((Rgb8::hex(color), alpha)))
-                .into_iter()
-                .map(|(_, c)| c),
-        );
+        out.extend(f(t, Some((Rgb8::hex(color), alpha))));
     }
     out
+}
+
+/// Todos los fondos del tema, sin efecto y con Mica.
+fn all_backgrounds(t: &Theme) -> Vec<Rgb8> {
+    with_each_backdrop(t, text_backgrounds)
+        .into_iter()
+        .map(|(_, c)| c)
+        .collect()
 }
 
 /// Acerca `accent` a blanco (tema oscuro) o a negro (tema claro) lo justo para que tenga contraste
@@ -425,6 +514,16 @@ mod contraste {
         assert_eq!(grafito.ui.text, base.ui.text);
         assert_eq!(grafito.ui.terminal_bg, base.ui.terminal_bg);
         assert_eq!(grafito.ansi.colors, base.ansi.colors);
+    }
+
+    /// El texto de un botón principal se lee sobre el acento de cualquier tema.
+    #[test]
+    fn el_texto_sobre_el_acento_se_lee() {
+        for id in ThemeId::ALL {
+            let accent = builtin(id).ui.accent;
+            let c = opaque(super::on_accent(accent)).contrast(opaque(accent));
+            assert!(c >= TENUE, "{}: {c:.2}", id.key());
+        }
     }
 
     #[test]

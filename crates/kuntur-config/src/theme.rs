@@ -53,6 +53,9 @@ pub struct Fonts {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Ui {
     pub window_gradient: Vec<Rgba8>,
+    /// Resplandor que nace en la esquina inferior izquierda de la ventana (opcional).
+    #[serde(default)]
+    pub glow: Option<Rgba8>,
     pub titlebar: Rgba8,
     pub surface: Rgba8,
     pub surface_2: Rgba8,
@@ -155,14 +158,23 @@ pub enum ThemeId {
     Calido,
     /// Claro con la tarjeta blanca sobre gris (Aluminio).
     Claro,
+    /// Degradados con resplandor: violeta, atardecer, verde y cielo claro.
+    Aurora,
+    Duna,
+    Bosque,
+    Bruma,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 7] = [
+    pub const ALL: [ThemeId; 11] = [
         ThemeId::Grafito,
         ThemeId::Nordico,
         ThemeId::Calido,
         ThemeId::Claro,
+        ThemeId::Aurora,
+        ThemeId::Duna,
+        ThemeId::Bosque,
+        ThemeId::Bruma,
         ThemeId::Blue,
         ThemeId::Dark,
         ThemeId::White,
@@ -177,6 +189,10 @@ impl ThemeId {
             ThemeId::Nordico => "nordico",
             ThemeId::Calido => "calido",
             ThemeId::Claro => "claro",
+            ThemeId::Aurora => "aurora",
+            ThemeId::Duna => "duna",
+            ThemeId::Bosque => "bosque",
+            ThemeId::Bruma => "bruma",
         }
     }
 
@@ -195,6 +211,10 @@ pub fn builtin(id: ThemeId) -> Theme {
         ThemeId::Nordico => include_str!("../../../themes/nordico.toml"),
         ThemeId::Calido => include_str!("../../../themes/calido.toml"),
         ThemeId::Claro => include_str!("../../../themes/claro.toml"),
+        ThemeId::Aurora => include_str!("../../../themes/aurora.toml"),
+        ThemeId::Duna => include_str!("../../../themes/duna.toml"),
+        ThemeId::Bosque => include_str!("../../../themes/bosque.toml"),
+        ThemeId::Bruma => include_str!("../../../themes/bruma.toml"),
     };
     Theme::from_toml(text).expect("tema incorporado inválido")
 }
@@ -243,7 +263,7 @@ mod tests {
     /// en los oscuros; tarjeta blanca sobre gris en el claro.
     #[test]
     fn temas_del_rediseno() {
-        assert_eq!(ThemeId::ALL.len(), 7);
+        assert_eq!(ThemeId::ALL.len(), 11);
         for (key, light) in [
             ("grafito", false),
             ("nordico", false),

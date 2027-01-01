@@ -281,11 +281,7 @@ impl Workspace {
             return;
         }
         let current = ed.input.read(cx).value().to_string();
-        let key = ed
-            .cwd
-            .as_deref()
-            .map(|p| dir_key(&p.to_string_lossy()))
-            .unwrap_or_default();
+        let key = ed.cwd.as_deref().map_or_default(|p| dir_key(&p.to_string_lossy()));
         let entries = self.prompt.history.as_ref().map_or(&[][..], |h| h.entries(&key));
         let next = if up {
             self.prompt.nav.up(entries, &current)
@@ -499,9 +495,7 @@ impl Workspace {
             let loaded = cx
                 .background_executor()
                 .spawn(async move {
-                    std::fs::read_to_string(history_path())
-                        .map(|t| PromptHistory::from_json(&t))
-                        .unwrap_or_default()
+                    std::fs::read_to_string(history_path()).map_or_default(|t| PromptHistory::from_json(&t))
                 })
                 .await;
             let _ = this.update(cx, |w, _| {
@@ -709,7 +703,7 @@ impl Workspace {
             .cursor_pointer()
             .map(|this| {
                 if primary {
-                    this.bg(c.accent).text_color(white()).hover(|s| s.opacity(0.9))
+                    this.bg(c.accent).text_color(c.on_accent).hover(|s| s.opacity(0.9))
                 } else {
                     this.border_1()
                         .border_color(c.border)
@@ -800,7 +794,7 @@ impl Workspace {
 
     fn render_queue_chip(&self, session: u64, q: &PromptQueue, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
-        let preview = q.front().map(|p| pe::preview(p, CHIP_PREVIEW)).unwrap_or_default();
+        let preview = q.front().map_or_default(|p| pe::preview(p, CHIP_PREVIEW));
         h_flex()
             .id(("prompt-queue", session))
             .max_w(px(EDITOR_MAX_WIDTH))
@@ -853,13 +847,13 @@ impl Workspace {
     }
 
     /// Marca de la fila de la sesión en la barra lateral: cuántos prompts tiene en cola.
-    pub(super) fn prompt_queue_mark(&self, session: u64, selected: bool) -> Option<AnyElement> {
+    pub(super) fn prompt_queue_mark(&self, session: u64) -> Option<AnyElement> {
         let n = self.prompt.queues.get(&session).map_or(0, PromptQueue::len);
         if n == 0 {
             return None;
         }
         let c = &self.colors;
-        let color = if selected { white() } else { c.accent };
+        let color = c.accent;
         Some(
             h_flex()
                 .flex_shrink_0()

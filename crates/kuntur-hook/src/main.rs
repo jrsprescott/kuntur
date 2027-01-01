@@ -84,7 +84,7 @@ fn run() {
     let input = read_input();
     if statusline {
         // La línea de estado se muestra aunque Kuntur no esté.
-        let text = input.as_ref().map(event::statusline_text).unwrap_or_default();
+        let text = input.as_ref().map_or_default(event::statusline_text);
         write_out(&text);
         if let Some(input) = input {
             forward_statusline(source, &input);

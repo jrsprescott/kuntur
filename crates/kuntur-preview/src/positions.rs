@@ -58,9 +58,7 @@ impl Positions {
     }
 
     pub fn load(file: &Path) -> Self {
-        std::fs::read_to_string(file)
-            .map(|t| Self::parse(&t))
-            .unwrap_or_default()
+        std::fs::read_to_string(file).map_or_default(|t| Self::parse(&t))
     }
 
     pub fn save(&self, file: &Path) -> std::io::Result<()> {

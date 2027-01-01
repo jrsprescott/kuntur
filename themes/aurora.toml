@@ -1,0 +1,38 @@
+# Aurora · Violeta
+name = "Aurora · Violeta"
+
+[fonts]
+ui = "Inter"
+mono = "Hack"
+size = 13
+
+[ui]
+window_gradient = ["#1d1733", "#130f20"]
+glow = "#c2366e4d"           # resplandor en la esquina inferior izquierda
+titlebar = "#1d173366"       # translúcido: deja ver el degradado
+surface = "#1d173366"
+surface_2 = "#ffffff12"
+border = "#ffffff1f"
+popover = "#211a38"
+text = "#efeaff"
+muted = "#aba1c9"
+accent = "#a78bfa"
+accent_2 = "#f0abfc"
+ok = "#7ee2a8"
+warn = "#f5cf7a"
+error = "#ff8fa3"
+terminal_bg = "#0d0a17e0"
+
+[ansi]
+colors = ["#241d3d","#ff8fa3","#7ee2a8","#f5cf7a","#8ba6ff","#c9a5ff","#7fd8ea","#ddd6f3",
+          "#6f6594","#ffa9b8","#9dedbf","#fadf9f","#a9bdff","#dcc2ff","#a2e6f3","#ffffff"]
+
+[syntax]
+keyword = "#c9a5ff"
+function = "#8ba6ff"
+string = "#7ee2a8"
+comment = "#857ba6"
+number = "#f5cf7a"
+type = "#7fd8ea"
+variable = "#efeaff"
+operator = "#aba1c9"

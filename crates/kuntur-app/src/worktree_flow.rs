@@ -363,8 +363,7 @@ pub fn parse_pr(json: &str) -> Option<PrInfo> {
     let checks = v
         .get("statusCheckRollup")
         .and_then(|c| c.as_array())
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+        .map_or_default(Vec::as_slice);
     let mut pending = false;
     let mut failing = None;
     for c in checks {
@@ -631,8 +630,7 @@ pub fn run_hidden(program: &str, dir: &Path, args: &[&str], timeout: Duration) -
     };
     let text = |h: Option<std::thread::JoinHandle<Vec<u8>>>| {
         h.and_then(|h| h.join().ok())
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
-            .unwrap_or_default()
+            .map_or_default(|b| String::from_utf8_lossy(&b).into_owned())
     };
     Ok(RunOutput {
         ok: status.success(),

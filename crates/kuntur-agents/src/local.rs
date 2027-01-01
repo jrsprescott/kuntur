@@ -171,24 +171,21 @@ pub fn parse_openai_models(provider: LocalProvider, body: &str) -> Vec<LocalMode
     let Ok(v) = serde_json::from_str::<Value>(body) else {
         return Vec::new();
     };
-    v["data"]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|m| m["id"].as_str())
-                .filter(|id| !id.to_ascii_lowercase().contains("embed"))
-                .map(|id| LocalModel {
-                    provider,
-                    id: id.to_string(),
-                    name: id.to_string(),
-                    size: None,
-                    loaded: false,
-                    path: None,
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    v["data"].as_array().map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(|m| m["id"].as_str())
+            .filter(|id| !id.to_ascii_lowercase().contains("embed"))
+            .map(|id| LocalModel {
+                provider,
+                id: id.to_string(),
+                name: id.to_string(),
+                size: None,
+                loaded: false,
+                path: None,
+            })
+            .collect()
+    })
 }
 
 /// LM Studio `GET /api/v0/models`: `{"data":[{"id","type","state":"loaded"|"not-loaded"}]}`.
@@ -196,26 +193,23 @@ pub fn parse_lmstudio_v0(body: &str) -> Vec<LocalModel> {
     let Ok(v) = serde_json::from_str::<Value>(body) else {
         return Vec::new();
     };
-    v["data"]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter(|m| m["type"].as_str().is_none_or(|t| t == "llm" || t == "vlm"))
-                .filter_map(|m| {
-                    let id = m["id"].as_str()?.to_string();
-                    Some(LocalModel {
-                        provider: LocalProvider::LmStudio,
-                        name: id.clone(),
-                        size: None,
-                        loaded: m["state"].as_str() == Some("loaded"),
-                        path: None,
-                        id,
-                    })
+    v["data"].as_array().map_or_default(|items| {
+        items
+            .iter()
+            .filter(|m| m["type"].as_str().is_none_or(|t| t == "llm" || t == "vlm"))
+            .filter_map(|m| {
+                let id = m["id"].as_str()?.to_string();
+                Some(LocalModel {
+                    provider: LocalProvider::LmStudio,
+                    name: id.clone(),
+                    size: None,
+                    loaded: m["state"].as_str() == Some("loaded"),
+                    path: None,
+                    id,
                 })
-                .collect()
-        })
-        .unwrap_or_default()
+            })
+            .collect()
+    })
 }
 
 /// Ollama `GET /api/tags`: `{"models":[{"name","size"}]}`.
@@ -223,26 +217,23 @@ pub fn parse_ollama_tags(body: &str) -> Vec<LocalModel> {
     let Ok(v) = serde_json::from_str::<Value>(body) else {
         return Vec::new();
     };
-    v["models"]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|m| {
-                    let id = m["name"].as_str()?.to_string();
-                    Some(LocalModel {
-                        provider: LocalProvider::Ollama,
-                        name: id.clone(),
-                        size: m["size"].as_u64(),
-                        loaded: false,
-                        path: None,
-                        id,
-                    })
+    v["models"].as_array().map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(|m| {
+                let id = m["name"].as_str()?.to_string();
+                Some(LocalModel {
+                    provider: LocalProvider::Ollama,
+                    name: id.clone(),
+                    size: m["size"].as_u64(),
+                    loaded: false,
+                    path: None,
+                    id,
                 })
-                .filter(|m| !m.id.to_ascii_lowercase().contains("embed"))
-                .collect()
-        })
-        .unwrap_or_default()
+            })
+            .filter(|m| !m.id.to_ascii_lowercase().contains("embed"))
+            .collect()
+    })
 }
 
 /// Ollama `GET /api/ps`: nombres de los modelos cargados.
@@ -303,10 +294,7 @@ pub fn scan_lmstudio(root: &Path) -> Vec<LocalModel> {
             };
             for f in files.flatten() {
                 let path = f.path();
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
                 let lower = name.to_ascii_lowercase();
                 if !std::path::Path::new(&lower)
                     .extension()
@@ -433,8 +421,7 @@ pub fn lms_list() -> Vec<LocalModel> {
     cmd.output()
         .ok()
         .filter(|o| o.status.success())
-        .map(|o| parse_lms_ls_json(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default()
+        .map_or_default(|o| parse_lms_ls_json(&String::from_utf8_lossy(&o.stdout)))
 }
 
 /// Inicia el servidor del proveedor en segundo plano (sin ventana) y espera hasta `wait` a que su
@@ -548,32 +535,24 @@ pub fn read_provider(provider: LocalProvider, home: &Path, has_cli: &dyn Fn(&str
     if server {
         models = match provider {
             LocalProvider::LmStudio => {
-                let v0 = local_get(provider.port(), "/api/v0/models")
-                    .map(|b| parse_lmstudio_v0(&b))
-                    .unwrap_or_default();
+                let v0 = local_get(provider.port(), "/api/v0/models").map_or_default(|b| parse_lmstudio_v0(&b));
                 if v0.is_empty() {
-                    local_get(provider.port(), "/v1/models")
-                        .map(|b| parse_openai_models(provider, &b))
-                        .unwrap_or_default()
+                    local_get(provider.port(), "/v1/models").map_or_default(|b| parse_openai_models(provider, &b))
                 } else {
                     v0
                 }
             }
             LocalProvider::Ollama => {
-                let mut m = local_get(provider.port(), "/api/tags")
-                    .map(|b| parse_ollama_tags(&b))
-                    .unwrap_or_default();
-                let loaded = local_get(provider.port(), "/api/ps")
-                    .map(|b| parse_ollama_ps(&b))
-                    .unwrap_or_default();
+                let mut m = local_get(provider.port(), "/api/tags").map_or_default(|b| parse_ollama_tags(&b));
+                let loaded = local_get(provider.port(), "/api/ps").map_or_default(|b| parse_ollama_ps(&b));
                 for x in &mut m {
                     x.loaded = loaded.contains(&x.id);
                 }
                 m
             }
-            LocalProvider::Jan | LocalProvider::LlamaCpp => local_get(provider.port(), "/v1/models")
-                .map(|b| parse_openai_models(provider, &b))
-                .unwrap_or_default(),
+            LocalProvider::Jan | LocalProvider::LlamaCpp => {
+                local_get(provider.port(), "/v1/models").map_or_default(|b| parse_openai_models(provider, &b))
+            }
         };
     }
     if models.is_empty() {

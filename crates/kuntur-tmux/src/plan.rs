@@ -91,8 +91,7 @@ pub fn render(output: &Output, resp: &Response) -> String {
         Output::First(fmt) => resp
             .panes
             .first()
-            .map(|p| format!("{}\n", format::expand(fmt, p)))
-            .unwrap_or_default(),
+            .map_or_default(|p| format!("{}\n", format::expand(fmt, p))),
         Output::Each(fmt) => resp.panes.iter().fold(String::new(), |mut out, p| {
             out.push_str(&format::expand(fmt, p));
             out.push('\n');

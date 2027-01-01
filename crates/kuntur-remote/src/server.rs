@@ -379,9 +379,7 @@ mod tests {
     }
 
     fn get(addr: SocketAddr, path: &str, cookie: Option<&str>) -> String {
-        let cookie = cookie
-            .map(|c| format!("Cookie: kuntur_movil={c}\r\n"))
-            .unwrap_or_default();
+        let cookie = cookie.map_or_default(|c| format!("Cookie: kuntur_movil={c}\r\n"));
         raw(addr, &format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\n{cookie}\r\n"))
     }
 

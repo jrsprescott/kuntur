@@ -198,7 +198,7 @@ impl PromptHistory {
     /// Recuerda `prompt` en `folder` (sin repetir: uno igual pasa al final) y respeta los límites.
     pub fn push(&mut self, folder: &str, prompt: &str) {
         let pos = self.folders.iter().position(|(k, _)| k == folder);
-        let mut list = pos.map(|i| self.folders.remove(i).1).unwrap_or_default();
+        let mut list = pos.map_or_default(|i| self.folders.remove(i).1);
         list.retain(|p| p != prompt);
         list.push(prompt.to_string());
         let extra = list.len().saturating_sub(HISTORY_PER_FOLDER);
@@ -235,7 +235,7 @@ impl PromptHistory {
         let folders = value
             .get("carpetas")
             .and_then(serde_json::Value::as_array)
-            .map(|list| {
+            .map_or_default(|list| {
                 list.iter()
                     .filter_map(|f| {
                         let key = f.get("carpeta")?.as_str()?.to_string();
@@ -251,8 +251,7 @@ impl PromptHistory {
                     })
                     .take(HISTORY_FOLDERS)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         Self { folders }
     }
 }

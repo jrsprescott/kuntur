@@ -352,7 +352,7 @@ impl ExactTracker {
                     s.working = false;
                     s.action = None;
                 }
-                p.suggestions = ev.message.as_deref().map(suggested_commands).unwrap_or_default();
+                p.suggestions = ev.message.as_deref().map_or_default(suggested_commands);
                 p.set_state(ExactState::Done, now);
             }
             EventKind::StopFailure | EventKind::Interrupt => {

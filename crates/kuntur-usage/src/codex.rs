@@ -126,10 +126,7 @@ fn rollouts(root: &Path) -> Vec<std::path::PathBuf> {
 
 /// Nombre del archivo sin `.jsonl` / `.jsonl.zst`.
 fn file_stem(path: &Path) -> String {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
     name.trim_end_matches(".zst").trim_end_matches(".jsonl").to_string()
 }
 
@@ -166,7 +163,7 @@ pub fn titles_path(root: &Path) -> Option<std::path::PathBuf> {
 
 /// Títulos por sesión del índice de `root` (vacío si no existe).
 pub fn titles(root: &Path) -> HashMap<String, String> {
-    titles_path(root).map(|p| read_titles(&p)).unwrap_or_default()
+    titles_path(root).map_or_default(|p| read_titles(&p))
 }
 
 /// Lee un solo rollout con los títulos ya cargados (importación incremental).

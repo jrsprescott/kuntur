@@ -644,18 +644,19 @@ impl Workspace {
         div()
             .id(id)
             .flex_shrink_0()
-            .h(px(20.))
-            .px(px(7.))
-            .rounded(px(5.))
+            .h(px(24.))
+            .px(px(10.))
+            .rounded(px(7.))
             .flex()
             .items_center()
-            .text_size(px(11.))
+            .justify_center()
+            .text_size(px(11.5))
             .cursor_pointer()
             .map(|this| {
                 if primary {
                     let accent = c.accent;
                     this.bg(accent.opacity(0.85))
-                        .text_color(white())
+                        .text_color(c.on_accent)
                         .font_weight(FontWeight::MEDIUM)
                         .hover(move |s| s.bg(accent))
                 } else {
@@ -667,6 +668,28 @@ impl Workspace {
             .child(label)
     }
 
+    /// El comando de un permiso o una sugerencia: bloque monoespaciado del color de la terminal, de
+    /// hasta tres líneas (entero en el tooltip).
+    fn command_block(&self, id: SharedString, text: String, color: Hsla, tip: SharedString) -> Stateful<Div> {
+        let c = &self.colors;
+        div()
+            .id(id)
+            .w_full()
+            .px(px(8.))
+            .py(px(6.))
+            .rounded(px(7.))
+            .bg(c.terminal)
+            .border_1()
+            .border_color(c.hover)
+            .text_size(px(11.))
+            .font_family(self.mono_font.clone())
+            .text_color(color)
+            .overflow_hidden()
+            .line_clamp(3)
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .child(text)
+    }
+
     fn render_permission_bar(&self, r: &AgentRow, what: Option<String>, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let (sid, docked, key) = (r.session_id, r.docked, r.key());
@@ -675,22 +698,16 @@ impl Workspace {
         let tip: SharedString = what.clone().unwrap_or_else(|| "Pide permiso".into()).into();
         v_flex()
             .id(SharedString::from(format!("perm-{key}")))
-            .pl(px(44.))
-            .pr(px(8.))
-            .pb(px(6.))
-            .gap(px(4.))
-            .child(
-                div()
-                    .id(SharedString::from(format!("perm-what-{key}")))
-                    .text_size(px(11.))
-                    .font_family(self.mono_font.clone())
-                    .text_color(c.warn)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(what.unwrap_or_else(|| "pide permiso".into())),
-            )
+            .px(px(8.))
+            .pt(px(2.))
+            .pb(px(8.))
+            .gap(px(6.))
+            .child(self.command_block(
+                format!("perm-what-{key}").into(),
+                what.unwrap_or_else(|| "pide permiso".into()),
+                c.warn,
+                tip,
+            ))
             .when(can_answer(&r.agent), |this| {
                 this.child(
                     h_flex()
@@ -727,22 +744,16 @@ impl Workspace {
         let (copy, send) = (cmd.clone(), cmd);
         v_flex()
             .id(SharedString::from(format!("suggest-{key}")))
-            .pl(px(44.))
-            .pr(px(8.))
-            .pb(px(6.))
-            .gap(px(4.))
-            .child(
-                div()
-                    .id(SharedString::from(format!("suggest-cmd-{key}")))
-                    .text_size(px(11.))
-                    .font_family(self.mono_font.clone())
-                    .text_color(if risky { c.warn } else { c.text })
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(format!("$ {first}")),
-            )
+            .px(px(8.))
+            .pt(px(2.))
+            .pb(px(8.))
+            .gap(px(6.))
+            .child(self.command_block(
+                format!("suggest-cmd-{key}").into(),
+                format!("$ {first}"),
+                if risky { c.warn } else { c.text },
+                tip,
+            ))
             .child(
                 h_flex()
                     .gap(px(5.))

@@ -94,10 +94,11 @@ impl Workspace {
         }
     }
 
+    /// Ancho de la columna izquierda: el riel y, si está completo, el panel.
     pub(super) fn panel_width(&self) -> f32 {
         match self.settings.sidebar {
             SidebarMode::Icons => PANEL_COMPACT,
-            SidebarMode::Full => super::side_panel::full_panel_width(self.settings.panel_width),
+            SidebarMode::Full => PANEL_COMPACT + super::side_panel::full_panel_width(self.settings.panel_width),
         }
     }
 
@@ -134,7 +135,7 @@ impl Workspace {
     /// arranca el temporizador de la marquesina, que se detiene solo cuando ya no corresponde.
     pub(super) fn update_marquee(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.sessions.active_id();
-        let text = active.map(|id| self.tab_label(id, cx)).unwrap_or_default();
+        let text = active.map_or_default(|id| self.tab_label(id, cx));
         if self.tab_marquee.session != active || self.tab_marquee.text != text {
             let overflow = if text.is_empty() {
                 0.0
@@ -257,84 +258,53 @@ impl Workspace {
                     .child(
                         h_flex()
                             .flex_shrink_0()
-                            .gap(px(2.))
-                            .pr(px(4.))
+                            .gap(px(8.))
+                            .pr(px(8.))
                             .items_center()
                             .children(self.render_update_button(cx))
-                            .child(
-                                icon_button(
-                                    "dock",
-                                    IconName::PanelBottom,
-                                    c,
-                                    crate::i18n::t(crate::i18n::T::TipDock),
-                                )
-                                .when(self.dock_open() && !self.usage.open && !self.audit.open, |this| {
-                                    this.bg(c.surface_2).text_color(c.text)
-                                })
-                                .on_click(cx.listener(|this, _, window, cx| this.toggle_dock(window, cx))),
-                            )
-                            .child(
-                                icon_button(
-                                    "usage",
-                                    IconName::ChartColumn,
-                                    c,
-                                    crate::i18n::t(crate::i18n::T::TipUsage),
-                                )
-                                .when(self.usage.open, |this| this.bg(c.surface_2).text_color(c.text))
-                                .on_click(cx.listener(|this, _, window, cx| this.toggle_usage(window, cx))),
-                            )
-                            .child(
-                                icon_button(
-                                    "audit",
-                                    IconName::ScrollText,
-                                    c,
-                                    crate::i18n::t(crate::i18n::T::TipAudit),
-                                )
-                                .when(self.audit.open, |this| this.bg(c.surface_2).text_color(c.text))
-                                .on_click(cx.listener(|this, _, window, cx| this.toggle_audit(window, cx))),
-                            )
-                            .child(
-                                icon_button(
-                                    "connections",
-                                    IconName::Server,
-                                    c,
-                                    crate::i18n::t(crate::i18n::T::TipConnections),
-                                )
-                                .when(self.connections.open, |this| this.bg(c.surface_2).text_color(c.text))
-                                .on_click(cx.listener(|this, _, window, cx| this.toggle_connections(window, cx))),
-                            )
-                            .child(
-                                icon_button("mcp", IconName::Plug, c, crate::i18n::t(crate::i18n::T::TipMcp))
-                                    .when(self.mcp.open, |this| this.bg(c.surface_2).text_color(c.text))
-                                    .on_click(cx.listener(|this, _, window, cx| this.toggle_mcp(window, cx))),
-                            )
-                            .child(
-                                icon_button(
-                                    "settings",
-                                    IconName::Settings,
-                                    c,
-                                    crate::i18n::t(crate::i18n::T::SettingsTip),
-                                )
-                                .when(self.settings_panel.open, |this| this.bg(c.surface_2).text_color(c.text))
-                                .on_click(cx.listener(|this, _, window, cx| this.toggle_settings(None, window, cx))),
-                            )
-                            .child(
-                                icon_button(
-                                    "command",
-                                    IconName::Command,
-                                    c,
-                                    crate::i18n::t(crate::i18n::T::TipActions),
-                                )
-                                .on_click(cx.listener(|this, _, window, cx| this.toggle_palette(window, cx))),
-                            ),
+                            .child(self.render_title_actions(cx)),
                     ),
+            )
+    }
+
+    /// Los botones de ícono de la derecha, juntos en una cápsula.
+    fn render_title_actions(&self, cx: &mut Context<Self>) -> Div {
+        let c = &self.colors;
+        h_flex()
+            .h(px(TAB_HEIGHT))
+            .flex_shrink_0()
+            .gap(px(2.))
+            .px(px(3.))
+            .items_center()
+            .rounded(px(TAB_RADIUS + 1.))
+            .bg(c.card)
+            .child(
+                icon_button(
+                    "dock",
+                    IconName::PanelBottom,
+                    c,
+                    crate::i18n::t(crate::i18n::T::TipDock),
+                )
+                .when(self.dock_open() && !self.usage.open && !self.audit.open, |this| {
+                    this.bg(c.surface_2).text_color(c.text)
+                })
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_dock(window, cx))),
+            )
+            .child(
+                icon_button(
+                    "command",
+                    IconName::Command,
+                    c,
+                    crate::i18n::t(crate::i18n::T::TipActions),
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_palette(window, cx))),
             )
     }
 
     /// Pestaña (cápsula): ícono con el color de su shell o agente, nombre (elipsis), punto si sus
     /// agentes esperan o trabajan (o de alertas sin ver, §12), barrita de progreso (OSC 9;4) y `×`
-    /// (visible en la activa y al pasar el mouse). La activa flota: fondo de la tarjeta de la
-    /// terminal, borde, sombra y raya de acento al pie. Doble clic renombra; clic medio cierra;
+    /// (visible en la activa y al pasar el mouse). La activa se enciende
+    /// con el color de su ícono (borde, velo y halo); las demás quedan apagadas. Doble clic renombra; clic medio cierra;
     /// arrastrarla y soltarla sobre otra la deja en el lugar de esa.
     fn render_tab(&self, index: usize, id: u64, name: &str, is_active: bool, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
@@ -352,6 +322,7 @@ impl Workspace {
         let icon = self.tab_icon_of(id, remote.is_some());
         let tip = self.sandbox_tip(id, tab_tip(name, remote, title, alerts, progress, index));
 
+        let lit: Hsla = rgb(icon.color).into();
         let tab = h_flex()
             .id(("tab", id))
             .group(group.clone())
@@ -370,9 +341,10 @@ impl Workspace {
             .text_size(px(UI_TEXT))
             .map(|this| {
                 if is_active {
-                    this.border_color(c.border)
-                        .shadow(tab_shadow(c.light))
+                    this.border_color(lit.opacity(0.45))
+                        .shadow(tab_glow(lit, c.light))
                         .text_color(c.text)
+                        .child(tab_veil(lit, TAB_RADIUS - 1.))
                 } else {
                     this.border_color(transparent_black())
                         .text_color(c.muted)
@@ -381,22 +353,14 @@ impl Workspace {
             })
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .map(|this| self.wire_tab(this, index, id, name, cx))
-            // Fase 3: el color de la carpeta, en una raya fina a la izquierda.
-            .child(
-                div()
-                    .absolute()
-                    .left(px(4.))
-                    .top(px((TAB_HEIGHT - 14.) / 2.))
-                    .w(px(2.5))
-                    .h(px(14.))
-                    .rounded(px(2.))
-                    .bg(self.session_color(id, cx)),
-            )
+            // Fase 3: el color de la carpeta, en una raya fina al pie (tenue si no es la activa).
+            .child(folder_bar(self.session_color(id, cx), is_active))
             .child(
                 Icon::new(icon.icon)
                     .size(px(15.))
                     .flex_shrink_0()
-                    .text_color(rgb(icon.color)),
+                    .text_color(lit)
+                    .when(!is_active, |this| this.opacity(0.6)),
             )
             // Fase 3: candado de la sesión en modo aislado.
             .children(self.sandbox_lock(id))
@@ -406,7 +370,6 @@ impl Workspace {
             .children(tab_status(c, state, alerts))
             .children(progress.map(|p| progress_bar(c, p)))
             .child(self.render_tab_close(id, is_active, group, cx))
-            .when(is_active, |this| this.child(accent_bar(c)))
             // Fase 1: con Ctrl mantenido, el número de la pestaña (Ctrl+1…9).
             .children(self.tab_number_chip(index));
         // La pestaña recién elegida enciende su fondo con un fundido corto.
@@ -515,27 +478,36 @@ impl Workspace {
 /// Color de un agente propio sin color en `config.toml` (el mismo gris del catálogo).
 const EXTRA_AGENT_GRAY: u32 = 0x8a8f98;
 
-/// Sombra baja de la pestaña activa (flota apenas sobre la barra).
-fn tab_shadow(light: bool) -> Vec<BoxShadow> {
+/// Halo de la pestaña encendida, del color de su ícono.
+fn tab_glow(color: Hsla, light: bool) -> Vec<BoxShadow> {
     vec![BoxShadow {
-        color: hsla(0.0, 0.0, 0.0, if light { 0.08 } else { 0.18 }),
-        offset: point(px(0.0), px(1.0)),
-        blur_radius: px(3.0),
+        color: color.opacity(if light { 0.16 } else { 0.28 }),
+        offset: point(px(0.0), px(0.0)),
+        blur_radius: px(10.0),
         spread_radius: px(0.0),
         inset: false,
     }]
 }
 
-/// Raya de acento al pie de la pestaña activa.
-fn accent_bar(c: &UiColors) -> Div {
+/// Velo de color de la pestaña encendida: más fuerte arriba, se apaga hacia la tarjeta de abajo.
+pub(super) fn tab_veil(color: Hsla, radius: f32) -> Div {
+    div().absolute().inset_0().rounded(px(radius)).bg(linear_gradient(
+        180.,
+        linear_color_stop(color.opacity(0.20), 0.),
+        linear_color_stop(color.opacity(0.04), 1.),
+    ))
+}
+
+/// Raya corta al pie de la pestaña con el color de su carpeta.
+fn folder_bar(color: Hsla, is_active: bool) -> Div {
     div()
         .absolute()
         .left(px(12.))
-        .right(px(12.))
-        .bottom(px(-1.))
+        .bottom(px(2.))
+        .w(px(15.))
         .h(px(2.))
         .rounded(px(2.))
-        .bg(c.accent)
+        .bg(if is_active { color } else { color.opacity(0.45) })
 }
 
 /// Punto de la pestaña: con alertas sin ver (§12), uno de acento ("el agente terminó"; ámbar si
@@ -689,7 +661,7 @@ impl Workspace {
 }
 
 /// Ícono de Kuntur (el mismo de `assets/kuntur.ico`, en PNG de 64 px).
-static LOGO: std::sync::LazyLock<Arc<gpui_kit::Image>> = std::sync::LazyLock::new(|| {
+pub(super) static LOGO: std::sync::LazyLock<Arc<gpui_kit::Image>> = std::sync::LazyLock::new(|| {
     Arc::new(gpui_kit::Image::from_bytes(
         gpui_kit::ImageFormat::Png,
         include_bytes!("../../../../assets/kuntur-64.png").to_vec(),

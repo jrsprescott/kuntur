@@ -14,13 +14,11 @@ pub fn to_csv<'a>(rows: impl IntoIterator<Item = &'a AuditRecord>, tz: &TimeZone
     out.push_str(HEADER);
     out.push_str("\r\n");
     for r in rows {
-        let date = jiff::Timestamp::from_second(r.ts)
-            .map(|t| {
-                t.to_zoned_datetime(tz.clone())
-                    .strftime("%Y-%m-%d %H:%M:%S")
-                    .to_string()
-            })
-            .unwrap_or_default();
+        let date = jiff::Timestamp::from_second(r.ts).map_or_default(|t| {
+            t.to_zoned_datetime(tz.clone())
+                .strftime("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        });
         let fields = [
             date,
             r.agent.name().to_string(),

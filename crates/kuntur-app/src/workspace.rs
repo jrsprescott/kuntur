@@ -1,6 +1,6 @@
 //! Vista raíz de Kuntur (diseño v5): barra de título de 34 px con las sesiones como pestañas,
-//! panel izquierdo de agentes / archivos (completo ↔ compacto, nunca oculto), la terminal activa y
-//! una línea inferior de 22 px con la carpeta actual y la RAM. Del v4 se mantiene: una sola barra
+//! panel izquierdo de agentes (completo ↔ compacto, nunca oculto), la terminal activa, el panel de
+//! archivos a la derecha (plegable, propio de cada pestaña) y una línea inferior de 22 px con la carpeta actual y la RAM. Del v4 se mantiene: una sola barra
 //! arriba, jerarquía por peso y color de texto, íconos de un solo color, color solo para estado y lo
 //! secundario al pasar el mouse.
 
@@ -34,6 +34,7 @@ mod preview_view;
 mod prompt_editor_view;
 mod prompt_marks_view;
 mod quicklook_view;
+mod rail_view;
 mod reopen_view;
 mod sandbox_view;
 mod sash;
@@ -50,6 +51,7 @@ mod transfers_view;
 mod tray_view;
 mod update_view;
 mod usage_card;
+mod usage_now;
 mod usage_today;
 mod usage_view;
 mod welcome_view;
@@ -93,8 +95,8 @@ use title_bar::{TITLE_BAR_HEIGHT, TabMarquee};
 use update_view::UpdateState;
 use usage_view::UsageState;
 
-/// Panel izquierdo compacto (solo íconos) y completo.
-const PANEL_COMPACT: f32 = 56.0;
+/// Riel izquierdo de íconos (todo el panel, en modo compacto) y ancho del panel completo a su lado.
+const PANEL_COMPACT: f32 = 48.0;
 const PANEL_FULL: f32 = 240.0;
 const ICON_BUTTON: f32 = 28.0;
 /// Margen izquierdo de la barra: centra el botón del panel sobre la columna compacta.
@@ -149,7 +151,6 @@ pub struct Workspace {
     /// Foco del panel de la paleta: mientras está abierta, el teclado no llega a la terminal.
     focus: FocusHandle,
     /// Qué muestra el panel izquierdo.
-    panel: PanelView,
     agent_filter: AgentFilter,
     agent_query: String,
     /// Foco del buscador de agentes.
@@ -272,12 +273,6 @@ pub struct Workspace {
     _system_poll: Task<()>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PanelView {
-    Agents,
-    Files,
-}
-
 /// Segundos Unix de ahora.
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -334,7 +329,6 @@ impl Workspace {
             block_menu: None,
             taskbar: None,
             focus: cx.focus_handle(),
-            panel: PanelView::Agents,
             agent_filter: AgentFilter::All,
             agent_query: String::new(),
             search_focus: cx.focus_handle(),
@@ -505,14 +499,12 @@ impl Workspace {
             this.config_path = None;
             this.record_folders = false;
             this.settings.recent_folders.clear();
-            this.settings.favorite_folders = std::env::var("KUNTUR_SMOKE_FAVORITES")
-                .map(|v| {
-                    v.split(';')
-                        .filter(|p| !p.trim().is_empty())
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default();
+            this.settings.favorite_folders = std::env::var("KUNTUR_SMOKE_FAVORITES").map_or_default(|v| {
+                v.split(';')
+                    .filter(|p| !p.trim().is_empty())
+                    .map(str::to_string)
+                    .collect()
+            });
             this.open_welcome(id, cx);
         }
 
@@ -584,7 +576,7 @@ impl Workspace {
                 "compact" => this.settings.sidebar = SidebarMode::Icons,
                 "files" => {
                     this.settings.sidebar = SidebarMode::Full;
-                    this.panel = PanelView::Files;
+                    this.smoke_open_files();
                 }
                 _ => this.settings.sidebar = SidebarMode::Full,
             }
@@ -820,11 +812,7 @@ impl Workspace {
                 (r, shown)
             })
             .collect();
-        let mut status = vec![
-            self.focused_cwd(cx)
-                .map(|p| p.display().to_string())
-                .unwrap_or_default(),
-        ];
+        let mut status = vec![self.focused_cwd(cx).map_or_default(|p| p.display().to_string())];
         for e in self.sessions.iter() {
             if let Some(r) = &e.value.remote {
                 status.push(format!("{}:{:?}:{:?}", e.id, r.main.state(), r.session.agents()));
@@ -938,11 +926,7 @@ impl Workspace {
                 self.show_toast(toast, cx);
             }
             if toasts && delivery.system() {
-                let session = self
-                    .sessions
-                    .get(alert.key.session)
-                    .map(|e| e.name.clone())
-                    .unwrap_or_default();
+                let session = self.sessions.get(alert.key.session).map_or_default(|e| e.name.clone());
                 let place = crate::agents_panel::place(&session, alert.key.docked);
                 let name = self.agent_name(&alert.agent);
                 let what = match alert.kind {
@@ -1108,6 +1092,7 @@ impl Workspace {
         self.forget_note(id);
         self.forget_closed_tab(id, next);
         self.badges.remove(&id);
+        self.files_forget(id);
         self.inbox_forget(id);
         self.mcp_close_session(id);
         self.sandbox_closed(id, cx);
@@ -1167,32 +1152,11 @@ impl Workspace {
 
     // ── Panel izquierdo ─────────────────────────────────────────────────────
 
-    fn set_panel(&mut self, view: PanelView, cx: &mut Context<Self>) {
-        self.panel = view;
-        if view == PanelView::Files {
-            self.sync_files(true, cx);
-        }
-        cx.notify();
-    }
-
-    /// "Archivos" alterna el contenido del panel; en el modo compacto, además lo abre completo.
-    fn toggle_files(&mut self, cx: &mut Context<Self>) {
-        if self.settings.sidebar == SidebarMode::Icons {
-            self.set_sidebar(SidebarMode::Full, cx);
-            self.set_panel(PanelView::Files, cx);
-        } else if self.panel == PanelView::Files {
-            self.set_panel(PanelView::Agents, cx);
-        } else {
-            self.set_panel(PanelView::Files, cx);
-        }
-    }
-
     /// Lleva el teclado al buscador de agentes (abre el panel completo si hace falta).
     fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.sidebar == SidebarMode::Icons {
             self.set_sidebar(SidebarMode::Full, cx);
         }
-        self.set_panel(PanelView::Agents, cx);
         window.focus(&self.search_focus, cx);
         cx.notify();
     }
@@ -1642,13 +1606,7 @@ impl Workspace {
             PaletteAction::Theme(id) => self.set_theme(id, window, cx),
             PaletteAction::RailFull => self.set_sidebar(SidebarMode::Full, cx),
             PaletteAction::RailIcons => self.set_sidebar(SidebarMode::Icons, cx),
-            PaletteAction::PanelAgents => self.set_panel(PanelView::Agents, cx),
-            PaletteAction::PanelFiles => {
-                if self.settings.sidebar == SidebarMode::Icons {
-                    self.set_sidebar(SidebarMode::Full, cx);
-                }
-                self.set_panel(PanelView::Files, cx);
-            }
+            PaletteAction::PanelFiles => self.toggle_files(window, cx),
             PaletteAction::FontBigger => self.set_font_size(self.settings.font_size + FONT_STEP, cx),
             PaletteAction::FontSmaller => self.set_font_size(self.settings.font_size - FONT_STEP, cx),
             PaletteAction::FontReset => self.set_font_size(Settings::default().font_size, cx),
@@ -1723,8 +1681,7 @@ impl Workspace {
             PaletteAction::Theme(id) => id == self.theme_id,
             PaletteAction::RailFull => self.settings.sidebar == SidebarMode::Full,
             PaletteAction::RailIcons => self.settings.sidebar == SidebarMode::Icons,
-            PaletteAction::PanelAgents => self.panel == PanelView::Agents,
-            PaletteAction::PanelFiles => self.panel == PanelView::Files,
+            PaletteAction::PanelFiles => self.files_open(),
             PaletteAction::Usage => self.usage.open,
             PaletteAction::Audit => self.audit.open,
             PaletteAction::ToggleDock => self.dock_open(),
@@ -1930,7 +1887,7 @@ impl Workspace {
             (false, "tab") => self.ctrl_tab(false, window, cx),
             (true, "tab") => self.ctrl_tab(true, window, cx),
             (true, "b") => self.toggle_sidebar(cx),
-            (true, "e") => self.toggle_files(cx),
+            (true, "e") => self.toggle_files(window, cx),
             (true, "p") => self.toggle_palette(window, cx),
             (true, "space") => self.toggle_overview(window, cx),
             (true, "i") => self.toggle_inbox(window, cx),
@@ -2134,11 +2091,17 @@ impl Render for Workspace {
                 this.persist();
                 cx.notify();
             }))
+            .on_drop(cx.listener(|this, _: &files_panel::side::FilesDrag, _, cx| {
+                this.persist();
+                cx.notify();
+            }))
             .on_drop(cx.listener(|this, _: &preview_view::PreviewDrag, _, cx| {
                 this.settings.preview_ratio = this.preview.ratio_to_save();
                 this.persist();
                 cx.notify();
             }))
+            // Resplandor del tema, entre el degradado y los paneles.
+            .children(c.glow.map(|glow| div().absolute().inset_0().bg(glow)))
             .child(self.render_title_bar(cx))
             .child(
                 h_flex()
@@ -2153,6 +2116,15 @@ impl Render for Workspace {
                         ));
                         cx.notify();
                     }))
+                    .on_drag_move(
+                        cx.listener(|this, ev: &DragMoveEvent<files_panel::side::FilesDrag>, _, cx| {
+                            this.settings.files_width = Some(files_panel::side::files_width_for_pointer(
+                                f32::from(ev.bounds.right()),
+                                f32::from(ev.event.position.x),
+                            ));
+                            cx.notify();
+                        }),
+                    )
                     .child(self.render_side_panel(window, cx))
                     .child(
                         v_flex()
@@ -2170,7 +2142,8 @@ impl Render for Workspace {
                                 }
                             }))
                             .child(self.render_status_line(cx)),
-                    ),
+                    )
+                    .children(self.render_files_side(window, cx)),
             )
             .children(palette)
             .children(inbox)

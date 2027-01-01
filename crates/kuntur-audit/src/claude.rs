@@ -189,9 +189,7 @@ pub fn parse_lines(text: &str) -> Vec<AuditRecord> {
 
 /// Comandos de un archivo desde `since` (vacío si no se puede leer).
 pub fn read_file(path: &Path, since: i64) -> Vec<AuditRecord> {
-    std::fs::File::open(path)
-        .map(|f| parse_reader(std::io::BufReader::with_capacity(64 * 1024, f), since))
-        .unwrap_or_default()
+    std::fs::File::open(path).map_or_default(|f| parse_reader(std::io::BufReader::with_capacity(64 * 1024, f), since))
 }
 
 /// Archivos de Claude Code bajo `root`.

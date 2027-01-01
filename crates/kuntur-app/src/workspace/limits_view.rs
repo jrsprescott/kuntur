@@ -59,7 +59,7 @@ impl Workspace {
             };
             format!("{} {when}", t(T::LimitResets))
         });
-        let id = agent.map(|a| a.id.clone()).unwrap_or_default();
+        let id = agent.map_or_default(|a| a.id.clone());
         if system && crate::notify::toasts_allowed_now(true) {
             crate::notify::show_toast(title.clone(), body.clone().unwrap_or_default());
         }

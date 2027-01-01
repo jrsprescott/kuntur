@@ -89,7 +89,7 @@ pub fn highlight<E: Styled + IntoElement + 'static>(
 }
 
 /// Esquinas de la tarjeta de la terminal (y de su vista, que pinta su propio fondo).
-pub const CARD_RADIUS: f32 = 10.0;
+pub const CARD_RADIUS: f32 = 12.0;
 /// Separación entre la tarjeta y los bordes del área central.
 pub const CARD_GAP: f32 = 8.0;
 

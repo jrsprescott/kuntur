@@ -373,6 +373,9 @@ pub struct Settings {
     /// siempre).
     #[serde(rename = "ancho_panel", skip_serializing_if = "Option::is_none")]
     pub panel_width: Option<f32>,
+    /// Ancho del panel "Archivos" de la derecha en píxeles (`None` = el de siempre).
+    #[serde(rename = "ancho_archivos", skip_serializing_if = "Option::is_none")]
+    pub files_width: Option<f32>,
     /// Barra lateral (ronda 2): secciones plegadas ("sesiones", "agentes", "carpetas", "conexiones").
     #[serde(rename = "secciones_plegadas", skip_serializing_if = "Vec::is_empty")]
     pub collapsed_sections: Vec<String>,
@@ -501,6 +504,7 @@ impl Default for Settings {
             terminal_font: None,
             ui_font: None,
             panel_width: None,
+            files_width: None,
             collapsed_sections: Vec::new(),
             favorite_folders: Vec::new(),
             recent_folders: Vec::new(),
@@ -554,12 +558,11 @@ impl Settings {
         std::fs::read_to_string(path)
             .ok()
             .and_then(|t| toml::from_str::<Settings>(&t).ok())
-            .map(|mut s| {
+            .map_or_default(|mut s| {
                 s.font_size = Self::clamp_font(s.font_size);
                 s.notifications.interval_min = s.notifications.interval_min.min(NotificationSettings::MAX_INTERVAL_MIN);
                 s
             })
-            .unwrap_or_default()
     }
 
     /// Guarda de forma segura: escribe a un archivo temporal y luego lo renombra.

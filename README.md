@@ -26,7 +26,7 @@ valley from above, you see every session at a glance and what each agent is doin
 - **Real terminal:** ConPTY + `alacritty_terminal` (colors, truecolor, mouse, alternate screen, bracketed paste,
   OSC 52 clipboard); smart Ctrl+C (copies when there is a selection), Ctrl+V, right-click paste.
 - **Sessions as tabs** (Mac-style capsules), saved and restored; the terminal as a floating card; side panel full or
-  icons-only; seven themes (**Grafito**, **Nórdico**, **Cálido**, **Claro**, **Blue**, **Dark**, **White**) from
+  icons-only; eleven themes (**Grafito**, **Nórdico**, **Cálido**, **Claro**, **Aurora**, **Duna**, **Bosque**, **Bruma**, **Blue**, **Dark**, **White**) from
   `themes/*.toml`; Spotlight-style palette with recent commands (Ctrl+Shift+P); session overview (Ctrl+Shift+Space);
   in-app toasts.
 - **Agents panel:** running agents and sub-agents in a compact tree with their current action and exact state
@@ -96,7 +96,7 @@ ships its own (JetBrains Mono, Cascadia Mono, Fira Code, Hack, IBM Plex Mono, Ge
 
 ## Build from source
 
-Requirements: Rust stable (1.90+) and Visual Studio Build Tools with "Desktop development with C++" (MSVC +
+Requirements: Rust stable (1.100+) and Visual Studio Build Tools with "Desktop development with C++" (MSVC +
 Windows SDK).
 
 ```powershell
@@ -122,7 +122,7 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 | Right-click on "+" (or the arrow next to it) | New session with another shell (PowerShell 7, Windows PowerShell, cmd, Git Bash, WSL) |
 | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1…9 | Switch sessions |
 | Ctrl+Shift+B | Side panel: full ↔ icons |
-| Ctrl+Shift+E | Files panel (local or remote, per tab) |
+| Ctrl+Shift+E | Files panel, on the right (local or remote; each tab remembers its own) |
 | Ctrl+` (Ctrl+Ñ on Spanish keyboards) | Show/hide the docked terminal |
 | Ctrl+Shift+U | Agent usage (← → period, Ctrl+S export CSV) |
 | Ctrl+Shift+A | Audit (type to search, ← → period, ↑ ↓ agent, Ctrl+S export CSV) |
@@ -156,7 +156,7 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 
 ## Accessibility
 
-Every panel can be driven from the keyboard, Esc behaves the same everywhere, font size is adjustable and all seven
+Every panel can be driven from the keyboard, Esc behaves the same everywhere, font size is adjustable and all eleven
 themes meet WCAG AA contrast (checked by a test). Screen readers are **not** supported yet: GPUI does not expose
 an accessibility tree (UI Automation) on Windows.
 

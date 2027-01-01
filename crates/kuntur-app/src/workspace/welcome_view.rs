@@ -254,6 +254,16 @@ impl Workspace {
             .max_w_full()
             .items_center()
             .gap(px(6.))
+            // Identidad, si hay alto de sobra.
+            .when(self.welcome_fit().max_folders >= welcome::MAX_FOLDERS, |this| {
+                this.child(
+                    img(super::title_bar::LOGO.clone())
+                        .size(px(44.))
+                        .mb(px(6.))
+                        .rounded(px(11.))
+                        .shadow(crate::motion::popover_shadow(c.light)),
+                )
+            })
             .child(
                 div()
                     .text_size(px(22.))
@@ -569,8 +579,8 @@ fn welcome_panel(c: &UiColors, title: &'static str) -> Div {
         .max_w(px(PANEL_WIDTH))
         .gap(px(4.))
         .p(px(14.))
-        .rounded(px(12.))
-        .bg(c.surface_2)
+        .rounded(px(14.))
+        .bg(c.card)
         .border_1()
         .border_color(c.border)
         .child(

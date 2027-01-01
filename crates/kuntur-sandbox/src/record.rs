@@ -37,7 +37,7 @@ pub fn format(paths: &[PathBuf]) -> String {
 
 /// Lee el registro (vacío si no existe).
 pub fn load(path: &Path) -> Vec<PathBuf> {
-    std::fs::read_to_string(path).map(|t| parse(&t)).unwrap_or_default()
+    std::fs::read_to_string(path).map_or_default(|t| parse(&t))
 }
 
 /// Agrega rutas al registro (las que ya están no se repiten).

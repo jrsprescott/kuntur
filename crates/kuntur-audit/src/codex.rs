@@ -171,10 +171,7 @@ pub fn parse_lines(text: &str, fallback_session: &str) -> Vec<AuditRecord> {
 
 /// Nombre del archivo sin `.jsonl` / `.jsonl.zst`.
 fn file_stem(path: &Path) -> String {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
     name.trim_end_matches(".zst").trim_end_matches(".jsonl").to_string()
 }
 

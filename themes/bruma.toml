@@ -1,0 +1,38 @@
+# Bruma · Cielo
+name = "Bruma · Cielo"
+
+[fonts]
+ui = "Inter"
+mono = "Hack"
+size = 13
+
+[ui]
+window_gradient = ["#cfdfec", "#e9eef2"]
+glow = "#8fc9bf59"           # resplandor en la esquina inferior izquierda
+titlebar = "#e4edf455"       # translúcido: deja ver el degradado
+surface = "#e4edf455"
+surface_2 = "#ffffff8c"
+border = "#17324a24"
+popover = "#ffffff"
+text = "#17222d"
+muted = "#4c5f70"
+accent = "#0b66b8"
+accent_2 = "#7a46b0"
+ok = "#12703a"
+warn = "#8a5000"
+error = "#bd1f38"
+terminal_bg = "#fbfdfff2"
+
+[ansi]
+colors = ["#17222d","#bd1f38","#12703a","#8a5000","#0b66b8","#7a46b0","#0c6b7d","#d3dde5",
+          "#4c5f70","#d0304a","#1b8247","#9a5d00","#1a76cb","#8d59c4","#127c90","#ffffff"]
+
+[syntax]
+keyword = "#7a46b0"
+function = "#0b66b8"
+string = "#12703a"
+comment = "#5d7182"
+number = "#8a5000"
+type = "#0c6b7d"
+variable = "#17222d"
+operator = "#4c5f70"

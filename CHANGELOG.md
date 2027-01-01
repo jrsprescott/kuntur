@@ -17,6 +17,27 @@ uses [Semantic Versioning](https://semver.org/). Development happened in phases 
 - **Claude Code background agents** (`claude --bg`) are listed under "En segundo plano" in the Agents section with their
   state; clicking one opens it in a new tab (`claude attach`). Kuntur asks `claude agents --json` every 30 s (2 min while
   its window is not focused).
+- **Four themes with depth:** Aurora (violet), Duna (sunset), Bosque (green) and Bruma (light sky), with a window
+  gradient and a soft glow (`glow` in the theme file). They meet WCAG AA like the others.
+- **Git marks in the Files panel:** each changed file carries its letter (M, A, U, D, R, !), folders with changes inside a
+  dot, and a second icon in the rail lists only the changed files.
+
+### Changed
+- **Files moved to the right**, closed by default: a thin icon rail (or Ctrl+Shift+E) opens it. Each tab remembers
+  whether it was open, its expanded folders, selection and scroll. Its width is saved (`ancho_archivos`).
+- **Icon rail on the left**, always visible: usage, audit, SSH connections, MCP and settings moved there from the title bar.
+  With the compact panel, the rail also holds the running agents.
+- **"Agents · usage" list** at the bottom of the left panel: name, small bar and percentage of the 5-hour limit, instead
+  of rings. Hovering a row still opens the usage card; a dash means the agent does not report limits.
+- **Agent usage page:** it now opens with the live limits of Claude Code and Codex (highlighted near the limit) and the
+  agents that are waiting for you; a click goes to their tab.
+- **Tabs light up:** the active one takes the color of its agent or shell (border, tint and halo), the others stay dim.
+  Preview tabs follow the same style and show the file's icon.
+- **Visual refresh, same features:** the selected row in the sidebar, menus, palette and inbox uses a soft accent fill
+  instead of a solid block; text on accent buttons turns dark when the accent is light; tabs carry a single mark (their
+  folder color, at the bottom); the title bar icons share one capsule; a permission request is a card with the command
+  in its own block (up to three lines); the theme gallery shows miniature windows.
+- **gpui-kit 1.2** (was 0.11). Building Kuntur now needs Rust 1.100 or newer.
 
 ## [0.7.3] — Botón de actualizar en la barra de título y revisión de seguridad y rendimiento
 

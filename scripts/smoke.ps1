@@ -114,7 +114,7 @@ param(
     # Sesiones que abre la app al arrancar (no se guardan). 0 = las de la configuración de prueba.
     [ValidateRange(0, 9)][int]$Sessions = 0,
     # Tema inicial, aplicado en vivo sobre las sesiones ya abiertas.
-    [ValidateSet('', 'blue', 'dark', 'white', 'grafito', 'nordico', 'calido', 'claro')][string]$Theme = '',
+    [ValidateSet('', 'blue', 'dark', 'white', 'grafito', 'nordico', 'calido', 'claro', 'aurora', 'duna', 'bosque', 'bruma')][string]$Theme = '',
     # Abre la paleta de comandos después de los comandos (solo para capturarla, con los recientes),
     # con texto opcional en el filtro. -PaletteRename la abre ya en "Renombrar sesión" (el texto se
     # agrega al nombre actual).

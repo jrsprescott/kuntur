@@ -69,15 +69,13 @@ pub fn wrap_options(opts: PaneOptions, hook: &Path, plan: &WritePlan, limits: Li
 /// comparten todas).
 pub fn to_unmark(all: &[PathBuf], in_use: &[PathBuf], home: Option<&Path>) -> Vec<PathBuf> {
     use kuntur_sandbox::policy::{AGENT_CONFIG_DIRS, AGENT_CONFIG_FILES, is_within};
-    let shared: Vec<PathBuf> = home
-        .map(|h| {
-            AGENT_CONFIG_DIRS
-                .iter()
-                .chain(AGENT_CONFIG_FILES)
-                .map(|d| h.join(d))
-                .collect()
-        })
-        .unwrap_or_default();
+    let shared: Vec<PathBuf> = home.map_or_default(|h| {
+        AGENT_CONFIG_DIRS
+            .iter()
+            .chain(AGENT_CONFIG_FILES)
+            .map(|d| h.join(d))
+            .collect()
+    });
     all.iter()
         .filter(|p| !in_use.iter().any(|u| is_within(p, u) || is_within(u, p)))
         .filter(|p| in_use.is_empty() || !shared.iter().any(|c| is_within(p, c)))

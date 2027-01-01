@@ -249,7 +249,7 @@ impl Workspace {
                 .unwrap_or_default();
             match delivery {
                 Delivery::Key(key) => {
-                    let agent = target.agent.as_ref().map(|a| a.0.clone()).unwrap_or_default();
+                    let agent = target.agent.as_ref().map_or_default(|a| a.0.clone());
                     for (i, s) in saved.iter().enumerate() {
                         if i > 0 {
                             cx.background_executor().timer(KEY_GAP).await;

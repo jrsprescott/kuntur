@@ -99,7 +99,7 @@ pub fn parse(text: &str) -> Vec<GuardEntry> {
 
 /// Lee el archivo (vacío si no existe).
 pub fn read(path: &Path) -> Vec<GuardEntry> {
-    std::fs::read_to_string(path).map(|t| parse(&t)).unwrap_or_default()
+    std::fs::read_to_string(path).map_or_default(|t| parse(&t))
 }
 
 /// Agrega una entrada al archivo; si pasó de [`MAX_BYTES`], lo deja con la mitad más nueva de sus

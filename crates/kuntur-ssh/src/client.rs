@@ -115,8 +115,7 @@ impl Connection {
     pub async fn detect_agents(&self) -> Vec<String> {
         self.exec_output(&detect_agents_command())
             .await
-            .map(|out| parse_agents(&out))
-            .unwrap_or_default()
+            .map_or_default(|out| parse_agents(&out))
     }
 
     pub async fn disconnect(&self) {

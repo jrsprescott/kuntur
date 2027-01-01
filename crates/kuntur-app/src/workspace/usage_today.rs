@@ -109,8 +109,7 @@ impl Workspace {
                         let since = today_start(now, &tz).min(now - 5 * 3_600);
                         let records = home
                             .as_deref()
-                            .map(|h| super::usage_view::load_real(h, since))
-                            .unwrap_or_default();
+                            .map_or_default(|h| super::usage_view::load_real(h, since));
                         (super::usage_view::load_prices().0, records)
                     };
                     prices.apply(&mut records);

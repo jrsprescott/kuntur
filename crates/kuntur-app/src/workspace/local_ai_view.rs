@@ -402,7 +402,7 @@ impl Workspace {
     fn render_local_model(&self, m: &LocalModel, server: bool, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let hover = c.hover;
-        let size = m.size.map(local::format_size).unwrap_or_default();
+        let size = m.size.map_or_default(local::format_size);
         let mut tip = vec![m.name.clone(), m.provider.name().to_string()];
         if !size.is_empty() {
             tip.push(size.clone());

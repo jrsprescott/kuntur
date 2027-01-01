@@ -44,7 +44,8 @@ fn action_icon(action: PaletteAction) -> IconName {
         A::PrevSession => IconName::ChevronLeft,
         A::ToggleDock => IconName::PanelBottom,
         A::Theme(_) => IconName::Palette,
-        A::RailFull | A::RailIcons | A::PanelAgents | A::PanelFiles => IconName::PanelLeft,
+        A::RailFull | A::RailIcons => IconName::PanelLeft,
+        A::PanelFiles => IconName::Folder,
         A::FontBigger | A::FontSmaller | A::FontReset => IconName::ALargeSmall,
         A::Usage | A::ExportUsage | A::EditPrices => IconName::ChartColumn,
         A::Audit | A::ExportAudit => IconName::ScrollText,
@@ -107,8 +108,7 @@ impl Workspace {
         self.sessions
             .active_id()
             .and_then(|id| self.focus_target(id))
-            .map(|v| v.read(cx).recent_commands(RECENT_SCAN))
-            .unwrap_or_default()
+            .map_or_default(|v| v.read(cx).recent_commands(RECENT_SCAN))
     }
 
     /// Enter en la paleta: ejecuta la acción elegida o vuelve a correr el comando reciente
@@ -351,7 +351,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Base de una fila: 40 px, esquinas de 8 px; la elegida con fondo de acento y texto blanco.
+    /// Base de una fila: 40 px, esquinas de 8 px; la elegida con el acento suave de fondo.
     pub(super) fn palette_row_base(&self, id: ElementId, selected: bool) -> Stateful<Div> {
         let c = &self.colors;
         let hover = c.hover;
@@ -367,7 +367,7 @@ impl Workspace {
             .text_size(px(13.))
             .map(|this| {
                 if selected {
-                    this.bg(c.accent).text_color(white())
+                    this.bg(c.selected).text_color(c.text)
                 } else {
                     this.text_color(c.text).hover(move |s| s.bg(hover))
                 }
@@ -387,10 +387,9 @@ impl Workspace {
         let meta = recent_meta(r.exit, duration.as_deref());
         let command = r.command.clone();
         let line = command.lines().next().unwrap_or_default().to_string();
-        let fg = |base: Hsla, alpha: f32| if selected { white().opacity(alpha) } else { base };
         self.palette_row_base(("palette-recent", index).into(), selected)
             .on_click(cx.listener(move |this, _, window, cx| this.run_recent(command.clone(), false, window, cx)))
-            .child(Icon::new(icon).size(px(16.)).text_color(fg(color, 1.0)))
+            .child(Icon::new(icon).size(px(16.)).text_color(color))
             .child(
                 div()
                     .flex_1()
@@ -403,17 +402,9 @@ impl Workspace {
                     .child(line),
             )
             .when(!meta.is_empty(), |this| {
-                this.child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(px(12.))
-                        .text_color(fg(c.muted, 0.85))
-                        .child(meta),
-                )
+                this.child(div().flex_shrink_0().text_size(px(12.)).text_color(c.muted).child(meta))
             })
-            .when(selected, |this| {
-                this.child(key_chip("↵ ejecutar", white().opacity(0.5), white()))
-            })
+            .when(selected, |this| this.child(key_chip("↵ ejecutar", c.border, c.muted)))
             .into_any_element()
     }
 
@@ -425,14 +416,9 @@ impl Workspace {
             Some((g, l)) => (Some(format!("{g}:")), l.to_string()),
             None => (None, item.label.to_string()),
         };
-        let fg = |base: Hsla, alpha: f32| if selected { white().opacity(alpha) } else { base };
         self.palette_row_base(("palette-item", index).into(), selected)
             .on_click(cx.listener(move |this, _, window, cx| this.run_action(action, window, cx)))
-            .child(
-                Icon::new(action_icon(action))
-                    .size(px(16.))
-                    .text_color(fg(c.muted, 1.0)),
-            )
+            .child(Icon::new(action_icon(action)).size(px(16.)).text_color(c.muted))
             .child(
                 h_flex()
                     .flex_1()
@@ -440,15 +426,13 @@ impl Workspace {
                     .gap(px(5.))
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .when_some(group, |this, g| this.child(div().text_color(fg(c.muted, 0.8)).child(g)))
+                    .when_some(group, |this, g| this.child(div().text_color(c.muted).child(g)))
                     .child(div().min_w_0().text_ellipsis().child(label)),
             )
             .when(self.is_current(action), |this| {
-                this.child(Icon::new(IconName::Check).size(px(14.)).text_color(fg(c.accent, 1.0)))
+                this.child(Icon::new(IconName::Check).size(px(14.)).text_color(c.accent))
             })
-            .when_some(item.shortcut, |this, s| {
-                this.child(key_chip(s, fg(c.border, 0.5), fg(c.muted, 1.0)))
-            })
+            .when_some(item.shortcut, |this, s| this.child(key_chip(s, c.border, c.muted)))
             .into_any_element()
     }
 }

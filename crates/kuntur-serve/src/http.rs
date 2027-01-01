@@ -205,16 +205,14 @@ fn encode(name: &str) -> String {
 
 /// Página con el contenido de una carpeta sin `index.html` (carpetas primero, ocultos fuera).
 fn listing(root: &Path, dir: &Path) -> String {
-    let mut entries: Vec<(bool, String)> = std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.flatten()
-                .filter_map(|e| {
-                    let name = e.file_name().to_str()?.to_string();
-                    (!name.starts_with('.')).then(|| (!e.path().is_dir(), name))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut entries: Vec<(bool, String)> = std::fs::read_dir(dir).map_or_default(|rd| {
+        rd.flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_str()?.to_string();
+                (!name.starts_with('.')).then(|| (!e.path().is_dir(), name))
+            })
+            .collect()
+    });
     entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
     let shown = dir
         .strip_prefix(root)

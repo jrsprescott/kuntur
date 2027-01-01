@@ -391,8 +391,7 @@ impl Workspace {
         });
         let secrets = tab
             .file()
-            .map(|p| super::secret_mask::secret_ranges(p, &initial))
-            .unwrap_or_default();
+            .map_or_default(|p| super::secret_mask::secret_ranges(p, &initial));
         let watch = !secrets.is_empty() || tab.file().is_some_and(kuntur_preview::secrets::is_secret_file);
         let mask = watch.then(|| super::secret_mask::Mask::install(id, &state, secrets, cx));
         let dirty = initial != doc.text;
@@ -1042,7 +1041,7 @@ impl Workspace {
             .items_center()
             .rounded(px(5.))
             .cursor_pointer()
-            .when(ed.dirty, |d| d.bg(accent.opacity(0.85)).text_color(gpui::white()))
+            .when(ed.dirty, |d| d.bg(accent.opacity(0.85)).text_color(c.on_accent))
             .when(!ed.dirty, |d| d.text_color(c.muted).hover(move |s| s.bg(hover)))
             .tooltip(|window, cx| Tooltip::new(t(T::EditSave)).build(window, cx))
             .on_click(cx.listener(move |this, _, window, cx| this.save_editor(id, None, window, cx)))
