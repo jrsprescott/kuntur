@@ -3,6 +3,7 @@
 
 pub mod aggregate;
 pub mod chart;
+pub mod chats;
 pub mod claude;
 pub mod codex;
 pub mod export;

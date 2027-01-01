@@ -677,7 +677,7 @@ impl Workspace {
     /// "Seguir donde quedaste"; sin chats, las carpetas.
     fn welcome_chats(&self, id: u64, card: &Card, cx: &mut Context<Self>) -> Div {
         let c = &self.colors;
-        let hover = c.hover;
+        let (hover, text) = (c.hover, c.text);
         let now = now_secs();
         let lang = crate::i18n::current();
         let chats: Vec<&RecentChat> = self
@@ -717,12 +717,21 @@ impl Workspace {
             .w_full()
             .gap(px(2.))
             .child(
-                div()
+                h_flex()
                     .px(px(10.))
                     .pb(px(4.))
+                    .justify_between()
                     .text_size(px(12.))
                     .text_color(c.muted)
-                    .child(t(T::WelcomeContinue)),
+                    .child(t(T::WelcomeContinue))
+                    .child(
+                        div()
+                            .id("welcome-search-chats")
+                            .cursor_pointer()
+                            .hover(move |s| s.text_color(text))
+                            .on_click(cx.listener(|this, _, window, cx| this.open_chat_search(window, cx)))
+                            .child(t(T::ChatsAll)),
+                    ),
             )
             .children(rows)
     }

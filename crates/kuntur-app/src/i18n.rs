@@ -899,6 +899,16 @@ texts! {
     KeySidebar => "Panel lateral completo o compacto", "Full or compact side panel";
     KeyUsage => "Uso de agentes", "Agent usage";
     KeyAudit => "Auditoría de comandos", "Command audit";
+    ChatsTitle => "Buscar en mis chats", "Search my chats";
+    ChatsPlaceholder => "Buscar en mis chats", "Search my chats";
+    ChatsHint => "Escribe algo que recuerdes de un chat: se busca en lo que pediste y en lo que te respondieron", "Type something you remember from a chat: it looks at what you asked and what you were answered";
+    ChatsSearching => "Buscando…", "Searching…";
+    ChatsNone => "Ningún chat habla de eso", "No chat mentions that";
+    ChatsEnter => "Enter: abrir y seguir ese chat", "Enter: open and continue that chat";
+    ChatsTab => "Tab: cambiar de agente", "Tab: switch agent";
+    ChatsUntitled => "Chat sin título", "Untitled chat";
+    ChatsCannotResume => "Ese chat no se puede retomar", "That chat can't be resumed";
+    ChatsAll => "Buscar en todos…", "Search all…";
     KeyDatabase => "Bases de datos", "Databases";
     KeyConnections => "Conexiones SSH", "SSH connections";
     KeyMcp => "MCP de la sesión", "Session MCP";

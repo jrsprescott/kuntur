@@ -52,6 +52,15 @@ impl Workspace {
         self.load_chat_title(chat.to_string(), cx);
     }
 
+    /// La sesión donde ya está abierto ese chat (o se está retomando).
+    pub(super) fn session_of_chat(&self, chat: &str) -> Option<u64> {
+        let here = |id: u64, docked| self.exact_agent(id, docked).and_then(|e| e.chat.as_deref()) == Some(chat);
+        self.sessions
+            .iter()
+            .map(|e| e.id)
+            .find(|&id| here(id, false) || here(id, true) || self.names.resumed.get(&id).is_some_and(|c| c == chat))
+    }
+
     /// Lee el título guardado, fuera del hilo de la interfaz. Las pruebas de humo nunca miran el
     /// historial real.
     fn load_chat_title(&mut self, chat: String, cx: &mut Context<Self>) {

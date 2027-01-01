@@ -338,35 +338,12 @@ impl Workspace {
     /// con su agente (`claude --resume`, `codex resume`, `opencode --session`). La pestaña se llama
     /// como el chat. Si el agente no está instalado, solo lo avisa.
     fn open_task_chat(&mut self, task: &TaskRow, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((agent_id, args)) = resume_args(task.agent, &task.session_id) else {
-            return;
-        };
-        let installed = self.installed.iter().any(|id| id == agent_id);
-        let Some(def) = self.catalog.get(agent_id).cloned().filter(|_| installed) else {
-            self.usage.notice =
-                Some(format!("{} no está instalado: no se puede abrir el chat", task.agent.name()).into());
+        let project = task.project.as_deref();
+        if let Err(why) = self.resume_chat(task.agent, &task.session_id, &task.title, project, window, cx) {
+            self.usage.notice = Some(why.into());
             cx.notify();
             return;
-        };
-        let mut def = def;
-        def.args.extend(args);
-        let dir = task
-            .project
-            .as_deref()
-            .map(std::path::PathBuf::from)
-            .filter(|p| p.is_dir());
-        let previous_dir = std::mem::replace(&mut self.exact.next_session_dir, dir);
-        self.add_session(Some(task.title.clone()), None, None, window, cx);
-        self.exact.next_session_dir = previous_dir;
-        let Some(sid) = self.sessions.active_id() else { return };
-        let shell = self.sessions.get(sid).and_then(|e| e.value.shell.clone());
-        let line = self.agent_launch_line(sid, &def, ShellFlavor::from_program(shell.as_deref()), cx);
-        if let Some(view) = self.terminal(sid, false) {
-            // El shell recién abierto necesita un momento antes de recibir la línea.
-            view.read(cx).send_line(line, Duration::from_millis(1_500));
         }
-        self.busy.insert((sid, false));
-        self.persist();
         self.close_usage(window, cx);
     }
 

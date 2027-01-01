@@ -11,6 +11,8 @@ jiff = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 zstd = { workspace = true }
+# Buscar en los chats (ya viene con regex y otras).
+memchr = "2"
 rusqlite = { workspace = true }
 toml = { workspace = true }
 

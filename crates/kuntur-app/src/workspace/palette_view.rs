@@ -52,7 +52,7 @@ fn action_icon(action: PaletteAction) -> IconName {
         A::RefreshAgents | A::LocalAiRefresh => IconName::RefreshCw,
         A::LaunchAgent(_) | A::LaunchInWorktree(_) | A::InstallClaudeHooks | A::Working => IconName::Bot,
         A::SendSelectionToDock | A::SendSuggestion | A::SendLastOutputToAgent => IconName::ArrowRight,
-        A::FindInOutput => IconName::Search,
+        A::FindInOutput | A::SearchChats => IconName::Search,
         A::CopyLastOutput => IconName::Copy,
         A::FoldAll(_) => IconName::ChevronsUpDown,
         A::Connections | A::NewConnection | A::Reconnect => IconName::Server,

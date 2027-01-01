@@ -162,6 +162,11 @@ pub fn chat_title(root: &Path, chat: &str) -> Option<String> {
         .filter_map(Result::ok)
         .map(|dir| dir.path().join(&name))
         .find(|p| p.is_file())?;
+    title_of(&path)
+}
+
+/// Lo mismo, con la ruta del chat ya conocida.
+pub(crate) fn title_of(path: &Path) -> Option<String> {
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let tail = len.saturating_sub(TITLE_WINDOW);

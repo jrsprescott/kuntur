@@ -10,6 +10,7 @@ mod alerts_view;
 mod audit_view;
 mod background_view;
 mod block_menu_view;
+mod chat_search_view;
 mod close_confirm_view;
 mod connections_view;
 mod control_view;
@@ -209,6 +210,8 @@ pub struct Workspace {
     names: names_view::NamesState,
     /// Página "Agentes trabajando" (ver `working_view.rs`).
     working: working_view::WorkingState,
+    /// 0.10.0: buscar en los chats.
+    chat_search: chat_search_view::ChatSearch,
     /// Agentes de Claude Code en segundo plano (sin terminal).
     background: background_view::BackgroundAgents,
     /// Uso de hoy por agente, para la tarjeta del agente instalado (0.6.0).
@@ -387,6 +390,7 @@ impl Workspace {
             split: split_view::SplitState::default(),
             names: names_view::NamesState::default(),
             working: working_view::WorkingState::default(),
+            chat_search: chat_search_view::ChatSearch::default(),
             background: background_view::BackgroundAgents::default(),
             welcome: welcome_view::WelcomeState::default(),
             resume: agent_resume_view::ResumeState::default(),
@@ -581,6 +585,7 @@ impl Workspace {
         this.smoke_palette_actions(after_commands, window, cx);
         this.smoke_templates(window, cx);
         this.smoke_inbox(window, cx);
+        this.smoke_chat_search(window, cx);
         Self::smoke_overview(after_commands, window, cx);
 
         // Prueba de humo: menú del clic derecho de la pestaña activa.
@@ -1724,6 +1729,7 @@ impl Workspace {
             PaletteAction::FontReset => self.set_font_size(Settings::default().font_size, cx),
             PaletteAction::Usage => self.toggle_usage(window, cx),
             PaletteAction::Working => self.toggle_working(window, cx),
+            PaletteAction::SearchChats => self.open_chat_search(window, cx),
             PaletteAction::ExportUsage => {
                 self.open_usage(window, cx);
                 self.export_usage(cx);
@@ -1890,7 +1896,7 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if self.inbox_key(ev, window, cx) {
+        if self.chat_search_key(ev, window, cx) || self.inbox_key(ev, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -2009,6 +2015,7 @@ impl Workspace {
             (true, "u") => self.toggle_usage(window, cx),
             (true, "a") => self.toggle_audit(window, cx),
             (true, "d") => self.toggle_database(window, cx),
+            (true, "s") => self.toggle_chat_search(window, cx),
             (true, "o") => self.toggle_connections(window, cx),
             (true, "m") => self.toggle_mcp(window, cx),
             (true, "r") => self.reconnect_active(cx),
@@ -2147,6 +2154,7 @@ impl Render for Workspace {
         let ctrl_tab = self.render_ctrl_tab(cx);
         let close_confirm = self.render_close_confirm(cx);
         let inbox = self.render_inbox(cx);
+        let chat_search = self.render_chat_search(cx);
         let wt_confirm = self.render_wt_confirm(cx);
         let shortcuts = self.render_shortcuts(cx);
         let color_pick = self.render_color_pick(cx);
@@ -2158,6 +2166,7 @@ impl Render for Workspace {
             || self.mcp.open
             || self.settings_panel.open
             || self.inbox.open
+            || self.chat_search.open
             || self.close_confirm.is_open()
             || self.wt.confirm_open()
             || self.notes.editing()
@@ -2252,6 +2261,7 @@ impl Render for Workspace {
             )
             .children(palette)
             .children(inbox)
+            .children(chat_search)
             .children(overview)
             .children(self.render_exact_overlay(cx))
             .children(connections)

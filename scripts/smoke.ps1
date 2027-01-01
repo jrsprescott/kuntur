@@ -315,6 +315,8 @@ param(
     [string]$Fonts = '',
     [switch]$UsageTop,
     # 0.9.0: abre la página 'Agentes trabajando' (usar con -AgentEvents).
+    # Búsqueda en los chats (0.10.0) abierta con este texto, sobre un historial inventado.
+    [string]$Chats = '',
     [switch]$Working,
     # 0.9.0: sesiones divididas, p. ej. 'h50(0,v50(1,2))' (usar con -Sessions).
     [string]$Split = '',
@@ -454,6 +456,31 @@ if ($Fonts) { $smokeEnv.KUNTUR_SMOKE_FONTS = $Fonts }
 if ($Drag) { $smokeEnv.KUNTUR_SMOKE_DRAG = $Drag }
 if ($Split) { $smokeEnv.KUNTUR_SMOKE_SPLIT = $Split }
 if ($Working) { $smokeEnv.KUNTUR_SMOKE_WORKING = '1' }
+if ($Chats) {
+    # Historial INVENTADO en una carpeta temporal: nunca el del usuario.
+    $chatsHome = Join-Path ([IO.Path]::GetTempPath()) 'kuntur-smoke-chats'
+    $claudeDir = Join-Path $chatsHome '.claude\projects\C--demo'
+    $codexDir = Join-Path $chatsHome '.codex\sessions\2027'
+    New-Item -ItemType Directory -Force $claudeDir, $codexDir | Out-Null
+    $fake = @(
+        @{ file = "$claudeDir\a1.jsonl"; title = 'Corregir el total con descuento'; cwd = 'C:\demo\api-pagos'; text = 'El total sale mal cuando hay un descuento mayor que el subtotal: corrige el cálculo y agrega pruebas.'; hours = 2 },
+        @{ file = "$codexDir\b2.jsonl"; title = ''; cwd = 'C:\demo\tienda-web'; text = 'Cupones del carrito: hay que aplicar el descuento antes del envío, no después'; hours = 74 },
+        @{ file = "$claudeDir\c3.jsonl"; title = 'Reporte mensual en PDF'; cwd = 'C:\demo\informes'; text = 'Agrega una columna con el descuento de cada venta y otra con el total neto.'; hours = 200 }
+    )
+    foreach ($f in $fake) {
+        $lines = if ($f.title) {
+            @{ type = 'user'; message = [ordered]@{ role = 'user'; content = $f.text }; cwd = $f.cwd } | ConvertTo-Json -Compress -Depth 5
+            @{ type = 'ai-title'; aiTitle = $f.title; sessionId = 'x' } | ConvertTo-Json -Compress
+        } else {
+            @{ type = 'session_meta'; payload = @{ id = 'b2'; cwd = $f.cwd } } | ConvertTo-Json -Compress
+            @{ type = 'response_item'; payload = @{ type = 'message'; role = 'user'; content = @(@{ type = 'input_text'; text = $f.text }) } } | ConvertTo-Json -Compress -Depth 6
+        }
+        [IO.File]::WriteAllLines($f.file, [string[]]$lines)
+        (Get-Item $f.file).LastWriteTime = (Get-Date).AddHours(-$f.hours)
+    }
+    $smokeEnv.KUNTUR_SMOKE_CHATS = $Chats
+    $smokeEnv.KUNTUR_SMOKE_CHATS_HOME = $chatsHome
+}
 if ($UsageTop) { $smokeEnv.KUNTUR_SMOKE_USAGE_TOP = '1' }
 if ($AgentEvents) { $smokeEnv.KUNTUR_SMOKE_AGENT_EVENTS = (Resolve-Path $AgentEvents).Path }
 if ($Background) { $smokeEnv.KUNTUR_SMOKE_BACKGROUND = (Resolve-Path $Background).Path }

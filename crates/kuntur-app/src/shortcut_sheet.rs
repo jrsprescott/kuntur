@@ -83,6 +83,7 @@ pub const ALL: &[Shortcut] = &[
         keys: Keys::Text(T::KeyOverviewKeys),
     },
     s(Group::Sessions, T::Inbox, "Ctrl+Shift+I"),
+    s(Group::Sessions, T::ChatsTitle, "Ctrl+Shift+S"),
     s(Group::Sessions, T::KeyWelcomeFolder, "Alt+1…9"),
     s(Group::Panels, T::WelcomePalette, "Ctrl+Shift+P"),
     s(Group::Panels, T::KeyPaletteActions, "Ctrl+K"),
