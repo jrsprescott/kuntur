@@ -463,6 +463,7 @@ impl Workspace {
             if !self.toast.watch.is_new_long((session, docked), &block)
                 || self.session_visible(session)
                 || !self.settings.alerts
+                || self.is_quiet()
             {
                 continue;
             }
@@ -502,7 +503,7 @@ impl Workspace {
     }
 
     /// Muestra la pestaña y le da el teclado a la terminal del aviso.
-    fn go_to_terminal(&mut self, session: u64, docked: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn go_to_terminal(&mut self, session: u64, docked: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(e) = self.sessions.get_mut(session) {
             e.value
                 .dock_state

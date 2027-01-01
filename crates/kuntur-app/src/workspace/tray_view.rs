@@ -102,7 +102,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn show_from_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_from_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         crate::tray::set_window_shown(window, true);
         self.tray.hidden = false;
         window.activate_window();

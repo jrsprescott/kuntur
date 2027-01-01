@@ -2,7 +2,7 @@
 
 use jiff::civil::Date;
 
-use crate::{Period, Summary};
+use crate::{AgentShare, Period, Summary};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bucket {
@@ -11,16 +11,24 @@ pub enum Bucket {
 }
 
 impl Bucket {
-    /// Título del gráfico.
+    /// Título del gráfico de tokens.
     pub fn title(self) -> &'static str {
         match self {
             Bucket::Hour => "Tokens por hora",
             Bucket::Day => "Tokens por día",
         }
     }
+
+    /// Título del gráfico de costo.
+    pub fn cost_title(self) -> &'static str {
+        match self {
+            Bucket::Hour => "Costo por hora",
+            Bucket::Day => "Costo por día",
+        }
+    }
 }
 
-/// Una barra apilada (entrada abajo, salida arriba).
+/// Una barra, apilada por agente.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bar {
     /// Texto corto del eje (la vista puede mostrar solo algunos).
@@ -29,6 +37,8 @@ pub struct Bar {
     pub title: String,
     pub input: u64,
     pub output: u64,
+    /// Lo de cada agente, en orden fijo.
+    pub agents: Vec<AgentShare>,
 }
 
 const MONTHS: [&str; 12] = [
@@ -61,12 +71,14 @@ pub fn bars(s: &Summary, period: Period) -> (Bucket, Vec<Bar>) {
                 title: format!("{h:02}:00–{:02}:00", (h + 1) % 24),
                 input,
                 output,
+                agents: s.slots.get(h).cloned().unwrap_or_default(),
             })
             .collect(),
         Bucket::Day => s
             .by_day
             .iter()
-            .map(|&(d, input, output)| Bar {
+            .enumerate()
+            .map(|(i, &(d, input, output))| Bar {
                 label: d.day().to_string(),
                 title: format!(
                     "{} {} {}",
@@ -76,6 +88,7 @@ pub fn bars(s: &Summary, period: Period) -> (Bucket, Vec<Bar>) {
                 ),
                 input,
                 output,
+                agents: s.slots.get(i).cloned().unwrap_or_default(),
             })
             .collect(),
     };

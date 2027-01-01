@@ -83,6 +83,17 @@ struct Unit {
     kind: Kind,
 }
 
+/// Un chat reciente, para seguirlo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecentChat {
+    pub agent: AgentKind,
+    pub session_id: String,
+    pub title: String,
+    pub project: Option<String>,
+    /// Segundos Unix del último turno.
+    pub last_ts: i64,
+}
+
 #[derive(Debug)]
 pub struct UsageStore {
     con: Connection,
@@ -220,6 +231,27 @@ impl UsageStore {
         }
         tx.commit()?;
         Ok(stats)
+    }
+
+    /// Los últimos chats con título (agente, id, título, carpeta y último turno), del más nuevo al
+    /// más viejo. No importa nada: usa lo que ya se leyó.
+    pub fn recent_chats(&self, limit: u32) -> rusqlite::Result<Vec<RecentChat>> {
+        // Con MAX(), SQLite toma las demás columnas de la fila del último turno.
+        let mut stmt = self.con.prepare(
+            "SELECT agent, session_id, title, project, MAX(ts) AS last FROM records
+             WHERE title IS NOT NULL AND title <> ''
+             GROUP BY agent, session_id ORDER BY last DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit], |r| {
+            Ok(RecentChat {
+                agent: agent_from_code(r.get(0)?),
+                session_id: r.get(1)?,
+                title: r.get(2)?,
+                project: r.get(3)?,
+                last_ts: r.get(4)?,
+            })
+        })?;
+        rows.collect()
     }
 
     /// Registros desde `since` (segundos Unix, incluido), contando una sola vez las respuestas

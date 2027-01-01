@@ -2,7 +2,7 @@
 //! % de cambio, rango de fechas y niveles del mapa de calor. El `Workspace` los dibuja.
 
 use jiff::tz::TimeZone;
-use kuntur_usage::{ModelRow, Period, Summary, Totals};
+use kuntur_usage::{Period, Summary, Totals};
 
 const MONTHS: [&str; 12] = [
     "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
@@ -167,21 +167,6 @@ pub fn share(part: u64, total: u64) -> u64 {
     }
 }
 
-/// Entrada + salida por proveedor, de mayor a menor (barra de participación de "Modelos").
-pub fn providers(models: &[ModelRow]) -> Vec<(&'static str, u64)> {
-    let mut out: Vec<(&'static str, u64)> = Vec::new();
-    for m in models {
-        let total = m.input + m.output;
-        match out.iter_mut().find(|(p, _)| *p == m.provider) {
-            Some((_, sum)) => *sum += total,
-            None => out.push((m.provider, total)),
-        }
-    }
-    out.retain(|(_, total)| *total > 0);
-    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    out
-}
-
 /// Último segmento de una carpeta (`C:/proyectos/demo` → `demo`), con `/` o `\`.
 pub fn folder_name(path: &str) -> &str {
     path.trim_end_matches(['/', '\\'])
@@ -289,25 +274,6 @@ mod tests {
         assert_eq!(no_change_note(Period::Today, true), "sin uso en el período anterior");
         assert_eq!(versus(Period::Today), "vs. ayer");
         assert_eq!(versus(Period::Days30), "");
-    }
-
-    #[test]
-    fn suma_por_proveedor() {
-        let row = |model: &str, provider: &'static str, input: u64| ModelRow {
-            model: model.into(),
-            provider,
-            input,
-            output: 0,
-            turns: 1,
-            cost_micros: None,
-        };
-        let models = vec![
-            row("claude-a", "Anthropic", 10),
-            row("gpt-5", "OpenAI", 25),
-            row("claude-b", "Anthropic", 20),
-            row("vacio", "Otros", 0),
-        ];
-        assert_eq!(providers(&models), vec![("Anthropic", 30), ("OpenAI", 25)]);
     }
 
     #[test]

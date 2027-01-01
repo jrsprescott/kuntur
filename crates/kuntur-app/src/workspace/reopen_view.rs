@@ -56,7 +56,7 @@ impl Workspace {
         self.restore_note(id, &tab);
         if tab.agent.is_some() {
             self.restore_resume(id, &tab);
-            self.open_welcome(id, cx);
+            self.open_welcome(id, window, cx);
         }
         self.persist();
         self.hide_views();

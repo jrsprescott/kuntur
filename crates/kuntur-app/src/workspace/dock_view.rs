@@ -12,7 +12,7 @@ const SASH: f32 = 5.0;
 const DOCK_HEADER: f32 = 24.0;
 
 /// Valor que viaja mientras se arrastra el separador (no se dibuja nada).
-pub(super) struct DockDrag;
+pub(super) struct DockDrag(u64);
 
 impl Render for DockDrag {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
@@ -213,13 +213,12 @@ impl Workspace {
 
     // ── Dibujo ──────────────────────────────────────────────────────────────
 
-    /// Área de terminales de la sesión activa: la principal y, si está visible, el separador, el
-    /// encabezado y la acoplada.
-    pub(super) fn render_terminals(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(entry) = self.sessions.active() else {
+    /// Terminales de una sesión: su título si está dividida, la principal y, si está visible, el
+    /// separador, el encabezado y la acoplada.
+    pub(super) fn render_terminals(&self, id: u64, header: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+        let Some(entry) = self.sessions.get(id) else {
             return div().into_any_element();
         };
-        let id = entry.id;
         let main = div()
             .id(("main-pane", id))
             .flex_1()
@@ -238,24 +237,31 @@ impl Workspace {
             .filter(|_| entry.value.dock_state.open)
             .map(|dock| self.render_dock(id, dock, entry.value.dock_state.ratio(), cx));
         // Con las dos a la vista, la que no tiene el teclado se atenúa (solo avisa si cambió).
-        let split = dock.is_some();
+        let split = dock.is_some() || self.shown_sessions().len() > 1;
         let views = std::iter::once(entry.value.view.clone()).chain(entry.value.dock.clone());
         for view in views {
             view.update(cx, |v, cx| v.set_split(split, cx));
         }
 
         let c = &self.colors;
+        let joined = header.is_none() && self.settings.tab_style == TabStyle::Joined;
         // La terminal (y la acoplada) es una tarjeta redondeada que flota sobre el fondo de la
         // ventana, con margen alrededor (como macOS y Warp): ahí se ve el degradado o Mica.
-        let card = v_flex()
-            .id("terminals")
+        v_flex()
+            .id(("terminals", id))
+            .relative()
             .size_full()
             .rounded(px(crate::motion::CARD_RADIUS))
             .border_1()
             .border_color(c.border)
+            // La pestaña unida sigue en la tarjeta: sin línea en medio.
+            .when(joined, gpui_kit::Styled::border_t_0)
             .shadow(crate::motion::card_shadow(c.light))
             // Arrastre del separador: los límites del área dan la proporción.
             .on_drag_move(cx.listener(move |this, ev: &DragMoveEvent<DockDrag>, _, cx| {
+                if ev.drag(cx).0 != id {
+                    return;
+                }
                 let b = ev.bounds;
                 let ratio = ratio_for_pointer(
                     f32::from(b.origin.y),
@@ -267,19 +273,15 @@ impl Workspace {
                 }
                 cx.notify();
             }))
+            .on_any_mouse_down(cx.listener(move |this, _, window, cx| this.focus_pane(id, window, cx)))
+            .children(header)
             .children(self.render_remote_banner(id, cx))
             // Fase 3: la nota de la sesión, plegada sobre la terminal.
             .children(self.render_session_note(id, cx))
             .child(main)
-            .children(dock);
-        div()
-            .size_full()
-            .bg(c.surface)
-            .pt(px(2.))
-            .pr(px(crate::motion::CARD_GAP))
-            .pb(px(crate::motion::CARD_GAP))
-            .pl(px(crate::motion::CARD_GAP))
-            .child(card)
+            .children(dock)
+            // 0.9.0: soltar aquí una pestaña la pone al lado.
+            .children(self.render_drop_zone(id, cx))
             .into_any_element()
     }
 
@@ -310,9 +312,10 @@ impl Workspace {
             .cursor_ns_resize()
             .bg(c.terminal)
             .hover(move |s| s.bg(accent.opacity(0.3)))
-            .on_drag(DockDrag, |_, _, _, cx| {
+            .on_drag(DockDrag(id), |drag, _, _, cx| {
+                let id = drag.0;
                 cx.stop_propagation();
-                cx.new(|_| DockDrag)
+                cx.new(|_| DockDrag(id))
             })
             .child(div().w_full().h(px(1.)).bg(border));
 

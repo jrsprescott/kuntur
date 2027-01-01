@@ -308,7 +308,21 @@ param(
     # tape (se cierra enseguida).
     [switch]$Screen,
     # Fondo de la ventana para la prueba (sin tocar la configuración del usuario).
-    [ValidateSet('', 'mica', 'mica_alt', 'ninguno')][string]$Effect = '',
+    [ValidateSet('', 'mica', 'mica_alt', 'vidrio', 'ninguno')][string]$Effect = '',
+    # 0.9.0: transparencia del vidrio (0-100), estilo de pestaña, pareja de letra (0-3) y uso arriba.
+    [string]$Glass = '',
+    [ValidateSet('', 'halo', 'capsula', 'unida', 'color_agente')][string]$Tabs = '',
+    [string]$Fonts = '',
+    [switch]$UsageTop,
+    # 0.9.0: abre la página 'Agentes trabajando' (usar con -AgentEvents).
+    [switch]$Working,
+    # 0.9.0: sesiones divididas, p. ej. 'h50(0,v50(1,2))' (usar con -Sessions).
+    [string]$Split = '',
+    # 0.9.0: arrastra de un punto a otro dentro de la ventana con eventos internos a los 5 s
+    # ('x1,y1,x2,y2' o 'x1,y1,x2,y2,soltar'; en px de la ventana). No mueve el mouse del sistema.
+    [string]$Drag = '',
+    # Compila y prueba la variante de desarrollo: mucho más rápida de compilar; no sirve para medir.
+    [switch]$Dev,
     # Tema automático (Ronda 2) con el modo de Windows FINGIDO ('light' / 'dark'): nunca se lee ni
     # se cambia el de Windows del usuario.
     [ValidateSet('', 'light', 'dark')][string]$AutoTheme = '',
@@ -349,10 +363,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 Push-Location $root
-try { cargo build -p kuntur-app -p kuntur-hook -p kuntur-mcp -p kuntur-tmux --release -q } finally { Pop-Location }
+try { cargo build -p kuntur-app -p kuntur-hook -p kuntur-mcp -p kuntur-tmux $(if (-not $Dev) { '--release' }) -q } finally { Pop-Location }
 # Carpeta donde compila Cargo: respeta CARGO_TARGET_DIR (si no, el exe viejo de target\release
 # del repo pasaría por el nuevo).
-$release = Join-Path (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory 'release'
+$release = Join-Path (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory $(if ($Dev) { 'debug' } else { 'release' })
 $exe = Join-Path $release 'kuntur.exe'
 
 Add-Type -AssemblyName System.Drawing
@@ -360,6 +374,7 @@ Add-Type @"
 using System; using System.Runtime.InteropServices;
 public static class KunturSmoke {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -433,6 +448,13 @@ if ($Badges) { $smokeEnv.KUNTUR_SMOKE_BADGES = '1' }
 if ($Launch) { $smokeEnv.KUNTUR_SMOKE_LAUNCH = $Launch }
 if ($Config) { $smokeEnv.KUNTUR_CONFIG = (Resolve-Path $Config).Path }
 if ($Dock) { $smokeEnv.KUNTUR_SMOKE_DOCK = $Dock }
+if ($Glass) { $smokeEnv.KUNTUR_SMOKE_GLASS = $Glass }
+if ($Tabs) { $smokeEnv.KUNTUR_SMOKE_TABS = $Tabs }
+if ($Fonts) { $smokeEnv.KUNTUR_SMOKE_FONTS = $Fonts }
+if ($Drag) { $smokeEnv.KUNTUR_SMOKE_DRAG = $Drag }
+if ($Split) { $smokeEnv.KUNTUR_SMOKE_SPLIT = $Split }
+if ($Working) { $smokeEnv.KUNTUR_SMOKE_WORKING = '1' }
+if ($UsageTop) { $smokeEnv.KUNTUR_SMOKE_USAGE_TOP = '1' }
 if ($AgentEvents) { $smokeEnv.KUNTUR_SMOKE_AGENT_EVENTS = (Resolve-Path $AgentEvents).Path }
 if ($Background) { $smokeEnv.KUNTUR_SMOKE_BACKGROUND = (Resolve-Path $Background).Path }
 if ($SendSuggestion -gt 0) { $smokeEnv.KUNTUR_SMOKE_SEND_SUGGESTION = "$SendSuggestion" }
@@ -546,12 +568,12 @@ if ($GitStatus) {
     Invoke-SmokeGit $gitRoot @('init', '-q', $blog)
     Set-SmokeLines (Join-Path $blog 'index.md') 4 'entrada'
     Invoke-SmokeGit $blog @('add', '.'); Invoke-SmokeGit $blog @('commit', '-q', '-m', 'inicio')
-    $notes = Join-Path $gitRoot 'notas'
-    New-Item -ItemType Directory -Force -Path $notes | Out-Null
-    $smokeEnv.KUNTUR_SMOKE_GIT = (@($shop, $api, $blog, $notes) -join ';')
+    $plain = Join-Path $gitRoot 'notas'
+    New-Item -ItemType Directory -Force -Path $plain | Out-Null
+    $smokeEnv.KUNTUR_SMOKE_GIT = (@($shop, $api, $blog, $plain) -join ';')
     if ($Welcome) {
         $WelcomeFavorites = @($shop)
-        $WelcomeFolders = @($api, $blog, $notes)
+        $WelcomeFolders = @($api, $blog, $plain)
     }
 }
 if ($Worktree) {
@@ -656,7 +678,12 @@ if ($Mcp) {
 }
 foreach ($k in $smokeEnv.Keys) { Set-Item "Env:$k" $smokeEnv[$k] }
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
-$p = Start-Process $exe -PassThru
+# La variante de desarrollo es un programa de consola: sin CreateNoWindow se abriría una consola en la
+# pantalla principal (y se mediría esa ventana).
+$start = New-Object System.Diagnostics.ProcessStartInfo $exe
+$start.UseShellExecute = $false
+$start.CreateNoWindow = [bool]$Dev
+$p = [System.Diagnostics.Process]::Start($start)
 foreach ($k in $smokeEnv.Keys) { Remove-Item "Env:$k" }
 foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] }
 
@@ -700,6 +727,13 @@ if ($BlockHover) { $dockWait += 2 }
 if ($Mcp -eq 'probar') { $dockWait += 4 }
 if ($Mcp -eq 'linea') { $dockWait += 3 }
 Start-Sleep -Seconds ($WaitSec + $Commands.Count + $dockWait)
+# Windows deja opaco el vidrio de las ventanas sin foco: WM_NCACTIVATE hace que solo esta se dibuje
+# como activa, sin quitarle el foco a nadie.
+if ($Effect -eq 'vidrio') {
+    [KunturSmoke]::SendMessage($p.MainWindowHandle, 0x86, [IntPtr]0, [IntPtr]0) | Out-Null
+    [KunturSmoke]::SendMessage($p.MainWindowHandle, 0x86, [IntPtr]1, [IntPtr]0) | Out-Null
+    Start-Sleep -Milliseconds 800
+}
 
 $r = New-Object KunturSmoke+RECT
 $hwnd = [KunturSmoke]::Largest([uint32]$p.Id, $p.MainWindowHandle)

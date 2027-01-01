@@ -41,13 +41,19 @@ impl Workspace {
         }
     }
 
-    fn open_session_ids(&self) -> Vec<u64> {
+    pub(super) fn open_session_ids(&self) -> Vec<u64> {
         self.sessions.iter().map(|e| e.id).collect()
     }
 
     /// Antes de cerrar `id`: si es la activa y Ctrl+Tab va por uso reciente, la sesión usada antes
     /// (a la que se vuelve en vez de a la vecina).
     pub(super) fn successor_after_close(&self, id: u64) -> Option<u64> {
+        // 0.9.0: en una división, la vecina.
+        if self.sessions.active_id() == Some(id)
+            && let Some(near) = self.split_panes(id).into_iter().find(|&p| p != id)
+        {
+            return Some(near);
+        }
         if !self.settings.ctrl_tab_reciente || self.sessions.active_id() != Some(id) {
             return None;
         }

@@ -128,6 +128,13 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Abre el panel en los archivos cambiados (si ya se ven, no lo cierra).
+    pub(in crate::workspace) fn show_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !(self.files_open() && self.files_only_changes()) {
+            self.toggle_files_as(true, window, cx);
+        }
+    }
+
     /// Ctrl+Shift+E y el ícono del riel.
     pub(in crate::workspace) fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.toggle_files_as(false, window, cx);

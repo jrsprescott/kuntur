@@ -151,32 +151,120 @@ fn registry_key_exists() -> bool {
     false
 }
 
+/// Qué eligió el usuario en un aviso de Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToastChoice {
+    Allow,
+    Deny,
+    /// Clic en el aviso: abrir Kuntur en esa terminal.
+    Open,
+}
+
+impl ToastChoice {
+    /// Del argumento que devuelve Windows (sin argumento: clic en el cuerpo del aviso).
+    fn from_argument(argument: Option<&str>) -> Self {
+        match argument {
+            Some("permitir") => Self::Allow,
+            Some("rechazar") => Self::Deny,
+            _ => Self::Open,
+        }
+    }
+}
+
+/// Un aviso de Windows.
+#[derive(Debug, Default)]
+pub struct SystemToast {
+    pub title: String,
+    pub body: String,
+    /// Comando que pide permiso.
+    pub command: Option<String>,
+    /// Textos de Permitir y Rechazar; `None` = sin botones.
+    pub buttons: Option<[&'static str; 2]>,
+}
+
+/// Comandos más largos que esto Windows los corta en el aviso.
+const MAX_TOAST_COMMAND: usize = 140;
+
+/// ¿El comando se ve entero en un aviso de Windows? Solo entonces se ofrece permitirlo desde ahí:
+/// nadie debería aprobar lo que no puede leer. Tampoco con caracteres de control o invisibles, que
+/// pueden mostrar un comando distinto del que se ejecuta.
+pub fn fits_in_toast(command: &str) -> bool {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    !command.trim().is_empty() && command.chars().count() <= MAX_TOAST_COMMAND && !command.trim().contains(hidden)
+}
+
 /// Muestra el toast en un hilo aparte (las llamadas `WinRT` no deben frenar la UI). Quien llama ya
 /// comprobó `toasts_allowed_now`.
 pub fn show_toast(title: String, body: String) {
+    let toast = SystemToast {
+        title,
+        body,
+        ..SystemToast::default()
+    };
+    show_system_toast(toast, |_| {});
+}
+
+/// Como [`show_toast`], con el comando y los botones. `on_choice` corre en un hilo de Windows.
+pub fn show_system_toast(toast: SystemToast, on_choice: impl Fn(ToastChoice) + Send + 'static) {
     if cfg!(test) {
         return;
     }
     #[cfg(windows)]
     std::thread::spawn(move || {
         use tauri_winrt_notification::{Duration, Toast};
-        let _ = Toast::new(toast_app_id(app_id_registered()))
-            .title(&title)
-            .text1(&body)
-            .duration(Duration::Short)
+        let mut out = Toast::new(toast_app_id(app_id_registered()))
+            .title(&toast.title)
+            .text1(&toast.body)
+            .duration(Duration::Short);
+        if let Some(command) = &toast.command {
+            out = out.text2(command);
+        }
+        if let Some([allow, deny]) = toast.buttons {
+            out = out.add_button(allow, "permitir").add_button(deny, "rechazar");
+        }
+        let _ = out
+            .on_activated(move |argument| {
+                on_choice(ToastChoice::from_argument(argument.as_deref()));
+                Ok(())
+            })
             .show();
     });
     #[cfg(not(windows))]
-    let _ = (title, body);
+    let _ = (toast, on_choice);
 }
 
 #[cfg(test)]
 mod tests {
     // Importes explícitos: `super::*` no hace falta y en este crate puede traer la macro `test` de GPUI.
-    use super::{APP_ID, APP_ID_KEY, Delivery, POWERSHELL_APP_ID, ToastGate, toast_app_id, toasts_allowed};
+    use super::{
+        APP_ID, APP_ID_KEY, Delivery, POWERSHELL_APP_ID, ToastChoice, ToastGate, fits_in_toast, toast_app_id,
+        toasts_allowed,
+    };
     use kuntur_agents::AlertKind;
     use kuntur_config::NotificationSettings;
     use std::time::{Duration, Instant};
+
+    /// Solo el botón "Permitir" permite: cualquier otra cosa abre Kuntur.
+    #[test]
+    fn que_eligio_en_el_aviso() {
+        assert_eq!(ToastChoice::from_argument(Some("permitir")), ToastChoice::Allow);
+        assert_eq!(ToastChoice::from_argument(Some("rechazar")), ToastChoice::Deny);
+        assert_eq!(ToastChoice::from_argument(Some("otro")), ToastChoice::Open);
+        assert_eq!(ToastChoice::from_argument(None), ToastChoice::Open);
+    }
+
+    #[test]
+    fn solo_se_permite_lo_que_se_lee_entero() {
+        assert!(fits_in_toast("npm install stripe"));
+        assert!(!fits_in_toast("npm install\nrm -rf /"));
+        assert!(!fits_in_toast(&"x".repeat(200)));
+        assert!(!fits_in_toast("  "));
+        assert!(!fits_in_toast("rm -rf / \rnpm test"), "retorno de carro");
+        assert!(!fits_in_toast("echo \u{202e}txt.exe"), "texto al revés");
+    }
 
     #[test]
     fn una_notificacion_por_sesion_cada_intervalo() {

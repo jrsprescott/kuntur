@@ -152,6 +152,23 @@
                                 <File Id='FontFiraCodeOFLTXTFile' Name='OFL.txt' DiskId='1' Source='$(var.Assets)\fonts\FiraCode\OFL.txt' KeyPath='yes'/>
                             </Component>
                         </Directory>
+                        <Directory Id='FontsGeist' Name='Geist'>
+                            <Component Id='FontGeistGeistBoldTTF' Guid='*'>
+                                <File Id='FontGeistGeistBoldTTFFile' Name='Geist-Bold.ttf' DiskId='1' Source='$(var.Assets)\fonts\Geist\Geist-Bold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontGeistGeistMediumTTF' Guid='*'>
+                                <File Id='FontGeistGeistMediumTTFFile' Name='Geist-Medium.ttf' DiskId='1' Source='$(var.Assets)\fonts\Geist\Geist-Medium.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontGeistGeistRegularTTF' Guid='*'>
+                                <File Id='FontGeistGeistRegularTTFFile' Name='Geist-Regular.ttf' DiskId='1' Source='$(var.Assets)\fonts\Geist\Geist-Regular.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontGeistGeistSemiBoldTTF' Guid='*'>
+                                <File Id='FontGeistGeistSemiBoldTTFFile' Name='Geist-SemiBold.ttf' DiskId='1' Source='$(var.Assets)\fonts\Geist\Geist-SemiBold.ttf' KeyPath='yes'/>
+                            </Component>
+                            <Component Id='FontGeistOFLTXT' Guid='*'>
+                                <File Id='FontGeistOFLTXTFile' Name='OFL.txt' DiskId='1' Source='$(var.Assets)\fonts\Geist\OFL.txt' KeyPath='yes'/>
+                            </Component>
+                        </Directory>
                         <Directory Id='FontsGeistMono' Name='GeistMono'>
                             <Component Id='FontGeistMonoGeistMonoBoldTTF' Guid='*'>
                                 <File Id='FontGeistMonoGeistMonoBoldTTFFile' Name='GeistMono-Bold.ttf' DiskId='1' Source='$(var.Assets)\fonts\GeistMono\GeistMono-Bold.ttf' KeyPath='yes'/>
@@ -329,6 +346,11 @@
             <ComponentRef Id='FontFiraCodeFiraCodeBoldTTF'/>
             <ComponentRef Id='FontFiraCodeFiraCodeRegularTTF'/>
             <ComponentRef Id='FontFiraCodeOFLTXT'/>
+            <ComponentRef Id='FontGeistGeistBoldTTF'/>
+            <ComponentRef Id='FontGeistGeistMediumTTF'/>
+            <ComponentRef Id='FontGeistGeistRegularTTF'/>
+            <ComponentRef Id='FontGeistGeistSemiBoldTTF'/>
+            <ComponentRef Id='FontGeistOFLTXT'/>
             <ComponentRef Id='FontGeistMonoGeistMonoBoldTTF'/>
             <ComponentRef Id='FontGeistMonoGeistMonoBoldItalicTTF'/>
             <ComponentRef Id='FontGeistMonoGeistMonoItalicTTF'/>

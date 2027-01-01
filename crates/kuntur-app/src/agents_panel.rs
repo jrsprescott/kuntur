@@ -6,11 +6,19 @@ use kuntur_usage::codex::Limits;
 
 use crate::command_palette::matches;
 
+/// Desde qué porcentaje de contexto usado se avisa en la fila.
+const CONTEXT_ALERT: u8 = 80;
+
 /// Un agente corriendo en una terminal (principal o acoplada) de una sesión, listo para mostrar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentRow {
     pub session_id: u64,
     pub session_name: String,
+    /// La tarea: nombre puesto a mano, título del chat o comienzo del pedido (0.9.0). `None` si no se
+    /// sabe: se muestra el nombre del agente.
+    pub task: Option<String>,
+    /// Carpeta donde trabaja (solo el nombre).
+    pub folder: Option<String>,
     /// Corre en la terminal acoplada de la sesión.
     pub docked: bool,
     /// Id del agente en el catálogo.
@@ -29,6 +37,48 @@ pub struct AgentRow {
 impl AgentRow {
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Título de la fila: la tarea o, si no se sabe, el agente.
+    pub fn title(&self) -> &str {
+        self.task.as_deref().unwrap_or(&self.name)
+    }
+
+    /// Qué hace, en palabras, sin la carpeta.
+    pub fn status_text(&self) -> String {
+        use crate::i18n::{T, t};
+        let Some(e) = &self.exact else {
+            return t(match self.state {
+                AgentState::Working => T::WorkingWorking,
+                AgentState::Waiting => T::RowWaits,
+            })
+            .to_string();
+        };
+        match e.state {
+            ExactState::Working => crate::agent_words::working_text(e),
+            ExactState::Permission => t(T::RowAsks).to_string(),
+            ExactState::Reply => t(T::RowReply).to_string(),
+            ExactState::Done => e
+                .failure
+                .as_deref()
+                .map_or_else(|| t(T::RowDone).to_string(), |f| failure_label(f).to_string()),
+        }
+    }
+
+    /// Segunda línea de la fila: "kuntur · Editando pago.rs"; si te necesita, solo eso.
+    pub fn subtitle(&self) -> String {
+        let status = self.status_text();
+        match &self.folder {
+            Some(folder) if !matches!(self.exact_state(), Some(ExactState::Permission | ExactState::Reply)) => {
+                format!("{folder} · {status}")
+            }
+            _ => status,
+        }
+    }
+
+    /// Contexto usado cuando ya queda poco.
+    pub fn context_alert(&self) -> Option<u8> {
+        self.exact.as_ref()?.context_pct.filter(|&p| p >= CONTEXT_ALERT)
     }
 
     /// "web" o "web · acoplada".
@@ -161,38 +211,23 @@ pub fn place(session_name: &str, docked: bool) -> String {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AgentFilter {
-    #[default]
-    All,
-    Waiting,
-    Working,
-}
-
-impl AgentFilter {
-    pub const ALL: [AgentFilter; 3] = [AgentFilter::All, AgentFilter::Waiting, AgentFilter::Working];
-
-    pub fn accepts(self, state: AgentState) -> bool {
-        match self {
-            AgentFilter::All => true,
-            AgentFilter::Waiting => state == AgentState::Waiting,
-            AgentFilter::Working => state == AgentState::Working,
-        }
-    }
-}
-
-/// Filas que pasan el filtro y la búsqueda (por nombre del agente o de la sesión, o "acoplada"; sin
+/// Filas que pasan la búsqueda (por nombre del agente o de la sesión, o "acoplada"; sin
 /// mayúsculas ni tildes; cada palabra debe aparecer).
-pub fn filter_rows<'a>(rows: &'a [AgentRow], filter: AgentFilter, query: &str) -> Vec<&'a AgentRow> {
+pub fn filter_rows<'a>(rows: &'a [AgentRow], query: &str) -> Vec<&'a AgentRow> {
     rows.iter()
-        .filter(|r| filter.accepts(r.state))
-        .filter(|r| matches(query, &format!("{} {}", r.name(), r.place())))
+        .filter(|r| {
+            matches(
+                query,
+                &format!(
+                    "{} {} {} {}",
+                    r.name(),
+                    r.place(),
+                    r.title(),
+                    r.folder.as_deref().unwrap_or("")
+                ),
+            )
+        })
         .collect()
-}
-
-/// Cuántas filas hay en cada filtro (sin búsqueda): `[todos, esperando, trabajando]`.
-pub fn counts(rows: &[AgentRow]) -> [usize; 3] {
-    AgentFilter::ALL.map(|f| rows.iter().filter(|r| f.accepts(r.state)).count())
 }
 
 /// Tiempo corriendo, corto: "ahora", "45 s", "12 min", "1 h 05", "3 d".
@@ -244,6 +279,8 @@ mod tests {
         AgentRow {
             session_id: 1,
             session_name: session.into(),
+            task: None,
+            folder: None,
             docked: false,
             agent: agent.into(),
             name: kuntur_agents::Catalog::builtin().get(agent).unwrap().name.clone(),
@@ -252,6 +289,38 @@ mod tests {
             started_at: 0,
             exact: None,
         }
+    }
+
+    #[test]
+    fn la_fila_dice_la_tarea_y_que_hace() {
+        let mut r = row("web", "claude", AgentState::Working);
+        assert_eq!((r.title(), r.subtitle().as_str()), ("Claude Code", "trabajando"));
+        r.task = Some("Corregir el total".into());
+        r.folder = Some("api-pagos".into());
+        let mut t = kuntur_agents::ExactTracker::default();
+        let ev = |kind| kuntur_hook::HookEvent {
+            pane: "k".into(),
+            kind,
+            tool: Some("Edit".into()),
+            detail: Some("pago.rs".into()),
+            context_pct: Some(81.0),
+            ..kuntur_hook::HookEvent::default()
+        };
+        let mut at = |r: &mut AgentRow, kind| {
+            t.apply(&ev(kind), 1);
+            r.exact = t.get("k").cloned();
+            r.subtitle()
+        };
+        assert_eq!(
+            at(&mut r, kuntur_hook::EventKind::PreTool),
+            "api-pagos · Editando pago.rs"
+        );
+        assert_eq!(r.title(), "Corregir el total");
+        assert_eq!(r.context_alert(), None);
+        at(&mut r, kuntur_hook::EventKind::StatusLine);
+        assert_eq!(r.context_alert(), Some(81));
+        assert_eq!(at(&mut r, kuntur_hook::EventKind::Permission), "Te pide permiso");
+        assert_eq!(at(&mut r, kuntur_hook::EventKind::Stop), "api-pagos · Terminó");
     }
 
     fn rows() -> Vec<AgentRow> {
@@ -263,27 +332,13 @@ mod tests {
     }
 
     #[test]
-    fn filtra_por_estado() {
-        let r = rows();
-        assert_eq!(filter_rows(&r, AgentFilter::All, "").len(), 3);
-        let waiting = filter_rows(&r, AgentFilter::Waiting, "");
-        assert_eq!(waiting.len(), 2);
-        assert!(waiting.iter().all(|r| r.state == AgentState::Waiting));
-        let working = filter_rows(&r, AgentFilter::Working, "");
-        assert_eq!(working.len(), 1);
-        assert_eq!(working[0].agent, "claude");
-        assert_eq!(counts(&r), [3, 2, 1]);
-    }
-
-    #[test]
     fn busca_por_agente_o_sesion_sin_tildes() {
         let r = rows();
-        assert_eq!(filter_rows(&r, AgentFilter::All, "codex")[0].session_name, "api");
-        assert_eq!(filter_rows(&r, AgentFilter::All, "CLAUDE web").len(), 1);
-        assert_eq!(filter_rows(&r, AgentFilter::All, "documentacion")[0].agent, "opencode");
-        assert!(filter_rows(&r, AgentFilter::All, "claude api").is_empty());
-        // La búsqueda se combina con el filtro.
-        assert!(filter_rows(&r, AgentFilter::Working, "codex").is_empty());
+        assert_eq!(filter_rows(&r, "").len(), 3);
+        assert_eq!(filter_rows(&r, "codex")[0].session_name, "api");
+        assert_eq!(filter_rows(&r, "CLAUDE web").len(), 1);
+        assert_eq!(filter_rows(&r, "documentacion")[0].agent, "opencode");
+        assert!(filter_rows(&r, "claude api").is_empty());
     }
 
     #[test]
@@ -292,7 +347,7 @@ mod tests {
         r[1].docked = true;
         assert_eq!(r[1].place(), "api · acoplada");
         assert_eq!(r[0].place(), "web");
-        let found = filter_rows(&r, AgentFilter::All, "acoplada");
+        let found = filter_rows(&r, "acoplada");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].agent, "codex");
     }

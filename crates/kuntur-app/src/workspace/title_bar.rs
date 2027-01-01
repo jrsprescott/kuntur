@@ -15,9 +15,9 @@ use crate::menu::{self, Row};
 pub(super) const TITLE_BAR_HEIGHT: Pixels = px(44.);
 /// Ancho máximo de una pestaña (el nombre se corta con elipsis).
 const TAB_MAX: f32 = 220.0;
-const TAB_HEIGHT: f32 = 34.0;
+pub(super) const TAB_HEIGHT: f32 = 34.0;
 /// Esquinas de la cápsula.
-const TAB_RADIUS: f32 = 9.0;
+pub(super) const TAB_RADIUS: f32 = 9.0;
 /// Ancho máximo del texto de una pestaña (lo demás: ícono, punto de estado, progreso y ×).
 const TAB_TEXT_MAX: f32 = 118.0;
 /// Barrita de progreso (OSC 9;4) dentro de la pestaña.
@@ -27,8 +27,9 @@ const TAB_PROGRESS_W: f32 = 34.0;
 /// con la ventana enfocada, sin el mouse encima y con `marquesina = true`. Fuera de eso no hay
 /// temporizador (nada se redibuja en reposo).
 /// Pestaña que se está arrastrando para cambiarla de lugar: lo que se ve bajo el mouse.
+#[derive(Clone)]
 pub(super) struct TabDrag {
-    id: u64,
+    pub(super) id: u64,
     name: SharedString,
     bg: Hsla,
     text: Hsla,
@@ -204,7 +205,15 @@ impl Workspace {
             .sessions
             .iter()
             .enumerate()
-            .map(|(i, e)| self.render_tab(i, e.id, &self.tab_label(e.id, cx), Some(e.id) == active, cx))
+            .filter_map(|(i, e)| {
+                let panes = self.split_panes(e.id);
+                if panes.len() < 2 {
+                    return Some(self.render_tab(i, e.id, &self.tab_label(e.id, cx), Some(e.id) == active, cx));
+                }
+                // Las de una división comparten una pestaña, en el lugar de la primera de la lista.
+                let first = self.sessions.iter().map(|e| e.id).find(|id| panes.contains(id));
+                (first == Some(e.id)).then(|| self.render_split_tab(&panes, cx))
+            })
             .collect();
 
         TitleBar::new()
@@ -240,18 +249,7 @@ impl Workspace {
                                     .child(div().w(px(ICON_BUTTON)).flex_shrink_0())
                             }),
                     )
-                    .child(
-                        h_flex()
-                            .id("tabs")
-                            .min_w_0()
-                            .h_full()
-                            // La primera cápsula se alinea con el borde de la tarjeta de la terminal.
-                            .pl(px(crate::motion::CARD_GAP))
-                            .gap(px(6.))
-                            .items_center()
-                            .overflow_x_scroll()
-                            .children(tabs),
-                    )
+                    .child(self.render_tab_strip(tabs))
                     .child(self.render_new_session_buttons(cx))
                     // Espacio libre: arrastra la ventana.
                     .child(div().flex_1().min_w(px(24.)).h_full())
@@ -262,6 +260,7 @@ impl Workspace {
                             .pr(px(8.))
                             .items_center()
                             .children(self.render_update_button(cx))
+                            .children(self.render_usage_top(cx))
                             .child(self.render_title_actions(cx)),
                     ),
             )
@@ -310,7 +309,6 @@ impl Workspace {
         let c = &self.colors;
         let group: SharedString = format!("tab-{id}").into();
         let hover = c.hover;
-        let state = self.session_state(id, cx);
         let alerts = self.badges.get(&id).copied().unwrap_or(0);
         let progress = self.session_progress(id, cx);
         let title = self
@@ -320,16 +318,20 @@ impl Workspace {
             .and_then(|e| Self::session_title(&e.value.view, cx));
         let remote = self.remote_label(id);
         let icon = self.tab_icon_of(id, remote.is_some());
-        let tip = self.sandbox_tip(id, tab_tip(name, remote, title, alerts, progress, index));
+        let about = remote.or_else(|| self.session_shell(id));
+        let tip = self.sandbox_tip(id, tab_tip(name, about, title, alerts, progress, index));
 
         let lit: Hsla = rgb(icon.color).into();
+        let style = self.settings.tab_style;
+        // Con "Color del agente", cuánto lleva (o que espera), junto al nombre.
+        let pace = (style == TabStyle::AgentColor).then(|| self.tab_pace(id, cx)).flatten();
         let tab = h_flex()
             .id(("tab", id))
             .group(group.clone())
             .relative()
             .flex_shrink_0()
             .max_w(px(TAB_MAX))
-            .h(px(TAB_HEIGHT))
+            .h(px(self.tab_height()))
             .pl(px(12.))
             .pr(px(7.))
             .gap(px(8.))
@@ -341,10 +343,7 @@ impl Workspace {
             .text_size(px(UI_TEXT))
             .map(|this| {
                 if is_active {
-                    this.border_color(lit.opacity(0.45))
-                        .shadow(tab_glow(lit, c.light))
-                        .text_color(c.text)
-                        .child(tab_veil(lit, TAB_RADIUS - 1.))
+                    tab_look(this.text_color(c.text), style, lit, c)
                 } else {
                     this.border_color(transparent_black())
                         .text_color(c.muted)
@@ -356,65 +355,105 @@ impl Workspace {
             // Fase 3: el color de la carpeta, en una raya fina al pie (tenue si no es la activa).
             .child(folder_bar(self.session_color(id, cx), is_active))
             .child(
-                Icon::new(icon.icon)
-                    .size(px(15.))
+                div()
                     .flex_shrink_0()
-                    .text_color(lit)
-                    .when(!is_active, |this| this.opacity(0.6)),
+                    .when(!is_active, |this| this.opacity(0.6))
+                    .child(self.tab_mark(id, 15.)),
             )
             // Fase 3: candado de la sesión en modo aislado.
             .children(self.sandbox_lock(id))
             .child(self.render_tab_text(id, name, is_active, cx))
+            .children(pace.map(|p| div().flex_shrink_0().text_size(px(11.)).text_color(c.muted).child(p)))
             // Fase 3: insignia puesta por un script (`kuntur badge`).
             .children(self.cli_badge_chip(id))
-            .children(tab_status(c, state, alerts))
+            .children(self.tab_dot(id, cx))
             .children(progress.map(|p| progress_bar(c, p)))
             .child(self.render_tab_close(id, is_active, group, cx))
             // Fase 1: con Ctrl mantenido, el número de la pestaña (Ctrl+1…9).
             .children(self.tab_number_chip(index));
         // La pestaña recién elegida enciende su fondo con un fundido corto.
-        if is_active {
+        if is_active && style == TabStyle::Halo {
             crate::motion::highlight(tab, ("tab-highlight", id), c.terminal).into_any_element()
         } else {
             tab.into_any_element()
         }
     }
 
+    /// Alto de la pestaña según el estilo elegido.
+    pub(super) fn tab_height(&self) -> f32 {
+        match self.settings.tab_style {
+            TabStyle::Pill => TAB_HEIGHT - 6.,
+            TabStyle::Joined => f32::from(TITLE_BAR_HEIGHT) - 6.,
+            TabStyle::Halo | TabStyle::AgentColor => TAB_HEIGHT,
+        }
+    }
+
+    /// Punto de estado de la pestaña.
+    pub(super) fn tab_dot(&self, id: u64, cx: &App) -> Option<Div> {
+        let alerts = self.badges.get(&id).copied().unwrap_or(0);
+        tab_status(&self.colors, self.session_state(id, cx), alerts)
+    }
+
+    /// Agente de la terminal principal: el que informó por sus avisos o el que se ve corriendo.
+    fn tab_agent(&self, id: u64) -> Option<&str> {
+        self.exact_agent(id, false).map(|p| p.agent.as_str()).or_else(|| {
+            self.running
+                .iter()
+                .find(|(sid, docked, _)| *sid == id && !docked)
+                .map(|(_, _, a)| a.agent.as_str())
+        })
+    }
+
+    /// Dibujo del ícono: la marca del agente, o el ícono de su shell o conexión.
+    pub(super) fn tab_mark(&self, id: u64, size: f32) -> AnyElement {
+        if let Some(agent) = self.tab_agent(id) {
+            return self.agent_mark(agent, size);
+        }
+        let icon = self.tab_icon_of(id, self.remote_label(id).is_some());
+        Icon::new(icon.icon)
+            .size(px(size))
+            .flex_shrink_0()
+            .text_color(rgb(icon.color))
+            .into_any_element()
+    }
+
+    /// Lo que viaja al arrastrar una sesión.
+    pub(super) fn tab_drag(&self, id: u64, name: &str) -> TabDrag {
+        let c = &self.colors;
+        TabDrag {
+            id,
+            name: name.to_string().into(),
+            bg: c.terminal,
+            text: c.text,
+            border: c.border,
+        }
+    }
+
     /// Ícono de la pestaña: el agente de su terminal principal, la conexión remota o su shell.
     pub(super) fn tab_icon_of(&self, id: u64, remote: bool) -> TabIcon {
         let shell = self.sessions.get(id).and_then(|e| e.value.shell.as_deref());
-        let agent = self
-            .running
-            .iter()
-            .find(|(sid, docked, _)| *sid == id && !docked)
-            .map(|(_, _, a)| a.agent.as_str());
+        let agent = self.tab_agent(id);
         let brand = agent.map(|a| (a, self.catalog.get(a).map_or(EXTRA_AGENT_GRAY, |d| d.color)));
         tab_icon(shell, remote, brand)
     }
 
     /// Mouse de la pestaña: arrastrar para reordenar, clic (doble: renombrar), clic medio (cerrar) y
     /// clic derecho (menú).
-    fn wire_tab(&self, tab: Stateful<Div>, index: usize, id: u64, name: &str, cx: &mut Context<Self>) -> Stateful<Div> {
-        let c = &self.colors;
-        let drag = TabDrag {
-            id,
-            name: name.to_string().into(),
-            bg: c.terminal,
-            text: c.text,
-            border: c.border,
-        };
-        let accent = c.accent;
+    pub(super) fn wire_tab(
+        &self,
+        tab: Stateful<Div>,
+        index: usize,
+        id: u64,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let drag = self.tab_drag(id, name);
+        let accent = self.colors.accent;
         tab
             // Reordenar: se arrastra la pestaña y se suelta sobre otra (queda en su lugar).
             .on_drag(drag, |drag, _, _, cx| {
                 cx.stop_propagation();
-                cx.new(|_| TabDrag {
-                    id: drag.id,
-                    name: drag.name.clone(),
-                    bg: drag.bg,
-                    text: drag.text,
-                    border: drag.border,
-                })
+                cx.new(|_| drag.clone())
             })
             .drag_over::<TabDrag>(move |s, drag: &TabDrag, _, _| {
                 if drag.id == id {
@@ -477,6 +516,84 @@ impl Workspace {
 
 /// Color de un agente propio sin color en `config.toml` (el mismo gris del catálogo).
 const EXTRA_AGENT_GRAY: u32 = 0x8a8f98;
+
+/// Aspecto de la pestaña activa según el estilo elegido; `lit`, el color de su ícono.
+pub(super) fn tab_look<E: Styled + ParentElement>(tab: E, style: TabStyle, lit: Hsla, c: &UiColors) -> E {
+    match style {
+        TabStyle::Halo => tab
+            .rounded(px(TAB_RADIUS))
+            .border_1()
+            .border_color(lit.opacity(0.45))
+            .shadow(tab_glow(lit, c.light))
+            .child(tab_veil(lit, TAB_RADIUS - 1.)),
+        TabStyle::Pill => tab
+            .rounded(px(TAB_RADIUS - 2.))
+            .border_1()
+            .border_color(c.text.opacity(0.12))
+            .bg(c.text.opacity(0.13)),
+        // Sin borde y recta abajo: sigue en la tarjeta de la terminal.
+        TabStyle::Joined => tab
+            .rounded(px(0.))
+            .rounded_t(px(TAB_RADIUS))
+            .border_color(transparent_black())
+            .border_0()
+            .bg(c.terminal),
+        TabStyle::AgentColor => tab
+            .rounded(px(TAB_RADIUS))
+            .border_1()
+            .border_color(lit.opacity(0.5))
+            .bg(lit.opacity(if c.light { 0.16 } else { 0.24 })),
+    }
+}
+
+/// Cápsula que junta todas las pestañas (estilo "Cápsula").
+pub(super) fn tab_track<E: Styled>(tabs: E, c: &UiColors) -> E {
+    tabs.rounded(px(TAB_RADIUS + 1.))
+        .border_1()
+        .border_color(c.border)
+        .bg(c.card)
+}
+
+impl Workspace {
+    /// Las pestañas en fila, colocadas según el estilo elegido.
+    fn render_tab_strip(&self, tabs: Vec<AnyElement>) -> Stateful<Div> {
+        let gap = crate::motion::CARD_GAP;
+        let strip = h_flex().id("tabs").min_w_0().overflow_x_scroll();
+        match self.settings.tab_style {
+            TabStyle::Pill => tab_track(strip, &self.colors)
+                .h(px(TAB_HEIGHT))
+                .ml(px(gap))
+                .px(px(2.))
+                .gap(px(2.))
+                .items_center()
+                .children(tabs),
+            // Pegadas abajo y dentro de la parte recta de la tarjeta de la terminal.
+            TabStyle::Joined => strip
+                .h_full()
+                .pl(px(gap + crate::motion::CARD_RADIUS))
+                .gap(px(4.))
+                .items_end()
+                .children(tabs),
+            // La primera se alinea con el borde de la tarjeta de la terminal.
+            TabStyle::Halo | TabStyle::AgentColor => {
+                strip.h_full().pl(px(gap)).gap(px(6.)).items_center().children(tabs)
+            }
+        }
+    }
+
+    /// Cuánto lleva el agente de la sesión en lo suyo, o "espera" si te necesita.
+    fn tab_pace(&self, id: u64, cx: &App) -> Option<String> {
+        let rows = self.agent_rows(cx);
+        let mut rows = rows.iter().filter(|r| r.session_id == id);
+        let row = rows.clone().find(|r| r.needs_user()).or_else(|| rows.next())?;
+        Some(if row.needs_user() {
+            crate::i18n::t(crate::i18n::T::TabWaits).to_string()
+        } else {
+            let since = row.exact.as_ref().map_or(row.started_at, |e| e.since);
+            crate::agents_panel::format_elapsed(now_secs().saturating_sub(since))
+        })
+    }
+}
 
 /// Halo de la pestaña encendida, del color de su ícono.
 fn tab_glow(color: Hsla, light: bool) -> Vec<BoxShadow> {
@@ -751,6 +868,9 @@ impl Workspace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TabItem {
     Rename,
+    /// 0.9.0: ponerla junto a la activa, o sacarla de la división.
+    Beside,
+    Unsplit,
     /// Fase 3: color de la carpeta y nota de la sesión.
     Color,
     Note,
@@ -772,6 +892,8 @@ impl TabItem {
         use crate::i18n::{T, t};
         match self {
             Self::Rename => (T::TabRename, IconName::Pencil, None),
+            Self::Beside => (T::SplitBeside, IconName::Columns2, None),
+            Self::Unsplit => (T::SplitRemove, IconName::Maximize2, None),
             Self::Color => (T::TabColor, IconName::Palette, None),
             Self::Note => (T::TabNoteAdd, IconName::StickyNote, None),
             Self::MoveLeft => (T::TabMoveLeft, IconName::ArrowLeft, Some(t(T::TabMoveLeftKey))),
@@ -849,6 +971,11 @@ impl Workspace {
             items.push(Some(TabItem::MoveRight));
         }
         items.push(None);
+        if self.can_open_beside(menu.id) {
+            items.extend([Some(TabItem::Beside), None]);
+        } else if self.is_split(menu.id) {
+            items.extend([Some(TabItem::Unsplit), None]);
+        }
         items.push(Some(TabItem::SaveTemplate));
         items.push(None);
         items.extend([TabItem::MarkReview, TabItem::MarkDone, TabItem::MarkUnread].map(Some));
@@ -867,6 +994,8 @@ impl Workspace {
         let id = menu.id;
         match item {
             TabItem::Rename => self.start_rename(id, window, cx),
+            TabItem::Beside => self.open_beside(id, window, cx),
+            TabItem::Unsplit => self.unsplit(id, window, cx),
             TabItem::Color => self.open_color_pick(id, menu.position, cx),
             TabItem::Note => self.start_note(id, window, cx),
             TabItem::MoveLeft => self.shift_session(id, -1, cx),

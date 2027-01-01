@@ -13,30 +13,63 @@ use std::path::Path;
 use std::sync::Arc;
 
 use jiff::tz::TimeZone;
-use kuntur_usage::chart::bars;
+use kuntur_usage::chart::{Bar, bars};
 use kuntur_usage::pricing::PriceTable;
 use kuntur_usage::store::{Sources, UsageStore};
-use kuntur_usage::{AgentKind, Period, Summary, TaskRow, UsageRecord, pct_change, summarize, window_start};
+use kuntur_usage::{AgentKind, Period, Summary, TaskRow, UsageRecord, pct_change, summarize_agent, window_start};
 
 use super::files_panel::empty_note;
+use super::settings_view::segmented_colors;
 use super::side_panel::brand;
 use super::*;
 use crate::i18n::{T, t};
 use crate::usage_format::{
-    change, compact, cost_detail, duration, folder_name, heat_levels, no_change_note, providers, range, share,
-    thousands, usd, versus,
+    change, compact, cost_detail, duration, folder_name, heat_levels, no_change_note, range, share, thousands, usd,
+    versus,
 };
 
 const CHART_HEIGHT: f32 = 150.0;
 /// Etiquetas como máximo bajo el gráfico (se muestran cada n barras).
 const MAX_LABELS: usize = 12;
-/// Filas de la tabla de modelos.
-const MAX_MODELS: usize = 8;
+/// Filas de "Modelos" y de "Proyectos".
+const MAX_ROWS: usize = 6;
 const WEEKDAYS: [&str; 7] = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
+
+/// Qué miden las tarjetas, el gráfico y las filas.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Measure {
+    #[default]
+    Cost,
+    Tokens,
+}
+
+impl Measure {
+    fn of(self, tokens: u64, cost_micros: u64) -> u64 {
+        match self {
+            Self::Cost => cost_micros,
+            Self::Tokens => tokens,
+        }
+    }
+
+    fn text(self, value: u64) -> String {
+        match self {
+            Self::Cost => usd(value),
+            Self::Tokens => compact(value),
+        }
+    }
+}
 
 pub(super) struct UsageState {
     pub(super) open: bool,
     period: Period,
+    measure: Measure,
+    /// Solo este agente (`None` = todos).
+    agent: Option<AgentKind>,
+    /// Agentes con historial en los últimos 30 días: los botones del filtro.
+    present: Vec<AgentKind>,
+    prices: Arc<PriceTable>,
+    /// Ahorro por la caché en el período, en micro-dólares.
+    saved_micros: u64,
     records: Option<Arc<[UsageRecord]>>,
     summary: Option<Arc<Summary>>,
     load: Option<Task<()>>,
@@ -50,6 +83,11 @@ impl Default for UsageState {
         Self {
             open: false,
             period: Period::Days30,
+            measure: Measure::default(),
+            agent: None,
+            present: Vec::new(),
+            prices: Arc::new(PriceTable::builtin()),
+            saved_micros: 0,
             records: None,
             summary: None,
             load: None,
@@ -149,9 +187,18 @@ pub(super) fn load_real(home: &Path, since: i64) -> Vec<UsageRecord> {
     kuntur_usage::load_local(home, since)
 }
 
+/// Últimos chats de lo que ya se importó en `usage.db`; vacío si la base no se puede leer.
+pub(super) fn recent_chats(limit: u32) -> Vec<kuntur_usage::store::RecentChat> {
+    data_dir()
+        .map(|d| d.join("usage.db"))
+        .filter(|path| path.is_file())
+        .and_then(|path| UsageStore::open(&path).ok()?.recent_chats(limit).ok())
+        .unwrap_or_default()
+}
+
 /// Comando del agente y argumentos para reanudar el chat `session` (`None` si el agente no tiene
 /// cómo, o si el id no es un id: solo letras, números, `-` y `_`, así nunca llega otra cosa al shell).
-fn resume_args(agent: AgentKind, session: &str) -> Option<(&'static str, Vec<String>)> {
+pub(super) fn resume_args(agent: AgentKind, session: &str) -> Option<(&'static str, Vec<String>)> {
     let valid = !session.is_empty()
         && session.len() <= 128
         && session
@@ -220,7 +267,7 @@ impl Workspace {
         let home = self.home.clone();
         let synthetic = std::env::var_os("KUNTUR_SMOKE_USAGE").is_some();
         self.usage.load = Some(cx.spawn(async move |this, cx| {
-            let (records, notice) = cx
+            let (records, prices, notice) = cx
                 .background_executor()
                 .spawn(async move {
                     let (prices, notice) = if synthetic {
@@ -238,7 +285,7 @@ impl Workspace {
                         home.as_deref().map_or_default(|h| load_real(h, since))
                     };
                     prices.apply(&mut records);
-                    (records, notice)
+                    (records, prices, notice)
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
@@ -247,6 +294,12 @@ impl Workspace {
                 if !w.usage.open {
                     return;
                 }
+                let mut present: Vec<AgentKind> = records.iter().map(|r: &UsageRecord| r.agent).collect();
+                present.sort_unstable();
+                present.dedup();
+                w.usage.agent = w.usage.agent.filter(|a| present.contains(a));
+                w.usage.present = present;
+                w.usage.prices = Arc::new(prices);
                 w.usage.records = Some(Arc::from(records));
                 if notice.is_some() {
                     w.usage.notice = notice.map(Into::into);
@@ -323,15 +376,24 @@ impl Workspace {
         let Some(records) = self.usage.records.clone() else {
             return;
         };
-        let period = self.usage.period;
+        let (period, agent) = (self.usage.period, self.usage.agent);
+        let prices = Arc::clone(&self.usage.prices);
         self.usage.compute = Some(cx.spawn(async move |this, cx| {
-            let summary = cx
+            let (summary, saved) = cx
                 .background_executor()
-                .spawn(async move { summarize(&records, period, now_secs_i64(), &TimeZone::system()) })
+                .spawn(async move {
+                    let s = summarize_agent(&records, period, agent, now_secs_i64(), &TimeZone::system());
+                    let shown = records
+                        .iter()
+                        .filter(|r| agent.is_none_or(|a| a == r.agent) && r.ts >= s.start && r.ts < s.end);
+                    let saved = prices.cache_savings(shown);
+                    (s, saved)
+                })
                 .await;
             let _ = this.update(cx, |w, cx| {
-                if w.usage.period == period {
+                if (w.usage.period, w.usage.agent) == (period, agent) {
                     w.usage.summary = Some(Arc::new(summary));
+                    w.usage.saved_micros = saved;
                 }
                 w.usage.compute = None;
                 cx.notify();
@@ -344,6 +406,13 @@ impl Workspace {
         if self.usage.period != period {
             self.usage.period = period;
             self.usage.notice = None;
+            self.recompute_usage(cx);
+        }
+    }
+
+    fn set_usage_agent(&mut self, agent: Option<AgentKind>, cx: &mut Context<Self>) {
+        if self.usage.agent != agent {
+            self.usage.agent = agent;
             self.recompute_usage(cx);
         }
     }
@@ -434,6 +503,7 @@ impl Workspace {
             .pb(px(28.))
             .gap(px(18.))
             .child(self.render_usage_header(cx))
+            .children(self.render_usage_agents(cx))
             .child(self.render_usage_now(cx))
             .when_some(self.usage.notice.clone(), |this, notice| {
                 this.child(
@@ -450,7 +520,6 @@ impl Workspace {
 
     fn render_usage_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let c = &self.colors;
-        let text = c.text;
         let mut subtitle = self
             .usage
             .summary
@@ -459,46 +528,23 @@ impl Workspace {
         if self.usage.load.is_some() && self.usage.summary.is_some() {
             subtitle.push_str(" · actualizando…");
         }
-        let periods: Vec<AnyElement> = Period::ALL
-            .into_iter()
-            .map(|p| {
-                let on = p == self.usage.period;
-                div()
-                    .id(SharedString::from(format!("period-{}", slug(p))))
-                    .relative()
-                    .h(px(28.))
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .map(|this| {
-                        if on {
-                            this.text_color(c.text).font_weight(FontWeight::MEDIUM)
-                        } else {
-                            this.text_color(c.muted).hover(move |s| s.text_color(text))
-                        }
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_usage_period(p, cx)))
-                    .child(p.label())
-                    .when(on, |this| {
-                        this.child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .right_0()
-                                .bottom_0()
-                                .h(px(2.))
-                                .rounded(px(1.))
-                                .bg(c.accent),
-                        )
-                    })
-                    .into_any_element()
-            })
-            .collect();
+        let periods = Period::ALL.into_iter().map(|p| {
+            segment(c, format!("period-{}", slug(p)), p == self.usage.period)
+                .on_click(cx.listener(move |this, _, _, cx| this.set_usage_period(p, cx)))
+                .child(p.label())
+        });
+        let measures = [(Measure::Cost, "Costo"), (Measure::Tokens, "Tokens")].map(|(m, label)| {
+            segment(c, format!("measure-{label}"), m == self.usage.measure)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.usage.measure = m;
+                    cx.notify();
+                }))
+                .child(label)
+        });
         h_flex()
             .flex_shrink_0()
-            .items_end()
-            .gap(px(16.))
+            .items_center()
+            .gap(px(12.))
             .child(
                 v_flex()
                     .gap(px(2.))
@@ -512,199 +558,342 @@ impl Workspace {
                     .child(div().text_size(px(12.)).text_color(c.muted).child(subtitle)),
             )
             .child(div().flex_1())
-            .child(h_flex().gap(px(18.)).children(periods))
+            .child(segments(c).children(periods))
+            .child(segments(c).children(measures))
             .child(
                 icon_button("usage-export", IconName::Download, c, "Exportar CSV del período")
                     .on_click(cx.listener(|this, _, _, cx| this.export_usage(cx))),
             )
     }
 
-    fn render_usage_body(&self, s: &Summary, cx: &mut Context<Self>) -> AnyElement {
+    /// Filtro por agente; con un solo agente en el historial no hace falta.
+    fn render_usage_agents(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let c = &self.colors;
+        if self.usage.present.len() < 2 {
+            return None;
+        }
+        let all = segment(c, "usage-agent-all".into(), self.usage.agent.is_none())
+            .on_click(cx.listener(|this, _, _, cx| this.set_usage_agent(None, cx)))
+            .child("Todos");
+        let agents = self.usage.present.iter().map(|&kind| {
+            // Ajustes v0.2.1: su historial se conserva aunque ya no esté instalado; se marca. Mientras
+            // no llegó la primera lectura de instalados (lista vacía) no se marca nada.
+            let gone = !self.installed.is_empty() && !self.usage_installed(kind);
+            segment(c, format!("usage-agent-{kind:?}"), self.usage.agent == Some(kind))
+                .gap(px(7.))
+                .on_click(cx.listener(move |this, _, _, cx| this.set_usage_agent(Some(kind), cx)))
+                .children(self.catalog.by_usage(kind).map(|a| self.agent_mark(&a.id, 14.)))
+                .child(kind.name())
+                .when(gone, |d| {
+                    d.opacity(0.6)
+                        .tooltip(|window, cx| Tooltip::new(t(T::UsageNotInstalled)).build(window, cx))
+                })
+        });
+        Some(h_flex().flex_shrink_0().child(segments(c).child(all).children(agents)))
+    }
+
+    /// Las cuatro tarjetas: lo que costó (o los tokens), el ahorro, por hora y los turnos.
+    fn render_usage_cards(&self, s: &Summary) -> Div {
         let c = &self.colors;
         let t = &s.totals;
         let prev = s.previous.as_ref();
         let vs = versus(self.usage.period);
         let note = no_change_note(self.usage.period, prev.is_some());
         let delta = |cur: u64, old: Option<u64>| old.and_then(|o| change(pct_change(cur, o)));
-        let cache_line = t
+        let cached = t
             .cache_share()
-            .map(|p| format!("{} % desde caché", crate::num::round_u64(p)));
-        // Mismo alto para todas (la de entrada y la de costo llevan una línea más).
-        let cards = h_flex()
-            .flex_shrink_0()
-            .items_stretch()
-            .gap(px(12.))
-            .child(card(
-                c,
-                "card-input",
-                "Tokens de entrada",
-                compact(t.input_with_cache()),
-                thousands(t.input_with_cache()),
-                delta(t.input_with_cache(), prev.map(kuntur_usage::Totals::input_with_cache)),
-                (vs, note),
-                cache_line,
-            ))
-            .child(card(
-                c,
-                "card-output",
-                "Tokens de salida",
-                compact(t.output),
-                thousands(t.output),
-                delta(t.output, prev.map(|p| p.output)),
-                (vs, note),
-                None,
-            ))
-            .child(card(
-                c,
-                "card-turns",
-                "Turnos",
-                thousands(t.turns),
-                format!("{} sesiones", thousands(t.sessions)),
-                delta(t.turns, prev.map(|p| p.turns)),
-                (vs, note),
-                None,
-            ))
-            .child(card(
-                c,
-                "card-time",
-                "Tiempo de agente",
-                duration(t.agent_time_secs),
-                "Suma de los intervalos entre turnos de hasta 5 min".into(),
-                delta(t.agent_time_secs, prev.map(|p| p.agent_time_secs)),
-                (vs, note),
-                None,
-            ))
-            .child(card(
-                c,
-                "card-cost",
-                "Costo estimado",
-                usd(t.cost_micros),
-                cost_detail(t),
-                // En el costo, bajar es lo bueno: verde al bajar, rojo al subir.
-                delta(t.cost_micros, prev.map(|p| p.cost_micros)).map(|(text, up)| (text, !up)),
-                (vs, note),
-                Some(if t.unpriced_turns > 0 {
-                    format!(
-                        "{} {} sin precio",
-                        thousands(t.unpriced_turns),
-                        if t.unpriced_turns == 1 { "turno" } else { "turnos" }
-                    )
-                } else {
-                    "precio de API".to_string()
-                }),
-            ));
+            .map(|p| format!("{} % de la entrada", crate::num::round_u64(p)));
+        let row = h_flex().flex_shrink_0().items_stretch().gap(px(12.));
+        let row = match self.usage.measure {
+            Measure::Cost => row
+                .child(card(
+                    c,
+                    "card-cost",
+                    "Costo estimado",
+                    usd(t.cost_micros),
+                    cost_detail(t),
+                    // En el costo, bajar es lo bueno: verde al bajar, rojo al subir.
+                    delta(t.cost_micros, prev.map(|p| p.cost_micros)).map(|(text, up)| (text, !up)),
+                    (vs, note),
+                    Some(if t.unpriced_turns > 0 {
+                        let word = if t.unpriced_turns == 1 { "turno" } else { "turnos" };
+                        format!("{} {word} sin precio", thousands(t.unpriced_turns))
+                    } else {
+                        "precio de API".to_string()
+                    }),
+                ))
+                .child(card(
+                    c,
+                    "card-saved",
+                    "Ahorro por la caché",
+                    usd(self.usage.saved_micros),
+                    "Lo que habrían costado de más los tokens leídos de la caché a precio de entrada normal".into(),
+                    None,
+                    (vs, "precio de API"),
+                    cached,
+                ))
+                .child(card(
+                    c,
+                    "card-hour",
+                    "Por hora activa",
+                    per_hour(t.cost_micros, t.agent_time_secs).map_or_else(|| "—".to_string(), usd),
+                    "Costo entre el tiempo de agente (intervalos entre turnos de hasta 5 min)".into(),
+                    None,
+                    (vs, "costo por hora"),
+                    Some(format!("{} de agente", duration(t.agent_time_secs))),
+                )),
+            Measure::Tokens => row
+                .child(card(
+                    c,
+                    "card-input",
+                    "Tokens de entrada",
+                    compact(t.input_with_cache()),
+                    thousands(t.input_with_cache()),
+                    delta(t.input_with_cache(), prev.map(kuntur_usage::Totals::input_with_cache)),
+                    (vs, note),
+                    cached.map(|p| format!("{p} desde caché")),
+                ))
+                .child(card(
+                    c,
+                    "card-output",
+                    "Tokens de salida",
+                    compact(t.output),
+                    thousands(t.output),
+                    delta(t.output, prev.map(|p| p.output)),
+                    (vs, note),
+                    None,
+                ))
+                .child(card(
+                    c,
+                    "card-time",
+                    "Tiempo de agente",
+                    duration(t.agent_time_secs),
+                    "Suma de los intervalos entre turnos de hasta 5 min".into(),
+                    delta(t.agent_time_secs, prev.map(|p| p.agent_time_secs)),
+                    (vs, note),
+                    None,
+                )),
+        };
+        row.child(card(
+            c,
+            "card-turns",
+            "Turnos",
+            thousands(t.turns),
+            "Respuestas de los agentes".into(),
+            delta(t.turns, prev.map(|p| p.turns)),
+            (vs, note),
+            Some(format!(
+                "{} {}",
+                thousands(t.sessions),
+                if t.sessions == 1 { "sesión" } else { "sesiones" }
+            )),
+        ))
+    }
 
-        // Resumen en una línea (§10): agente más usado · agentes usados · sesiones.
-        let top_agent = s.agents.first().map_or("—", |a| a.agent.name());
-        let agents_used = s.agents.len();
-        let facts = format!(
-            "Agente más usado: {top_agent} · {agents_used} {} · {} {}",
-            if agents_used == 1 {
-                "agente usado"
-            } else {
-                "agentes usados"
-            },
-            thousands(t.sessions),
-            if t.sessions == 1 { "sesión" } else { "sesiones" },
-        );
-
+    fn render_usage_body(&self, s: &Summary, cx: &mut Context<Self>) -> AnyElement {
+        let pair = |left: Div, right: Div| {
+            h_flex()
+                .items_stretch()
+                .gap(px(12.))
+                .child(left.flex_1().min_w_0())
+                .child(right.flex_1().min_w_0())
+        };
         v_flex()
             .flex_shrink_0()
-            .gap(px(18.))
-            .child(cards)
-            .child(div().text_size(px(12.5)).text_color(c.muted).child(facts))
-            .child(self.render_chart(s, cx))
-            .child(
-                h_flex()
-                    .items_start()
-                    .gap(px(18.))
-                    .child(div().flex_1().min_w_0().child(self.render_heatmap(s)))
-                    .child(div().w(px(320.)).flex_shrink_0().child(self.render_agents(s))),
-            )
-            .child(
-                h_flex()
-                    .items_start()
-                    .gap(px(18.))
-                    .child(div().flex_1().min_w_0().child(self.render_models(s)))
-                    .child(div().flex_1().min_w_0().child(self.render_top_tasks(s, cx))),
-            )
+            .gap(px(12.))
+            .child(self.render_usage_cards(s))
+            .child(self.render_chart(s))
+            .child(pair(self.render_tokens_and_models(s), self.render_projects(s)))
+            .child(pair(self.render_heatmap(s), self.render_top_tasks(s, cx)))
             .into_any_element()
     }
 
-    fn render_chart(&self, s: &Summary, _cx: &mut Context<Self>) -> Div {
+    /// Una barra por hora o por día, apilada con el color de cada agente.
+    fn render_chart(&self, s: &Summary) -> Div {
         let c = &self.colors;
+        let measure = self.usage.measure;
         let (bucket, bars) = bars(s, self.usage.period);
-        let max = bars.iter().map(|b| b.input + b.output).max().unwrap_or(0).max(1);
+        let value = |b: &Bar| -> u64 { b.agents.iter().map(|a| measure.of(a.total, a.cost_micros)).sum() };
+        let max = bars.iter().map(value).max().unwrap_or(0).max(1);
         let step = bars.len().div_ceil(MAX_LABELS).max(1);
-        let gap = match bars.len() {
-            0..=31 => 4.,
-            32..=60 => 2.,
-            _ => 1.,
-        };
-        let (input_color, output_color, hover) = (c.accent, c.accent.opacity(0.4), c.hover);
-        let height = |v: u64| {
-            if v == 0 {
-                0.
-            } else {
-                (v as f32 / max as f32 * CHART_HEIGHT).max(1.)
+        let hover = c.hover;
+        let columns = bars.iter().enumerate().map(|(i, b)| {
+            let mut tip = format!("{} · {}", b.title, measure.text(value(b)));
+            for a in &b.agents {
+                let value = measure.text(measure.of(a.total, a.cost_micros));
+                tip.extend(["\n", a.agent.name(), " ", &value]);
             }
-        };
-        let columns: Vec<AnyElement> = bars
-            .iter()
-            .enumerate()
-            .map(|(i, b)| {
-                let tip: SharedString = format!(
-                    "{} · entrada {} · salida {}",
-                    b.title,
-                    thousands(b.input),
-                    thousands(b.output)
-                )
-                .into();
-                v_flex()
-                    .id(("usage-bar", i))
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .justify_end()
-                    .rounded_t(px(2.))
-                    .hover(move |st| st.bg(hover))
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(div().h(px(height(b.output))).rounded_t(px(2.)).bg(output_color))
-                    .child(div().h(px(height(b.input))).bg(input_color))
-                    .into_any_element()
-            })
-            .collect();
-        let labels: Vec<AnyElement> = bars
-            .iter()
-            .enumerate()
-            .map(|(i, b)| {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .whitespace_nowrap()
-                    .text_size(px(10.5))
-                    .text_color(c.muted)
-                    .when(i % step == 0, |this| this.child(b.label.clone()))
-                    .into_any_element()
-            })
-            .collect();
+            let tip = SharedString::from(tip);
+            // El primero va abajo; 2 px de aire entre agentes.
+            let parts = b.agents.iter().rev().filter_map(|a| {
+                let v = measure.of(a.total, a.cost_micros);
+                let h = (v as f32 / max as f32 * CHART_HEIGHT).max(1.);
+                (v > 0).then(|| div().h(px(h)).rounded(px(2.)).bg(agent_color(a.agent, c)))
+            });
+            v_flex()
+                .id(("usage-bar", i))
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .justify_end()
+                .gap(px(2.))
+                .rounded_t(px(3.))
+                .hover(move |st| st.bg(hover))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .children(parts)
+        });
+        let labels = bars.iter().enumerate().map(|(i, b)| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .whitespace_nowrap()
+                .text_size(px(10.5))
+                .text_color(c.muted)
+                .when(i % step == 0, |this| this.child(b.label.clone()))
+        });
+        let mut shown: Vec<AgentKind> = s.agents.iter().map(|a| a.agent).collect();
+        shown.sort_unstable();
         let legend = h_flex()
             .gap(px(14.))
             .text_size(px(11.5))
             .text_color(c.muted)
-            .child(swatch(input_color, "Entrada"))
-            .child(swatch(output_color, "Salida"));
-        section(c, bucket.title(), Some(legend.into_any_element()))
+            .children(shown.into_iter().map(|a| swatch(agent_color(a, c), a.name())));
+        let title = match measure {
+            Measure::Cost => bucket.cost_title(),
+            Measure::Tokens => bucket.title(),
+        };
+        section(c, title, Some(legend.into_any_element()))
             .child(
                 h_flex()
-                    .h(px(CHART_HEIGHT))
+                    // Aire para los 2 px entre los agentes de la barra más alta.
+                    .h(px(CHART_HEIGHT + 10.))
                     .items_end()
-                    .gap(px(gap))
-                    .border_b_1()
-                    .border_color(c.border)
+                    .gap(px(5.))
                     .children(columns),
             )
-            .child(h_flex().gap(px(gap)).children(labels))
+            .child(h_flex().gap(px(5.)).children(labels))
+    }
+
+    /// De qué son los tokens y, debajo, los modelos.
+    fn render_tokens_and_models(&self, s: &Summary) -> Div {
+        let c = &self.colors;
+        let sum = &s.totals;
+        let kinds = [
+            ("Entrada", sum.input, c.accent),
+            ("Caché leída", sum.cache_read, c.warn),
+            ("Caché escrita", sum.cache_write, c.ok),
+            ("Salida", sum.output, c.error),
+        ];
+        let total: u64 = kinds.iter().map(|k| k.1).sum();
+        let segments = kinds.iter().filter(|k| k.1 > 0).map(|&(_, v, color)| {
+            div()
+                .h_full()
+                .min_w(px(2.))
+                .rounded(px(2.))
+                .w(relative(v as f32 / total.max(1) as f32))
+                .bg(color)
+        });
+        let legend = kinds.iter().map(|&(name, v, color)| {
+            h_flex()
+                .gap(px(6.))
+                .items_center()
+                .child(div().size(px(7.)).rounded_full().bg(color))
+                .child(name)
+                .child(div().text_color(c.text).child(format!("{} %", share(v, total))))
+        });
+        let measure = self.usage.measure;
+        let mut models: Vec<_> = s
+            .models
+            .iter()
+            .map(|m| (m, measure.of(m.input + m.output, m.cost_micros.unwrap_or(0))))
+            .collect();
+        models.sort_by_key(|&(_, v)| std::cmp::Reverse(v));
+        let max = models.first().map_or(0, |m| m.1);
+        let rows = models.iter().take(MAX_ROWS).enumerate().map(|(i, &(m, v))| {
+            // Ajustes v0.2.1: los modelos servidos en la PC (LM Studio, Ollama…) cuestan cero.
+            let local = kuntur_usage::is_local_model(&m.model);
+            let text = if m.cost_micros.is_none() && measure == Measure::Cost {
+                "sin precio".to_string()
+            } else {
+                measure.text(v)
+            };
+            let tip = format!(
+                "{} · entrada {} · salida {} · {} turnos · {}",
+                m.model,
+                compact(m.input),
+                compact(m.output),
+                thousands(m.turns),
+                m.cost_micros.map_or_else(|| "sin precio".to_string(), usd)
+            );
+            let label = local.then(|| tag(t(T::UsageLocal), c));
+            bar_row(
+                c,
+                ("usage-model", i),
+                &m.model,
+                label,
+                (v, max),
+                text,
+                provider_color(m.provider, c),
+                tip,
+            )
+        });
+        let hidden = s.models.len().saturating_sub(MAX_ROWS);
+        section(c, "Tipos de token", None)
+            .child(h_flex().h(px(8.)).w_full().gap(px(2.)).children(segments))
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap(px(14.))
+                    .text_size(px(11.5))
+                    .text_color(c.muted)
+                    .children(legend),
+            )
+            .child(
+                div()
+                    .pt(px(4.))
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Modelos"),
+            )
+            .child(v_flex().gap(px(9.)).children(rows))
+            .when(hidden > 0, |this| this.child(more(c, hidden, "modelo", "modelos")))
+    }
+
+    fn render_projects(&self, s: &Summary) -> Div {
+        let c = &self.colors;
+        let measure = self.usage.measure;
+        let mut projects: Vec<_> = s
+            .projects
+            .iter()
+            .map(|p| (p, measure.of(p.total, p.cost_micros)))
+            .collect();
+        projects.sort_by_key(|&(_, v)| std::cmp::Reverse(v));
+        let max = projects.first().map_or(0, |p| p.1);
+        let rows = projects.iter().take(MAX_ROWS).enumerate().map(|(i, &(p, v))| {
+            let tip = format!("{} · {} · {} tokens", p.path, usd(p.cost_micros), thousands(p.total));
+            bar_row(
+                c,
+                ("usage-project", i),
+                folder_name(&p.path),
+                None,
+                (v, max),
+                measure.text(v),
+                c.accent,
+                tip,
+            )
+        });
+        let hidden = projects.len().saturating_sub(MAX_ROWS);
+        section(c, "Proyectos", None)
+            .when(projects.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(c.muted)
+                        .child("El historial no dice en qué carpeta se trabajó"),
+                )
+            })
+            .child(v_flex().gap(px(9.)).children(rows))
+            .when(hidden > 0, |this| this.child(more(c, hidden, "proyecto", "proyectos")))
     }
 
     fn render_heatmap(&self, s: &Summary) -> Div {
@@ -768,145 +957,6 @@ impl Workspace {
         section(c, "Cuándo trabajan", None)
             .child(v_flex().gap(px(3.)).children(rows))
             .child(axis)
-    }
-
-    fn render_agents(&self, s: &Summary) -> Div {
-        let c = &self.colors;
-        let total: u64 = s.agents.iter().map(|a| a.total).sum();
-        let track = c.hover;
-        let rows = s.agents.iter().map(|a| {
-            let (kind, tokens) = (a.agent, a.total);
-            let pct = share(tokens, total);
-            let money = if a.cost_micros > 0 {
-                format!(" · {}", usd(a.cost_micros))
-            } else {
-                String::new()
-            };
-            let color = agent_color(kind, c);
-            // Ajustes v0.2.1: su historial se conserva aunque ya no esté instalado; se marca. Mientras
-            // no llegó la primera lectura de instalados (lista vacía) no se marca nada.
-            let gone = !self.installed.is_empty() && !self.usage_installed(kind);
-            h_flex()
-                .gap(px(10.))
-                .items_center()
-                .child(self.usage_badge(kind, 22., 6.).when(gone, |b| b.opacity(0.45)))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(5.))
-                        .child(
-                            h_flex()
-                                .justify_between()
-                                .text_size(px(12.5))
-                                .child(
-                                    h_flex()
-                                        .gap(px(6.))
-                                        .items_center()
-                                        .child(div().text_color(c.text).child(kind.name()))
-                                        .when(gone, |this| this.child(tag(t(T::UsageNotInstalled), c))),
-                                )
-                                .child(
-                                    div()
-                                        .text_color(c.muted)
-                                        .child(format!("{}{money} · {pct} %", compact(tokens))),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .h(px(4.))
-                                .rounded(px(2.))
-                                .bg(track)
-                                .child(div().h_full().rounded(px(2.)).w(relative(pct as f32 / 100.)).bg(color)),
-                        ),
-                )
-        });
-        section(c, "Agentes", None).child(v_flex().gap(px(12.)).children(rows))
-    }
-
-    fn render_models(&self, s: &Summary) -> Div {
-        let c = &self.colors;
-        let by_provider = providers(&s.models);
-        let total: u64 = by_provider.iter().map(|p| p.1).sum();
-        let segments = by_provider.iter().map(|&(p, v)| {
-            div()
-                .h_full()
-                .w(relative(v as f32 / total.max(1) as f32))
-                .bg(provider_color(p, c))
-        });
-        let legend = by_provider.iter().map(|&(p, v)| {
-            h_flex()
-                .gap(px(6.))
-                .items_center()
-                .child(div().size(px(8.)).rounded_full().bg(provider_color(p, c)))
-                .child(format!("{p} {} %", share(v, total)))
-        });
-        let num = |text: String, width: f32| div().w(px(width)).flex_shrink_0().flex().justify_end().child(text);
-        let header = h_flex()
-            .text_size(px(11.5))
-            .text_color(c.muted)
-            .pb(px(4.))
-            .border_b_1()
-            .border_color(c.border)
-            .child(div().flex_1().child("Modelo"))
-            .child(num("Entrada".into(), 76.))
-            .child(num("Salida".into(), 76.))
-            .child(num("Turnos".into(), 60.))
-            .child(num("Costo".into(), 84.));
-        let rows = s.models.iter().take(MAX_MODELS).map(|m| {
-            // Ajustes v0.2.1: los modelos servidos en la PC (LM Studio, Ollama…) cuestan cero.
-            let local = kuntur_usage::is_local_model(&m.model);
-            h_flex()
-                .text_size(px(12.5))
-                .py(px(3.))
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(6.))
-                        .items_center()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .text_color(c.text)
-                                .child(m.model.clone()),
-                        )
-                        .when(local, |this| this.child(tag(t(T::UsageLocal), c))),
-                )
-                .child(num(compact(m.input), 76.).text_color(c.muted))
-                .child(num(compact(m.output), 76.).text_color(c.muted))
-                .child(num(thousands(m.turns), 60.).text_color(c.muted))
-                .child(num(m.cost_micros.map_or_else(|| "sin precio".to_string(), usd), 84.).text_color(c.muted))
-        });
-        let hidden = s.models.len().saturating_sub(MAX_MODELS);
-        section(c, "Modelos", None)
-            .child(
-                h_flex()
-                    .h(px(8.))
-                    .w_full()
-                    .rounded(px(4.))
-                    .overflow_hidden()
-                    .gap(px(2.))
-                    .children(segments),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap(px(14.))
-                    .text_size(px(11.5))
-                    .text_color(c.muted)
-                    .children(legend),
-            )
-            .child(v_flex().child(header).children(rows))
-            .when(hidden > 0, |this| {
-                this.child(div().text_size(px(11.5)).text_color(c.muted).child(format!(
-                    "y {hidden} {} más",
-                    if hidden == 1 { "modelo" } else { "modelos" }
-                )))
-            })
     }
 
     fn render_top_tasks(&self, s: &Summary, cx: &mut Context<Self>) -> Div {
@@ -983,6 +1033,106 @@ impl Workspace {
         });
         section(c, "Tareas que más tokens usaron", None).child(v_flex().children(rows))
     }
+}
+
+/// Grupo de opciones: una elegida, más clara.
+fn segments(c: &UiColors) -> Div {
+    h_flex()
+        .flex_shrink_0()
+        .p(px(3.))
+        .gap(px(2.))
+        .rounded(px(9.))
+        .bg(segmented_colors(c).0)
+        .border_1()
+        .border_color(c.border)
+}
+
+fn segment(c: &UiColors, id: String, on: bool) -> Stateful<Div> {
+    let (hover, picked) = (c.hover, segmented_colors(c).1);
+    h_flex()
+        .id(SharedString::from(id))
+        .h(px(26.))
+        .px(px(11.))
+        .items_center()
+        .rounded(px(6.))
+        .cursor_pointer()
+        .text_size(px(12.))
+        .map(|d| {
+            if on {
+                d.bg(picked).text_color(c.text).font_weight(FontWeight::MEDIUM)
+            } else {
+                d.text_color(c.muted).hover(move |s| s.bg(hover))
+            }
+        })
+}
+
+/// Costo por hora de agente, en micro-dólares; `None` con menos de un minuto.
+fn per_hour(cost_micros: u64, secs: u64) -> Option<u64> {
+    (secs >= 60).then(|| cost_micros.saturating_mul(3_600) / secs)
+}
+
+/// "y 3 modelos más".
+fn more(c: &UiColors, n: usize, one: &str, many: &str) -> Div {
+    div()
+        .text_size(px(11.5))
+        .text_color(c.muted)
+        .child(format!("y {n} {} más", if n == 1 { one } else { many }))
+}
+
+/// Nombre, barra respecto de la mayor y valor.
+#[expect(clippy::too_many_arguments, reason = "una fila con todos sus datos")]
+fn bar_row(
+    c: &UiColors,
+    id: (&'static str, usize),
+    name: &str,
+    label: Option<Div>,
+    (value, max): (u64, u64),
+    text: String,
+    color: Hsla,
+    tip: String,
+) -> Stateful<Div> {
+    let tip = SharedString::from(tip);
+    h_flex()
+        .id(id)
+        .gap(px(12.))
+        .items_center()
+        .text_size(px(12.5))
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(
+            h_flex()
+                .w(relative(0.3))
+                .flex_shrink_0()
+                .min_w_0()
+                .gap(px(6.))
+                .items_center()
+                .child(
+                    div()
+                        .min_w_0()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(name.to_string()),
+                )
+                .children(label),
+        )
+        .child(
+            div().flex_1().h(px(4.)).rounded_full().bg(c.text.opacity(0.1)).child(
+                div()
+                    .h_full()
+                    .rounded_full()
+                    .w(relative(value as f32 / max.max(1) as f32))
+                    .bg(color),
+            ),
+        )
+        .child(
+            div()
+                .w(px(84.))
+                .flex_shrink_0()
+                .flex()
+                .justify_end()
+                .whitespace_nowrap()
+                .child(text),
+        )
 }
 
 /// Recuadro de una sección: título (y algo a la derecha, como una leyenda) y su contenido.
@@ -1075,8 +1225,14 @@ fn swatch(color: Hsla, label: &'static str) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     // Sin `super::*`: GPUI exporta su propio `test`, que taparía el de Rust.
-    use super::resume_args;
+    use super::{per_hour, resume_args};
     use kuntur_usage::AgentKind;
+
+    #[test]
+    fn costo_por_hora_de_agente() {
+        assert_eq!(per_hour(3_000_000, 7_200), Some(1_500_000));
+        assert_eq!(per_hour(3_000_000, 30), None, "muy poco tiempo para decirlo");
+    }
 
     #[test]
     fn reanudar_cada_agente() {

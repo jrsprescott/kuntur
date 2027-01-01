@@ -130,6 +130,24 @@ impl PriceTable {
         Some(micros.round() as u64)
     }
 
+    /// Lo que ahorró la caché en micro-dólares: lo leído de ella, a la diferencia entre el precio de
+    /// la entrada normal y el suyo. Los modelos sin precio (o sin precio de caché) no cuentan.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "suma positiva redondeada a micro-dólares: f64 → entero con `as` satura"
+    )]
+    pub fn cache_savings<'a>(&self, records: impl IntoIterator<Item = &'a UsageRecord>) -> u64 {
+        records
+            .into_iter()
+            .filter_map(|r| {
+                let p = self.find(&r.model).filter(|p| p.cache_read > 0.0)?;
+                Some(r.cache_read as f64 * (p.input - p.cache_read).max(0.0))
+            })
+            .sum::<f64>()
+            .round() as u64
+    }
+
     /// Pone el costo estimado a los registros sin costo; el real (de la fuente) no se toca.
     pub fn apply(&self, records: &mut [UsageRecord]) {
         for r in records {
@@ -233,6 +251,18 @@ mod tests {
         // Sin precios de caché en la tabla: cuentan cero.
         assert_eq!(t.estimate(&rec("gpt-x", 1_000_000, 0, 5_000, 0)), Some(1_000_000));
         assert_eq!(t.estimate(&rec("sin-precio", 1, 1, 1, 1)), None);
+    }
+
+    #[test]
+    fn ahorro_de_la_cache() {
+        let t = PriceTable::parse(TABLA).unwrap();
+        // 10 000 × (3 − 0,30) = 27 000; sin precio de caché o sin precio no suman.
+        let records = [
+            rec("demo-grande", 1_000, 200, 10_000, 400),
+            rec("gpt-x", 0, 0, 5_000, 0),
+            rec("sin-precio", 1, 1, 9_000, 1),
+        ];
+        assert_eq!(t.cache_savings(&records), 27_000);
     }
 
     #[test]

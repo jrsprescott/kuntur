@@ -93,7 +93,7 @@ The signing pipeline is ready for when a certificate is available; see [CODE_SIG
 (signing and privacy policy).
 
 Requirements: Windows 11 x64 (tested; Windows 10 1809+ should work, since it has ConPTY), a GPU with DirectX 11/12. No fonts to install: Kuntur
-ships its own (JetBrains Mono, Cascadia Mono, Fira Code, Hack, IBM Plex Mono, Geist Mono, Inter and IBM Plex Sans; see
+ships its own (JetBrains Mono, Cascadia Mono, Fira Code, Hack, IBM Plex Mono, Geist, Geist Mono, Inter and IBM Plex Sans; see
 [`assets/fonts`](assets/fonts)), so it looks the same on Windows Server or a bare Windows 10. The PDF/HTML preview uses the WebView2 runtime that comes with Windows.
 
 ## Build from source

@@ -5,6 +5,36 @@ uses [Semantic Versioning](https://semver.org/). Development happened in phases 
 
 ## [Unreleased]
 
+## [0.9.0] — Vidrio, sesiones divididas y agentes más claros
+
+### Added
+- **Split sessions:** up to four sessions visible at once. Drag a tab to an edge of the terminal (the side where it will
+  land is painted), or right-click it → "Ver al lado". Sessions in a split share one tab; each has its own title with
+  its agent's state, a button to maximize it and one to take it out (the session stays open). The Files panel follows
+  the focused one, and the layout is restored (`divisiones`).
+- **Glass window background** (Settings → Appearance): Windows 11's acrylic, with a transparency slider limited so text
+  stays readable in every theme. Like in Windows Terminal, it turns solid while the window is not focused.
+- **Four tab styles** (glow, capsule, joined to the panel, agent color), **interface and terminal font pairs** (Geist is
+  now included) and **agent usage at the top or at the bottom**, all in Settings → Appearance. Defaults do not change.
+- **"Agents at work":** a card in the left panel opens a page with every running agent: its last steps, the full command
+  it wants to run with Allow / Deny, context used, time and cost, and its subagents.
+- **Notifications** (Settings → Notifications): quiet hours, a monthly spending alert at 80% and 100% (it never stops an
+  agent), allowing or denying a permission from the Windows notification when the whole command fits in it, and keeping
+  the PC awake while an agent works (the screen still turns off).
+
+### Changed
+- **Tabs are named after the chat** of their agent, or the folder when there is none, instead of "PowerShell"; resuming a
+  chat brings its name back. A name you set yourself always wins. Tabs show the agent's own icon.
+- **Agents list:** each row says what the agent was asked and, in words, what it is doing and where. Model, full command
+  and cache moved to the tooltip; context only appears when it is almost full.
+- **Agent usage page:** cost or tokens, filter by agent, savings from the prompt cache, cost per active hour, chart
+  stacked by agent, and cost by model and project.
+- **Start screen:** write a task, choose agent and folder and press Enter; below, quick actions and your latest chats.
+
+### Fixed
+- Mica and Mica Alt were hidden by an opaque background since 0.8.0.
+- Some icons were blank (templates, mark as done, mark as unread, among others).
+
 ## [0.8.0] — Bases de datos, nueva distribución de paneles y uso de agentes
 
 ### Added

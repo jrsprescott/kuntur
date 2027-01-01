@@ -15,8 +15,8 @@ pub mod store;
 pub mod synthetic;
 
 pub use aggregate::{
-    AgentShare, AgentToday, ModelRow, Summary, TaskRow, Totals, pct_change, provider_of, summarize, today_by_agent,
-    today_start, window_start,
+    AgentShare, AgentToday, ModelRow, ProjectRow, Summary, TaskRow, Totals, pct_change, provider_of, summarize,
+    summarize_agent, today_by_agent, today_start, window_start,
 };
 pub use limits_log::{LimitsLog, WEEK_SECS};
 pub use model::{AgentKind, Cost, Period, UsageRecord, WINDOW_DAYS};

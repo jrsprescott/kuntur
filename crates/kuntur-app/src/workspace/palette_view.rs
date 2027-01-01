@@ -50,7 +50,7 @@ fn action_icon(action: PaletteAction) -> IconName {
         A::Usage | A::ExportUsage | A::EditPrices => IconName::ChartColumn,
         A::Audit | A::ExportAudit => IconName::ScrollText,
         A::RefreshAgents | A::LocalAiRefresh => IconName::RefreshCw,
-        A::LaunchAgent(_) | A::LaunchInWorktree(_) | A::InstallClaudeHooks => IconName::Bot,
+        A::LaunchAgent(_) | A::LaunchInWorktree(_) | A::InstallClaudeHooks | A::Working => IconName::Bot,
         A::SendSelectionToDock | A::SendSuggestion | A::SendLastOutputToAgent => IconName::ArrowRight,
         A::FindInOutput => IconName::Search,
         A::CopyLastOutput => IconName::Copy,

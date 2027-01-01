@@ -178,6 +178,9 @@ impl Workspace {
             return;
         };
         self.dismiss_welcome(id, cx);
+        if let Some(chat) = offer.chat.as_deref().filter(|_| offer.agent == "claude") {
+            self.note_resumed_chat(id, chat, cx);
+        }
         // Mientras no se sabe qué hay instalado (primeros segundos), se intenta igual.
         let installed = self.installed.is_empty() || self.installed.contains(&offer.agent);
         let Some(mut def) = self.catalog.get(&offer.agent).cloned().filter(|_| installed) else {
@@ -230,7 +233,7 @@ impl Workspace {
 
     /// Prueba de humo: ofertas SINTÉTICAS en las primeras sesiones (Claude Code con chat de hace 2 h,
     /// Codex de ayer) y la bienvenida abierta en todas. Nunca usa datos reales y no guarda nada.
-    pub(super) fn smoke_resume(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn smoke_resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::env::var_os("KUNTUR_SMOKE_RESUME").is_none() {
             return;
         }
@@ -259,7 +262,7 @@ impl Workspace {
             self.resume.pending.insert(*id, offer);
         }
         for id in ids {
-            self.open_welcome(id, cx);
+            self.open_welcome(id, window, cx);
         }
     }
 

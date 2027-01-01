@@ -1,0 +1,29 @@
+{"pane": "#1", "kind": "session_start", "agent": "claude", "chat": "muestra-1"}
+{"pane": "#1", "kind": "prompt", "agent": "claude", "chat": "muestra-1", "prompt": "Corrige el total con descuento en la factura"}
+{"pane": "#1", "kind": "pre_tool", "agent": "claude", "tool": "Read", "detail": "src/pago.rs"}
+{"pane": "#1", "kind": "post_tool", "agent": "claude", "tool": "Read", "detail": "src/pago.rs"}
+{"pane": "#1", "kind": "pre_tool", "agent": "claude", "tool": "Edit", "detail": "src/pago.rs"}
+{"pane": "#1", "kind": "post_tool", "agent": "claude", "tool": "Edit", "detail": "src/pago.rs"}
+{"pane": "#1", "kind": "pre_tool", "agent": "claude", "tool": "Bash", "detail": "cargo test pago", "note": "Corre las pruebas de pago"}
+{"pane": "#1", "kind": "status_line", "agent": "claude", "model": "Opus 5.6", "context_pct": 63.0, "cost_usd": 0.42, "limits": {"five_hour_pct": 42.0, "seven_day_pct": 18.0}}
+{"pane": "#2", "kind": "session_start", "agent": "claude", "chat": "muestra-2"}
+{"pane": "#2", "kind": "prompt", "agent": "claude", "chat": "muestra-2", "prompt": "Agrega el pago con tarjeta"}
+{"pane": "#2", "kind": "pre_tool", "agent": "claude", "tool": "Bash", "detail": "npm install stripe"}
+{"pane": "#2", "kind": "permission", "agent": "claude", "tool": "Bash", "detail": "npm install stripe @stripe/stripe-js …", "command": "npm install stripe @stripe/stripe-js --save-exact && npm run build -- --mode production && npm test -- --run carrito"}
+{"pane": "#2", "kind": "status_line", "agent": "claude", "model": "Sonnet 5.6", "context_pct": 84.0, "cost_usd": 0.17}
+{"pane": "#3", "kind": "session_start", "agent": "claude", "chat": "muestra-3"}
+{"pane": "#3", "kind": "prompt", "agent": "claude", "chat": "muestra-3", "prompt": "Reporte mensual en PDF"}
+{"pane": "#3", "kind": "pre_tool", "agent": "claude", "tool": "Write", "detail": "reporte.pdf"}
+{"pane": "#3", "kind": "post_tool", "agent": "claude", "tool": "Write", "detail": "reporte.pdf"}
+{"pane": "#3", "kind": "stop", "agent": "claude", "message": "El reporte quedó en salida/reporte.pdf, con 12 páginas."}
+{"pane": "#3", "kind": "status_line", "agent": "claude", "model": "Opus 5.6", "context_pct": 22.0, "cost_usd": 0.09}
+{"pane": "#4", "kind": "session_start", "agent": "claude", "chat": "muestra-4"}
+{"pane": "#4", "kind": "prompt", "agent": "claude", "chat": "muestra-4", "prompt": "Migra la tabla de pedidos a la base nueva"}
+{"pane": "#4", "kind": "subagent_start", "agent": "claude", "agent_id": "a0", "agent_type": "Explore"}
+{"pane": "#4", "kind": "pre_tool", "agent": "claude", "agent_id": "a0", "agent_type": "Explore", "tool": "Grep", "detail": "\"INSERT INTO pedidos\""}
+{"pane": "#4", "kind": "subagent_start", "agent": "claude", "agent_id": "a1", "agent_type": "Plan"}
+{"pane": "#4", "kind": "pre_tool", "agent": "claude", "agent_id": "a1", "agent_type": "Plan", "tool": "Read", "detail": "esquema.sql"}
+{"pane": "#4", "kind": "subagent_start", "agent": "claude", "agent_id": "a2", "agent_type": "general-purpose"}
+{"pane": "#4", "kind": "pre_tool", "agent": "claude", "agent_id": "a2", "agent_type": "general-purpose", "tool": "Bash", "detail": "cargo test migracion"}
+{"pane": "#4", "kind": "subagent_stop", "agent": "claude", "agent_id": "a1", "agent_type": "Plan"}
+{"pane": "#4", "kind": "status_line", "agent": "claude", "model": "Opus 5.6", "context_pct": 48.0, "cost_usd": 0.36}
