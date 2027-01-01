@@ -4,7 +4,9 @@
 
 mod agent_icons;
 mod agent_resume;
+mod agent_steps;
 mod agent_teams;
+mod agent_words;
 mod agents_panel;
 mod clipboard_image;
 mod close_guard;
@@ -28,6 +30,7 @@ mod i18n;
 mod idle;
 mod image_paste;
 mod inbox;
+mod keep_awake;
 mod keynav;
 mod limit_alerts;
 mod marquee;
@@ -39,6 +42,7 @@ mod motion;
 mod notify;
 mod num;
 mod palette_actions;
+mod project_tasks;
 mod prompt_editor;
 mod recent_tabs;
 mod sandbox;
@@ -47,6 +51,7 @@ mod session_note;
 mod sessions;
 mod shortcut_sheet;
 mod sidebar;
+mod split;
 mod system_theme;
 mod taskbar;
 mod templates;
@@ -74,6 +79,13 @@ gpui_kit::assets::icon_assets!(
         Command,
         ChartColumn,
         ScrollText,
+        Play,
+        Hammer,
+        FlaskConical,
+        WandSparkles,
+        Undo2,
+        Redo2,
+        Columns3,
         Server,
         Pencil,
         Trash,
@@ -139,7 +151,17 @@ gpui_kit::assets::icon_assets!(
         Eye,
         EyeOff,
         // 0.7.0: vista de tabla (CSV / .env).
-        Sheet
+        Sheet,
+        // 0.9.0
+        ArrowUpRight,
+        CheckCheck,
+        ClipboardPaste,
+        Clock,
+        Columns2,
+        LayoutTemplate,
+        Mail,
+        Maximize2,
+        Minimize2
     ]
 );
 
@@ -249,9 +271,70 @@ fn main() {
         let opening = gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| Workspace::new(window, cx, settings, config))
         });
-        cx.spawn(async move |_| {
-            opening.await.expect("no se pudo abrir la ventana");
+        cx.spawn(async move |cx| {
+            let (window, _) = opening.await.expect("no se pudo abrir la ventana");
+            // El kit pinta su propio fondo opaco detrás de todo: taparía Mica y el vidrio. El fondo lo
+            // pone Kuntur (`UiColors::window`).
+            let _ = window.update(cx, |root, _, cx| {
+                if let Ok(root) = root.downcast::<gpui_kit::base::Root>() {
+                    root.update(cx, |root, cx| {
+                        root.style().background = Some(transparent_black().into());
+                        cx.notify();
+                    });
+                }
+            });
         })
         .detach();
     });
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use gpui_kit::AssetSource as _;
+
+    /// `LayoutTemplate` → `layout-template`, `ALargeSmall` → `a-large-small`, `Columns2` → `columns-2`.
+    fn kebab(name: &str) -> String {
+        let mut out = String::new();
+        for c in name.chars() {
+            if !out.is_empty() && (c.is_ascii_uppercase() || c.is_ascii_digit()) {
+                out.push('-');
+            }
+            out.push(c.to_ascii_lowercase());
+        }
+        out
+    }
+
+    fn sources(dir: &std::path::Path, out: &mut String) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push_str(&std::fs::read_to_string(path).unwrap());
+            }
+        }
+    }
+
+    /// Un ícono que no viene en los recursos se ve en blanco, sin ningún error: aquí se busca cada
+    /// `IconName::…` escrito en la aplicación.
+    #[test]
+    fn todos_los_iconos_usados_vienen_en_la_app() {
+        let mut code = String::new();
+        sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut code);
+        let names: std::collections::BTreeSet<&str> = code
+            .split("IconName::")
+            .skip(1)
+            .filter_map(|rest| rest.split(|c: char| !c.is_ascii_alphanumeric()).next())
+            .filter(|n| n.starts_with(|c: char| c.is_ascii_uppercase()))
+            .collect();
+        assert!(names.len() > 30, "se encontraron {}", names.len());
+        let missing: Vec<&str> = names
+            .into_iter()
+            .filter(|n| {
+                let path = format!("icons/{}.svg", kebab(n));
+                !matches!(super::KunturAssets.load(&path), Ok(Some(_)))
+            })
+            .collect();
+        assert!(missing.is_empty(), "faltan en `ExtraIcons`: {missing:?}");
+    }
 }

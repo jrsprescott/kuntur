@@ -4,9 +4,11 @@
 //! - Modo oscuro o claro del marco según el tema: Mica se tiñe oscura en Blue/Dark y clara en White.
 //! - Borde de la ventana del color de acento del tema.
 //!
-//! Mica existe desde Windows 11 22H2 (build 22621): antes la ventana queda opaca ([`effective`]); si
-//! no, se vería el escritorio sin desenfoque. (El acrílico de GPUI no lleva tinte: con un escritorio
-//! claro el tema Blue no llega al contraste mínimo ni con el degradado al 90 %, así que no se ofrece.)
+//! - **Vidrio** (0.9.0): el acrílico nativo de Windows 11, el escritorio desenfocado y teñido con el
+//!   modo del marco. Cuánto se ve lo elige el usuario ([`glass_alpha`]).
+//!
+//! Los tres existen desde Windows 11 22H2 (build 22621): antes la ventana queda opaca
+//! ([`effective`]); si no, se vería el escritorio sin desenfoque.
 
 use gpui_kit::{Window, WindowBackgroundAppearance};
 use kuntur_config::WindowEffect;
@@ -23,10 +25,21 @@ pub fn effective(effect: WindowEffect, build: Option<u32>) -> WindowEffect {
     }
 }
 
+/// Opacidad del degradado con el vidrio al 100 % de transparencia: lo menos que pasa la prueba de
+/// contraste en todos los temas.
+pub const GLASS_MIN_ALPHA: f32 = 0.79;
+
+/// Opacidad del degradado con el vidrio a `glass` (0–100) de transparencia.
+pub fn glass_alpha(glass: u8) -> f32 {
+    1.0 - f32::from(glass.min(100)) / 100.0 * (1.0 - GLASS_MIN_ALPHA)
+}
+
 /// Opacidad del degradado del tema: lo justo para que el efecto se note sin perder contraste.
-pub fn window_alpha(effect: WindowEffect) -> f32 {
+/// `glass`: transparencia elegida para el vidrio (0–100).
+pub fn window_alpha(effect: WindowEffect, glass: u8) -> f32 {
     match effect {
         WindowEffect::None => 1.0,
+        WindowEffect::Acrylic => glass_alpha(glass),
         // La prueba de contraste pasa hasta el 60 %; 75 % deja margen.
         WindowEffect::Mica | WindowEffect::MicaAlt => 0.75,
     }
@@ -37,6 +50,7 @@ fn appearance(effect: WindowEffect) -> WindowBackgroundAppearance {
         WindowEffect::None => WindowBackgroundAppearance::Opaque,
         WindowEffect::Mica => WindowBackgroundAppearance::MicaBackdrop,
         WindowEffect::MicaAlt => WindowBackgroundAppearance::MicaAltBackdrop,
+        WindowEffect::Acrylic => WindowBackgroundAppearance::Blurred,
     }
 }
 
@@ -135,9 +149,9 @@ mod tests {
 
     #[test]
     fn el_degradado_solo_es_translucido_con_efecto() {
-        assert!((window_alpha(WindowEffect::None) - 1.0).abs() < f32::EPSILON);
+        assert!((window_alpha(WindowEffect::None, 60) - 1.0).abs() < f32::EPSILON);
         for effect in [WindowEffect::Mica, WindowEffect::MicaAlt] {
-            let a = window_alpha(effect);
+            let a = window_alpha(effect, 60);
             assert!(a > 0.6 && a < 1.0, "{effect:?}: {a}");
         }
         assert_eq!(appearance(WindowEffect::None), WindowBackgroundAppearance::Opaque);
@@ -146,6 +160,19 @@ mod tests {
             appearance(WindowEffect::MicaAlt),
             WindowBackgroundAppearance::MicaAltBackdrop
         );
+    }
+
+    #[test]
+    fn la_transparencia_del_vidrio_va_de_opaco_al_minimo() {
+        assert!((glass_alpha(0) - 1.0).abs() < f32::EPSILON);
+        assert!((glass_alpha(100) - GLASS_MIN_ALPHA).abs() < 1e-6);
+        assert!(glass_alpha(30) > glass_alpha(60));
+        assert!(
+            (glass_alpha(255) - GLASS_MIN_ALPHA).abs() < 1e-6,
+            "fuera de rango, al extremo"
+        );
+        assert_eq!(effective(WindowEffect::Acrylic, Some(22_000)), WindowEffect::None);
+        assert_eq!(appearance(WindowEffect::Acrylic), WindowBackgroundAppearance::Blurred);
     }
 
     #[test]

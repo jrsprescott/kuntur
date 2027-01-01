@@ -87,6 +87,8 @@ mod tests {
         AgentRow {
             session_id: 1,
             session_name: "web".into(),
+            task: None,
+            folder: None,
             docked: false,
             agent: "claude".into(),
             name: "Claude Code".into(),

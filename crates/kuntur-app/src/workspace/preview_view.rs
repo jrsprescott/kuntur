@@ -178,6 +178,8 @@ enum TabSource {
     },
     /// Cambios de un worktree contra su rama base (Fase 2, mejora 10).
     Changes(crate::worktree_flow::WtInfo),
+    /// Lo que cambió un paso de un agente (0.10.0).
+    Step(Arc<crate::agent_steps::Step>),
 }
 
 struct PreviewTab {
@@ -229,7 +231,7 @@ impl PreviewTab {
     fn file(&self) -> Option<&Path> {
         match &self.source {
             TabSource::File(path) => Some(path),
-            TabSource::Page { .. } | TabSource::Changes(_) => None,
+            TabSource::Page { .. } | TabSource::Changes(_) | TabSource::Step(_) => None,
         }
     }
 
@@ -238,6 +240,7 @@ impl PreviewTab {
         match &self.source {
             TabSource::File(path) => Some(path.clone()),
             TabSource::Changes(wt) => Some(wt.path.clone()),
+            TabSource::Step(step) => Some(step.root.clone()),
             TabSource::Page { .. } => None,
         }
     }
@@ -247,7 +250,7 @@ impl PreviewTab {
         match &self.source {
             TabSource::Page { url, .. } => Some(url.clone()),
             TabSource::File(_) => self.web_file.as_deref().map(kuntur_preview::file_url),
-            TabSource::Changes(_) => None,
+            TabSource::Changes(_) | TabSource::Step(_) => None,
         }
     }
 
@@ -263,6 +266,7 @@ impl PreviewTab {
                 .clone()
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| kuntur_preview::page_label(url)),
+            TabSource::Step(step) => step.title.clone(),
             TabSource::Changes(wt) => format!(
                 "{} {}",
                 crate::i18n::t(crate::i18n::T::WtChangesTab),
@@ -277,6 +281,7 @@ impl PreviewTab {
             TabSource::File(path) => path.display().to_string(),
             TabSource::Page { url, .. } => url.clone(),
             TabSource::Changes(wt) => format!("{} · {}", wt.path.display(), wt.branch),
+            TabSource::Step(step) => format!("{} · {}", step.root.display(), step.title),
         }
     }
 }
@@ -895,20 +900,40 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let existing = self
-            .preview
-            .tabs
-            .iter()
-            .position(|t| matches!(&t.source, TabSource::Changes(w) if w.path == wt.path));
+        let same = |t: &PreviewTab| matches!(&t.source, TabSource::Changes(w) if w.path == wt.path);
+        let existing = self.preview.tabs.iter().position(same);
+        self.open_diff_tab(existing, TabSource::Changes(wt), window, cx);
+    }
+
+    /// Abre la pestaña con lo que cambió un paso de un agente.
+    pub(super) fn open_step_diff(
+        &mut self,
+        step: Arc<crate::agent_steps::Step>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let same = |t: &PreviewTab| matches!(&t.source, TabSource::Step(s) if s.id == step.id);
+        let existing = self.preview.tabs.iter().position(same);
+        self.open_diff_tab(existing, TabSource::Step(step), window, cx);
+    }
+
+    /// Muestra un diff de varios archivos en la pestaña `existing` o en una nueva.
+    fn open_diff_tab(
+        &mut self,
+        existing: Option<usize>,
+        source: TabSource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let id = if let Some(i) = existing {
             self.preview.active = i;
-            self.preview.tabs[i].source = TabSource::Changes(wt);
+            self.preview.tabs[i].source = source;
             self.preview.tabs[i].id
         } else {
             self.preview.next_id += 1;
             let id = self.preview.next_id;
             self.preview.tabs.push(PreviewTab {
-                source: TabSource::Changes(wt),
+                source,
                 kind: FileKind::Text,
                 state: TabState::Loading,
                 id,
@@ -940,12 +965,17 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `git diff` del worktree contra su base, en segundo plano.
-    fn compute_changes(id: u64, wt: crate::worktree_flow::WtInfo, window: &mut Window, cx: &mut Context<Self>) {
+    /// Calcula un diff de varios archivos en segundo plano.
+    fn compute_changes(
+        id: u64,
+        read: impl FnOnce() -> Result<String, String> + Send + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { crate::worktree_flow::branch_diff(&wt).map(|out| parse_unified(&out)) })
+                .spawn(async move { read().map(|out| parse_unified(&out)) })
                 .await;
             let _ = this.update_in(cx, |w, window, cx| {
                 let Some(i) = w.tab_index(id) else {
@@ -1011,7 +1041,12 @@ impl Workspace {
         let tab = &self.preview.tabs[i];
         if let TabSource::Changes(wt) = &tab.source {
             let wt = wt.clone();
-            Self::compute_changes(id, wt, window, cx);
+            Self::compute_changes(id, move || crate::worktree_flow::branch_diff(&wt), window, cx);
+            return;
+        }
+        if let TabSource::Step(step) = &tab.source {
+            let step = Arc::clone(step);
+            Self::compute_changes(id, move || Self::step_diff(&step), window, cx);
             return;
         }
         let Some(path) = tab.file().map(Path::to_path_buf) else {
@@ -1340,7 +1375,7 @@ impl Workspace {
                 (style.icon, color)
             }
             TabSource::Page { .. } => (IconName::Globe, self.colors.accent),
-            TabSource::Changes(_) => (IconName::GitCompare, self.colors.accent),
+            TabSource::Changes(_) | TabSource::Step(_) => (IconName::GitCompare, self.colors.accent),
         }
     }
 
@@ -1464,7 +1499,16 @@ impl Workspace {
         let path = match &tab.source {
             TabSource::File(path) => path.clone(),
             TabSource::Page { url, .. } => return self.render_page_toolbar(url, cx),
-            TabSource::Changes(wt) => return self.render_changes_toolbar(wt, tab.id, cx),
+            TabSource::Changes(wt) => {
+                let base = wt.base.as_deref().unwrap_or("?");
+                let place = kuntur_files::display_path(&wt.path, self.home.as_deref());
+                let shown = format!("{} → {base}  ·  {place}", wt.branch);
+                return self.render_changes_toolbar(shown, wt.path.clone(), tab.id, cx);
+            }
+            TabSource::Step(step) => {
+                let shown = format!("{}  ·  {}", step.title, crate::i18n::t(crate::i18n::T::StepOnly));
+                return self.render_changes_toolbar(shown, step.root.clone(), tab.id, cx);
+            }
         };
         // 0.7.0: la copia de un archivo remoto se muestra con su ruta del servidor.
         let shown = self
@@ -1543,15 +1587,8 @@ impl Workspace {
     }
 
     /// Barra de los cambios de un worktree: rama → base, recalcular, abrir la carpeta y cerrar.
-    fn render_changes_toolbar(&self, wt: &crate::worktree_flow::WtInfo, id: u64, cx: &mut Context<Self>) -> AnyElement {
+    fn render_changes_toolbar(&self, shown: String, folder: PathBuf, id: u64, cx: &mut Context<Self>) -> AnyElement {
         let c = self.colors.clone();
-        let shown = format!(
-            "{} → {}  ·  {}",
-            wt.branch,
-            wt.base.as_deref().unwrap_or("?"),
-            kuntur_files::display_path(&wt.path, self.home.as_deref())
-        );
-        let folder = wt.path.clone();
         h_flex()
             .h(px(TOOLBAR))
             .flex_shrink_0()
@@ -1674,14 +1711,15 @@ impl Workspace {
                 .child(text)
                 .into_any_element()
         };
-        if let TabSource::Changes(wt) = &tab.source {
+        if let TabSource::Changes(_) | TabSource::Step(_) = &tab.source {
+            let base = match &tab.source {
+                TabSource::Changes(wt) => wt.base.as_deref().unwrap_or("la rama base"),
+                _ => "la foto anterior",
+            };
             return match (&tab.diff, &tab.state) {
                 (None, TabState::Error(e)) => message(e.clone(), &c),
                 (None, _) => message("Calculando cambios…".into(), &c),
-                (Some(d), _) if d.source.is_none() => message(
-                    format!("Sin cambios contra {}.", wt.base.as_deref().unwrap_or("la rama base")),
-                    &c,
-                ),
+                (Some(d), _) if d.source.is_none() => message(format!("Sin cambios contra {base}."), &c),
                 (Some(d), _) => self.render_diff(tab, d, &c, cx),
             };
         }
@@ -1855,6 +1893,7 @@ impl Workspace {
             Some(DiffSource::Git) => "git diff (contra HEAD)".to_string(),
             Some(DiffSource::Branch) => match &tab.source {
                 TabSource::Changes(wt) => format!("git diff contra {}", wt.base.as_deref().unwrap_or("?")),
+                TabSource::Step(_) => crate::i18n::t(crate::i18n::T::StepOnly).to_string(),
                 _ => "git diff".to_string(),
             },
             _ => "contra la versión anterior que se vio".to_string(),

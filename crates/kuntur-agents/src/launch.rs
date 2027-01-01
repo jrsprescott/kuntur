@@ -58,6 +58,27 @@ pub fn launch_line(command: &str, args: &[String], shell: ShellFlavor) -> String
     parts.join(" ")
 }
 
+/// Argumentos para abrir el agente `id` con un encargo ya escrito, o `None` si no se sabe cómo. El
+/// texto queda en una línea, sin guiones al comienzo (no es una opción) y con las comillas dobles
+/// como tipográficas: Windows `PowerShell` 5 las pierde al pasarlas a un programa.
+pub fn prompt_args(id: &str, prompt: &str) -> Option<Vec<String>> {
+    let text = prompt
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('"', "”");
+    let text = text.trim_start_matches(['-', ' ']).to_string();
+    if text.is_empty() {
+        return None;
+    }
+    match id {
+        "claude" | "codex" | "droid" => Some(vec![text]),
+        "gemini" | "qwen" | "copilot" => Some(vec!["-i".into(), text]),
+        "opencode" => Some(vec!["--prompt".into(), text]),
+        _ => None,
+    }
+}
+
 fn is_plain(text: &str, extra: &str) -> bool {
     !text.is_empty()
         && text
@@ -74,7 +95,19 @@ fn quote(text: &str, shell: ShellFlavor) -> String {
     match shell {
         ShellFlavor::PowerShell if is_plain(text, "=") => text.to_string(),
         // Entre comillas simples PowerShell no expande nada; la comilla simple se duplica.
-        ShellFlavor::PowerShell => format!("'{}'", text.replace('\'', "''")),
+        // También las tipográficas: PowerShell las toma por comillas simples.
+        ShellFlavor::PowerShell => {
+            let mut out = String::with_capacity(text.len() + 2);
+            out.push('\'');
+            for c in text.chars() {
+                out.push(c);
+                if matches!(c, '\'' | '‘' | '’' | '‚' | '‛') {
+                    out.push(c);
+                }
+            }
+            out.push('\'');
+            out
+        }
         ShellFlavor::Cmd if is_plain(text, "+@") => text.to_string(),
         // cmd no tiene escape para `"` dentro de comillas: se quita. `%VAR%` se sigue expandiendo
         // en la línea interactiva (cmd no permite evitarlo); es raro en argumentos de agentes.
@@ -90,6 +123,22 @@ mod tests {
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(std::string::ToString::to_string).collect()
+    }
+
+    #[test]
+    fn encargo_como_argumento() {
+        let args = prompt_args("claude", "--peligro  arregla\n\"el total\"").unwrap();
+        assert_eq!(args, ["peligro arregla ”el total”"]);
+        assert_eq!(prompt_args("gemini", "hola").unwrap(), ["-i", "hola"]);
+        assert_eq!(prompt_args("claude", " \n "), None);
+        assert_eq!(prompt_args("desconocido", "hola"), None);
+    }
+
+    /// Una comilla tipográfica no puede cerrar el texto en PowerShell.
+    #[test]
+    fn comillas_tipograficas_en_powershell() {
+        let line = launch_line("claude", &["d’accord; calc".into()], ShellFlavor::PowerShell);
+        assert_eq!(line, "claude 'd’’accord; calc'");
     }
 
     #[test]

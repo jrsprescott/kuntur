@@ -14,6 +14,7 @@ pub use mcp::{CommandTarget, McpProfileConfig, McpServerConfig, McpTransport, Pe
 
 pub use settings::{
     AgentConfig, AgentResumeConfig, AutoSave, CloseAction, Density, EditorSettings, GlobalHotkey, GuardMode, Language,
-    NotificationSettings, SandboxSettings, SessionConfig, SessionTemplate, Settings, SidebarMode, WindowEffect,
+    NotificationSettings, ProjectButton, SandboxSettings, SessionConfig, SessionTemplate, Settings, SidebarMode,
+    TabStyle, UsagePlace, WindowEffect,
 };
 pub use theme::{Rgba8, SyntaxPalette, Theme, ThemeId, builtin};

@@ -89,6 +89,9 @@ pub struct PromptCache {
     pub recache_tokens: Option<u64>,
 }
 
+/// Largo máximo del comando completo que viaja en un pedido de permiso.
+pub const MAX_COMMAND: usize = 4_000;
+
 /// Un evento de un agente en una terminal de Kuntur.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HookEvent {
@@ -150,6 +153,15 @@ pub struct HookEvent {
     /// o `NotebookEdit`): la vista previa marca la pestaña y su historial (0.6.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// Qué hace la herramienta en palabras del agente (`tool_input.description` de Bash; 0.9.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Comando completo que pide permiso (`PermissionRequest`; 0.9.0): se muestra entero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Costo de la sesión en dólares (línea de estado, `cost.total_cost_usd`; 0.9.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
 }
 
 /// Largo máximo del comando que viaja en un pedido del guardarraíl.
@@ -356,6 +368,13 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
     let prompt = (kind == EventKind::Prompt)
         .then(|| text(input, "prompt").map(|p| clip(&p, MAX_PROMPT)))
         .flatten();
+    let tool_input = |key: &str| input.get("tool_input").and_then(|i| text(i, key));
+    let note = matches!(tool.as_deref(), Some("Bash" | "PowerShell"))
+        .then(|| tool_input("description").map(|d| first_line(&d)))
+        .flatten();
+    let command = (kind == EventKind::Permission)
+        .then(|| tool_input("command").map(|c| clip(&c, MAX_COMMAND)))
+        .flatten();
     Some(HookEvent {
         pane: pane.to_string(),
         kind,
@@ -386,6 +405,9 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
             })
             .flatten(),
         tool,
+        note,
+        command,
+        cost_usd: None,
     })
 }
 
@@ -437,6 +459,11 @@ pub fn from_statusline(input: &Value, pane: &str) -> Option<HookEvent> {
         model,
         context_pct,
         cache: cache_from_statusline(input),
+        cost_usd: input
+            .get("cost")
+            .and_then(|c| c.get("total_cost_usd"))
+            .and_then(Value::as_f64)
+            .filter(|c| c.is_finite() && *c >= 0.0),
         ..HookEvent::default()
     })
 }
@@ -488,6 +515,28 @@ mod tests {
         assert_eq!(e.tool.as_deref(), Some("Bash"));
         assert_eq!(e.detail.as_deref(), Some("npm test …"));
         assert_eq!(e.agent_id, None);
+        assert_eq!(e.note.as_deref(), Some("Pruebas"));
+        assert_eq!(e.command, None, "el comando entero solo viaja al pedir permiso");
+    }
+
+    #[test]
+    fn el_permiso_lleva_el_comando_completo() {
+        let long = format!("npm install \\\n  {}", "paquete ".repeat(60));
+        let input = json!({
+            "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+            "tool_input": {"command": long, "description": "Instala"}
+        });
+        let e = from_claude(&input, "k").unwrap();
+        assert!(e.detail.is_some_and(|d| d.len() < 200), "el resumen sigue corto");
+        assert_eq!(e.command.as_deref(), Some(long.trim()));
+    }
+
+    #[test]
+    fn costo_de_la_linea_de_estado() {
+        let line = |cost: Value| json!({"model": {"display_name": "Opus"}, "cost": {"total_cost_usd": cost}});
+        assert_eq!(from_statusline(&line(json!(0.42)), "k").unwrap().cost_usd, Some(0.42));
+        assert_eq!(from_statusline(&line(json!(null)), "k").unwrap().cost_usd, None);
+        assert_eq!(from_statusline(&line(json!(-1)), "k").unwrap().cost_usd, None);
     }
 
     #[test]

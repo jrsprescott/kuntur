@@ -6,10 +6,13 @@
 
 mod agent_resume_view;
 mod agents_exact;
+mod alerts_view;
 mod audit_view;
 mod background_view;
 mod block_menu_view;
+mod chat_search_view;
 mod close_confirm_view;
+mod compare_view;
 mod connections_view;
 mod control_view;
 mod ctrl_tab_view;
@@ -25,13 +28,17 @@ mod image_paste_view;
 mod inbox_view;
 mod limits_view;
 mod local_ai_view;
+mod look_settings;
 mod mcp_view;
+mod memory_view;
 mod menu_keys;
 mod mobile_view;
+mod names_view;
 mod overview_view;
 mod palette_actions_view;
 mod palette_view;
 mod preview_view;
+mod project_view;
 mod prompt_editor_view;
 mod prompt_marks_view;
 mod quicklook_view;
@@ -44,6 +51,8 @@ mod settings_view;
 mod shell_menu_view;
 mod shortcuts_view;
 mod side_panel;
+mod split_view;
+mod steps_view;
 mod templates_view;
 mod title_bar;
 mod tmux_view;
@@ -56,13 +65,14 @@ mod usage_now;
 mod usage_today;
 mod usage_view;
 mod welcome_view;
+mod working_view;
 mod worktree_setup;
 mod worktree_view;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, tooltip::Tooltip, v_flex};
@@ -72,14 +82,16 @@ use kuntur_agents::{
     AgentKey, AgentKind, AlertKind, AlertTracker, Catalog, ExtraAgent, Observation, RunningAgent, ShellFlavor,
     launch_line, state_for,
 };
-use kuntur_config::{SessionConfig, Settings, SidebarMode, Theme, ThemeId, WindowEffect, builtin};
+use kuntur_config::{
+    SessionConfig, Settings, SidebarMode, TabStyle, Theme, ThemeId, UsagePlace, WindowEffect, builtin,
+};
 use kuntur_term::{GridSize, PaneOptions};
 use kuntur_usage::codex::Limits;
 
-use crate::agents_panel::{AgentFilter, AgentRow};
+use crate::agents_panel::AgentRow;
 use crate::command_palette::{PaletteAction, PaletteMode, PaletteState};
 use crate::dock::{DockState, is_toggle_key};
-use crate::monitor::{Sample, Sampler, ShellRef, SlowSample, home_dir, slow_sample};
+use crate::monitor::{Measure, Sample, Sampler, ShellRef, SlowSample, home_dir, slow_sample};
 use crate::sessions::{SessionList, next_default_name, short_title};
 use crate::terminal_view::{TerminalEvent, TerminalView};
 use crate::theme_bridge::{UiColors, apply_to_kit, palette_from};
@@ -153,7 +165,6 @@ pub struct Workspace {
     /// Foco del panel de la paleta: mientras está abierta, el teclado no llega a la terminal.
     focus: FocusHandle,
     /// Qué muestra el panel izquierdo.
-    agent_filter: AgentFilter,
     agent_query: String,
     /// Foco del buscador de agentes.
     search_focus: FocusHandle,
@@ -195,6 +206,23 @@ pub struct Workspace {
     limits_log: kuntur_usage::LimitsLog,
     /// Avisos de límite de uso ya mostrados (80 % y 95 %).
     limit_alerts: crate::limit_alerts::LimitAlerts,
+    /// Respuestas desde los avisos, gasto del mes y no suspender (ver `alerts_view.rs`).
+    alerting: alerts_view::AlertingState,
+    /// Sesiones divididas (ver `split_view.rs`).
+    split: split_view::SplitState,
+    /// Títulos de los chats, para nombrar las pestañas (ver `names_view.rs`).
+    names: names_view::NamesState,
+    /// Página "Agentes trabajando" (ver `working_view.rs`).
+    working: working_view::WorkingState,
+    /// 0.10.0: buscar en los chats.
+    chat_search: chat_search_view::ChatSearch,
+    /// 0.10.0: botones del proyecto y memoria por sesión.
+    project: project_view::ProjectState,
+    memory: memory_view::MemoryState,
+    /// 0.10.0: pasos de los agentes, para deshacerlos.
+    steps: steps_view::StepsState,
+    /// 0.10.0: la misma tarea hecha por varios agentes.
+    compare: compare_view::CompareState,
     /// Agentes de Claude Code en segundo plano (sin terminal).
     background: background_view::BackgroundAgents,
     /// Uso de hoy por agente, para la tarjeta del agente instalado (0.6.0).
@@ -320,7 +348,7 @@ impl Workspace {
             config_path,
             next_preamble: None,
             theme_id,
-            colors: UiColors::from_theme_with(&theme, Self::window_alpha_for(&settings)),
+            colors: UiColors::from_theme_with(&theme, Self::backdrop_for(&settings)),
             mono_font,
             ui_font,
             theme,
@@ -332,7 +360,6 @@ impl Workspace {
             block_menu: None,
             taskbar: None,
             focus: cx.focus_handle(),
-            agent_filter: AgentFilter::All,
             agent_query: String::new(),
             search_focus: cx.focus_handle(),
             catalog,
@@ -370,6 +397,15 @@ impl Workspace {
             record_folders: true,
             exact: ExactAgents::default(),
             limit_alerts: crate::limit_alerts::LimitAlerts::default(),
+            alerting: alerts_view::AlertingState::default(),
+            split: split_view::SplitState::default(),
+            names: names_view::NamesState::default(),
+            working: working_view::WorkingState::default(),
+            chat_search: chat_search_view::ChatSearch::default(),
+            project: project_view::ProjectState::default(),
+            memory: memory_view::MemoryState::default(),
+            steps: steps_view::StepsState::default(),
+            compare: compare_view::CompareState::default(),
             background: background_view::BackgroundAgents::default(),
             welcome: welcome_view::WelcomeState::default(),
             resume: agent_resume_view::ResumeState::default(),
@@ -475,6 +511,7 @@ impl Workspace {
                 this.mcp_restore_last(&s);
                 this.inbox_restore(&s);
             }
+            this.restore_splits();
             // Ya se mostraron: no quedan en disco (pueden tener datos sensibles).
             if let Some(dir) = &screens {
                 crate::screen_restore::clear(dir);
@@ -490,7 +527,7 @@ impl Workspace {
             // empiezan con un shell limpio); `open_welcome` deja fuera las remotas.
             let ids: Vec<u64> = this.sessions.iter().map(|e| e.id).collect();
             for id in ids {
-                this.open_welcome(id, cx);
+                this.open_welcome(id, window, cx);
             }
         }
         // Prueba de humo: bienvenida en la primera sesión (con carpetas recientes SINTÉTICAS, ver
@@ -509,7 +546,7 @@ impl Workspace {
                     .map(str::to_string)
                     .collect()
             });
-            this.open_welcome(id, cx);
+            this.open_welcome(id, window, cx);
         }
 
         // KUNTUR_SMOKE_INPUT escribe comandos solo en la primera sesión.
@@ -546,11 +583,14 @@ impl Workspace {
             let effect = match key.as_str() {
                 "mica_alt" => WindowEffect::MicaAlt,
                 "ninguno" => WindowEffect::None,
+                "vidrio" => WindowEffect::Acrylic,
                 _ => WindowEffect::Mica,
             };
             this.config_path = None;
             this.set_window_effect(effect, window, cx);
         }
+        this.smoke_look(cx);
+        Self::smoke_drag(window, cx);
 
         // Prueba de humo: paleta (con texto, o ya en "renombrar") o vista general abiertas, después de
         // los comandos (así se ven los recientes y las miniaturas).
@@ -560,6 +600,8 @@ impl Workspace {
         this.smoke_palette_actions(after_commands, window, cx);
         this.smoke_templates(window, cx);
         this.smoke_inbox(window, cx);
+        this.smoke_chat_search(window, cx);
+        this.memory.open = std::env::var_os("KUNTUR_SMOKE_MEMORY").is_some();
         Self::smoke_overview(after_commands, window, cx);
 
         // Prueba de humo: menú del clic derecho de la pestaña activa.
@@ -600,6 +642,8 @@ impl Workspace {
         }
         // Prueba de humo: estado de git con repositorios SINTÉTICOS (`KUNTUR_SMOKE_GIT`).
         this.smoke_git(cx);
+        Self::smoke_steps(window, cx);
+        Self::smoke_compare(window, cx);
         // Fase 2: PR inventados y acciones del worktree para las capturas.
         this.smoke_worktree();
         Self::smoke_wt_actions(window, cx);
@@ -675,7 +719,7 @@ impl Workspace {
         // Avisos flotantes de ejemplo para las capturas.
         this.smoke_toasts(cx);
         // Mejoras 6 y 7 (2026-12): ofertas de reanudar y vista previa de un prompt (sintéticas).
-        this.smoke_resume(cx);
+        this.smoke_resume(window, cx);
         Self::smoke_prompt_hover(window, cx);
         this.smoke_usage_card(cx);
         // Fase 1: ventanita de Ctrl+Tab y diálogo de cierre para las capturas.
@@ -697,6 +741,7 @@ impl Workspace {
         this.start_updates(cx);
         // Fase 3: atajo global del sistema (apagado por defecto).
         this.apply_global_hotkey(window, cx);
+        this.listen_toast_replies(window, cx);
         // Punto 5: los shells instalados, para "+" y la paleta.
         Self::detect_shells(cx);
         this
@@ -712,7 +757,10 @@ impl Workspace {
             let mut sampler = Sampler::new();
             let mut last_slow: Option<std::time::Instant> = None;
             loop {
-                let Ok((shells, catalog)) = this.update(cx, |w, cx| (w.shell_pids(cx), Arc::clone(&w.catalog))) else {
+                let Ok((shells, catalog, measure)) = this.update(cx, |w, cx| {
+                    let measure = if w.memory.open { Measure::Sessions } else { Measure::Own };
+                    (w.shell_pids(cx), Arc::clone(&w.catalog), measure)
+                }) else {
                     break;
                 };
                 let slow = crate::idle::slow_due(last_slow.map(|t| t.elapsed()));
@@ -722,7 +770,7 @@ impl Workspace {
                 let (back, sample, slow) = cx
                     .background_executor()
                     .spawn(async move {
-                        let sample = sampler.sample(&shells, &catalog);
+                        let sample = sampler.sample(&shells, &catalog, measure);
                         (sampler, sample, slow.then(|| slow_sample(&catalog)))
                     })
                     .await;
@@ -767,6 +815,7 @@ impl Workspace {
         self.running = sample.agents;
         self.busy = sample.busy;
         self.ram = sample.ram;
+        self.memory_on_sample(sample.session_ram, cx);
         self.poll_exact(cx);
         self.sync_resume(cx);
         // Fase 2: la cola de prompts mira el estado exacto (OSC 7501) de esta lectura.
@@ -782,8 +831,14 @@ impl Workspace {
         self.poll_background(cx);
         self.check_alerts(cx);
         self.check_long_commands(cx);
+        self.sync_keep_awake(cx);
+        self.check_spend(cx);
         self.note_recent_folder(cx);
         self.prune_welcome(cx);
+        self.prune_names();
+        self.projects_on_sample(cx);
+        self.steps_on_sample(cx);
+        self.compare_on_sample(cx);
         self.git_on_sample(cx);
         self.inbox_on_sample(cx);
         self.wt_on_sample(cx);
@@ -821,6 +876,8 @@ impl Workspace {
             .collect();
         let mut status = vec![self.focused_cwd(cx).map_or_default(|p| p.display().to_string())];
         for e in self.sessions.iter() {
+            // El nombre sigue a la carpeta y al chat.
+            status.push(self.tab_label(e.id, cx));
             if let Some(r) = &e.value.remote {
                 status.push(format!("{}:{:?}:{:?}", e.id, r.main.state(), r.session.agents()));
             }
@@ -857,7 +914,9 @@ impl Workspace {
                 let view = self.terminal(*sid, *docked)?;
                 Some(AgentRow {
                     session_id: *sid,
-                    session_name: entry.name.clone(),
+                    session_name: self.tab_label(entry.id, cx),
+                    task: self.row_task(*sid, *docked, cx),
+                    folder: self.folder_of(*sid, *docked, cx),
                     docked: *docked,
                     agent: agent.agent.clone(),
                     name: self.agent_name(&agent.agent),
@@ -868,7 +927,7 @@ impl Workspace {
                 })
             })
             .collect();
-        self.with_exact(rows)
+        self.with_exact(rows, cx)
     }
 
     fn agent_name(&self, id: &str) -> String {
@@ -881,14 +940,13 @@ impl Workspace {
 
     /// ¿Se está viendo la pestaña? Activa, sin otra vista encima y con la ventana enfocada.
     fn session_visible(&self, id: u64) -> bool {
-        self.window_active && !self.view_open() && self.sessions.active_id() == Some(id)
+        self.window_active && !self.view_open() && self.shown_sessions().contains(&id)
     }
 
     /// Compara la lectura nueva con la anterior: insignia en la pestaña y aviso para cada agente que
     /// quedó esperando o terminó en una pestaña que no se ve (flotante con Kuntur al frente, de
     /// Windows en segundo plano).
     fn check_alerts(&mut self, cx: &mut Context<Self>) {
-        use crate::i18n::{T, t};
         let seen: Vec<Observation> = self
             .agent_rows(cx)
             .into_iter()
@@ -917,7 +975,7 @@ impl Workspace {
         for alert in alerts {
             *self.badges.entry(alert.key.session).or_default() += 1;
             // Ajustes v0.2: por tipo y como mucho un aviso por sesión cada N min.
-            let delivery = if self.settings.alerts {
+            let delivery = if self.settings.alerts && !self.is_quiet() {
                 self.toasts.decide(
                     alert.key.session,
                     alert.kind,
@@ -933,23 +991,17 @@ impl Workspace {
                 self.show_toast(toast, cx);
             }
             if toasts && delivery.system() {
-                let session = self.sessions.get(alert.key.session).map_or_default(|e| e.name.clone());
-                let place = crate::agents_panel::place(&session, alert.key.docked);
-                let name = self.agent_name(&alert.agent);
-                let what = match alert.kind {
-                    AlertKind::Waiting => t(T::ToastWaiting),
-                    AlertKind::Permission => t(T::ToastPermission),
-                    AlertKind::Finished => t(T::ToastFinished),
-                };
-                crate::notify::show_toast(format!("{name} {what}"), format!("{} «{place}»", t(T::ToastSession)));
+                self.system_toast(&alert, cx);
             }
         }
     }
 
     /// Al ver una pestaña, su insignia se limpia.
     fn clear_visible_badge(&mut self) {
-        if let Some(id) = self.sessions.active_id().filter(|&id| self.session_visible(id)) {
-            self.badges.remove(&id);
+        for id in self.shown_sessions() {
+            if self.session_visible(id) {
+                self.badges.remove(&id);
+            }
         }
     }
 
@@ -1095,6 +1147,7 @@ impl Workspace {
             return;
         }
         self.forget_note(id);
+        self.forget_split(id);
         self.forget_closed_tab(id, next);
         self.badges.remove(&id);
         self.files_forget(id);
@@ -1112,7 +1165,7 @@ impl Workspace {
 
     /// ¿Hay una vista (uso, auditoría o bases de datos) en lugar de la terminal?
     fn view_open(&self) -> bool {
-        self.usage.open || self.audit.open || self.database.open
+        self.usage.open || self.audit.open || self.database.open || self.working.open
     }
 
     /// Vuelve a la terminal: oculta la vista abierta y suelta lo que tenía en memoria.
@@ -1120,6 +1173,7 @@ impl Workspace {
         self.hide_usage();
         self.hide_audit();
         self.hide_database();
+        self.working.open = false;
     }
 
     /// Activa una sesión y la muestra: si había una vista (uso, auditoría…) abierta, vuelve a la
@@ -1139,7 +1193,7 @@ impl Workspace {
     /// insignia.
     fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_visible_badge();
-        if self.usage.open {
+        if self.usage.open || self.working.open || self.compare_cards_shown() {
             window.focus(&self.focus, cx);
             return;
         }
@@ -1197,7 +1251,7 @@ impl Workspace {
             "enter" => {
                 let rows = self.agent_rows(cx);
                 // Barra lateral (ronda 2): el primer agente que coincide; si no hay, la primera sesión.
-                let first = crate::agents_panel::filter_rows(&rows, self.agent_filter, &self.agent_query)
+                let first = crate::agents_panel::filter_rows(&rows, &self.agent_query)
                     .first()
                     .map(|r| r.session_id)
                     .or_else(|| {
@@ -1251,9 +1305,10 @@ impl Workspace {
 
     // ── Fondo de la ventana (Mica) ──────────────────────────────────────────
 
-    /// Opacidad del degradado según el efecto elegido (1 si este Windows no tiene Mica).
-    fn window_alpha_for(settings: &Settings) -> f32 {
-        crate::window_effect::window_alpha(crate::window_effect::supported(settings.window_effect))
+    /// Lo que hay detrás de la ventana según el efecto elegido (nada si este Windows no lo tiene).
+    fn backdrop_for(settings: &Settings) -> crate::theme_bridge::Backdrop {
+        let effect = crate::window_effect::supported(settings.window_effect);
+        crate::theme_bridge::Backdrop::of(effect, settings.glass)
     }
 
     /// Efecto, modo claro/oscuro del marco y borde de acento, según la configuración y el tema.
@@ -1263,11 +1318,29 @@ impl Workspace {
         crate::window_effect::apply(window, self.settings.window_effect, accent, self.theme.is_light());
     }
 
-    /// Configuración: Mica, Mica Alt o ninguno.
+    /// Configuración: Mica, Mica Alt, vidrio o ninguno.
     fn set_window_effect(&mut self, effect: WindowEffect, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.window_effect = effect;
-        self.colors = UiColors::from_theme_with(&self.theme, Self::window_alpha_for(&self.settings));
+        self.refresh_backdrop(cx);
         self.apply_window_frame(window);
+    }
+
+    /// Configuración: transparencia del vidrio (0–100).
+    fn set_glass(&mut self, glass: u8, cx: &mut Context<Self>) {
+        let glass = glass.min(100);
+        if glass != self.settings.glass {
+            self.settings.glass = glass;
+            self.refresh_backdrop(cx);
+        }
+    }
+
+    /// Recalcula los colores con el fondo de ventana elegido (también el de las terminales) y guarda.
+    fn refresh_backdrop(&mut self, cx: &mut Context<Self>) {
+        self.colors = UiColors::from_theme_with(&self.theme, Self::backdrop_for(&self.settings));
+        let (palette, background) = (palette_from(&self.theme), self.colors.terminal);
+        for view in self.all_terminals() {
+            view.update(cx, |v, cx| v.set_palette(palette.clone(), background, cx));
+        }
         self.persist();
         cx.notify();
     }
@@ -1313,6 +1386,48 @@ impl Workspace {
         self.settings.ui_font = name.map(|n| n.to_string());
         self.apply_fonts(cx);
         self.persist();
+    }
+
+    /// Pareja de fuentes: interfaz y terminal a la vez; se guardan.
+    fn set_font_pair(&mut self, ui: &str, mono: &str, cx: &mut Context<Self>) {
+        self.settings.ui_font = Some(ui.to_string());
+        self.settings.terminal_font = Some(mono.to_string());
+        self.apply_fonts(cx);
+        self.persist();
+    }
+
+    /// Prueba de humo: estilo de pestaña, sitio del uso, transparencia y pareja de fuentes.
+    fn smoke_look(&mut self, cx: &mut Context<Self>) {
+        let var = |name: &str| std::env::var(name).ok();
+        if let Some(style) = var("KUNTUR_SMOKE_TABS") {
+            self.config_path = None;
+            self.settings.tab_style = match style.as_str() {
+                "capsula" => TabStyle::Pill,
+                "unida" => TabStyle::Joined,
+                "color_agente" => TabStyle::AgentColor,
+                _ => TabStyle::Halo,
+            };
+        }
+        self.working.open = var("KUNTUR_SMOKE_WORKING").is_some();
+        if let Some(saved) = var("KUNTUR_SMOKE_SPLIT") {
+            self.config_path = None;
+            self.settings.splits = vec![saved];
+            self.restore_splits();
+        }
+        if var("KUNTUR_SMOKE_USAGE_TOP").is_some() {
+            self.config_path = None;
+            self.settings.usage_place = UsagePlace::Top;
+        }
+        if let Some(glass) = var("KUNTUR_SMOKE_GLASS").and_then(|v| v.parse().ok()) {
+            self.config_path = None;
+            self.set_glass(glass, cx);
+        }
+        if let Some(pair) = var("KUNTUR_SMOKE_FONTS").and_then(|v| v.parse::<usize>().ok())
+            && let Some(&(ui, mono)) = crate::fonts::PAIRS.get(pair)
+        {
+            self.config_path = None;
+            self.set_font_pair(ui, mono, cx);
+        }
     }
 
     // ── Tema ────────────────────────────────────────────────────────────────
@@ -1415,7 +1530,7 @@ impl Workspace {
     fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.settings.theme_for(self.system_look.light);
         let theme = Self::themed(id, &self.settings, self.system_look);
-        self.colors = UiColors::from_theme_with(&theme, Self::window_alpha_for(&self.settings));
+        self.colors = UiColors::from_theme_with(&theme, Self::backdrop_for(&self.settings));
         let palette = palette_from(&theme);
         for view in self.all_terminals() {
             view.update(cx, |v, cx| v.set_palette(palette.clone(), self.colors.terminal, cx));
@@ -1541,6 +1656,12 @@ impl Workspace {
                 }
             })
             .collect();
+        let saved: Vec<u64> = self
+            .open_session_ids()
+            .into_iter()
+            .filter(|&id| self.teammate_leader(id).is_none())
+            .collect();
+        self.settings.splits = self.splits_to_save(&saved);
         if let Some(path) = &self.config_path {
             let _ = self.settings.save(path);
         }
@@ -1632,6 +1753,9 @@ impl Workspace {
             PaletteAction::FontSmaller => self.set_font_size(self.settings.font_size - FONT_STEP, cx),
             PaletteAction::FontReset => self.set_font_size(Settings::default().font_size, cx),
             PaletteAction::Usage => self.toggle_usage(window, cx),
+            PaletteAction::Working => self.toggle_working(window, cx),
+            PaletteAction::SearchChats => self.open_chat_search(window, cx),
+            PaletteAction::CompareAgents => self.open_compare(window, cx),
             PaletteAction::ExportUsage => {
                 self.open_usage(window, cx);
                 self.export_usage(cx);
@@ -1705,6 +1829,7 @@ impl Workspace {
             PaletteAction::RailIcons => self.settings.sidebar == SidebarMode::Icons,
             PaletteAction::PanelFiles => self.files_open(),
             PaletteAction::Usage => self.usage.open,
+            PaletteAction::Working => self.working.open,
             PaletteAction::Audit => self.audit.open,
             PaletteAction::Database => self.database.open,
             PaletteAction::ToggleDock => self.dock_open(),
@@ -1773,17 +1898,23 @@ impl Workspace {
 
     // ── Teclado ─────────────────────────────────────────────────────────────
 
-    /// Atajos de Kuntur. Se capturan antes que la terminal: con Ctrl+Shift no chocan con el shell.
-    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // Fase 1: diálogo de cierre y ventanita de Ctrl+Tab (y los números de las pestañas).
-        if self.close_confirm_key(ev, window, cx)
+    /// Diálogos y campos que se quedan con el teclado. `true` si la tecla era para uno.
+    fn dialog_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.close_confirm_key(ev, window, cx)
             || self.ctrl_tab_key(ev, window, cx)
             || self.wt_confirm_key(ev, window, cx)
             || self.notes_key(ev, window, cx)
             || self.color_pick_key(ev, cx)
             || self.session_note_key(ev, window, cx)
+            || self.project_key(ev, window, cx)
+            || self.compare_key(ev, window, cx)
             || self.shortcuts_key(ev, window, cx)
-        {
+    }
+
+    /// Atajos de Kuntur. Se capturan antes que la terminal: con Ctrl+Shift no chocan con el shell.
+    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Fase 1: diálogo de cierre y ventanita de Ctrl+Tab (y los números de las pestañas).
+        if self.dialog_key(ev, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -1797,7 +1928,7 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if self.inbox_key(ev, window, cx) {
+        if self.chat_search_key(ev, window, cx) || self.inbox_key(ev, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -1844,13 +1975,9 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        // Editor de archivos en la vista previa: Ctrl+S guarda; Esc cierra la pregunta.
-        if self.file_editor_key(ev, window, cx) {
-            cx.stop_propagation();
-            return;
-        }
-        // 0.6.0: Ctrl+Shift+K, Markdown con formato o su código.
-        if self.markdown_key(ev, cx) {
+        // Editor de archivos en la vista previa (Ctrl+S guarda; Esc cierra la pregunta) y Ctrl+Shift+K,
+        // Markdown con formato o su código.
+        if self.file_editor_key(ev, window, cx) || self.markdown_key(ev, cx) {
             cx.stop_propagation();
             return;
         }
@@ -1860,7 +1987,9 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if self.usage.open && self.on_usage_key(ev, window, cx) {
+        if self.usage.open && self.on_usage_key(ev, window, cx)
+            || self.working.open && self.on_working_key(ev, window, cx)
+        {
             cx.stop_propagation();
             return;
         }
@@ -1918,6 +2047,7 @@ impl Workspace {
             (true, "u") => self.toggle_usage(window, cx),
             (true, "a") => self.toggle_audit(window, cx),
             (true, "d") => self.toggle_database(window, cx),
+            (true, "s") => self.toggle_chat_search(window, cx),
             (true, "o") => self.toggle_connections(window, cx),
             (true, "m") => self.toggle_mcp(window, cx),
             (true, "r") => self.reconnect_active(cx),
@@ -1943,24 +2073,6 @@ impl Workspace {
 
     fn session_title(view: &Entity<TerminalView>, cx: &App) -> Option<String> {
         view.read(cx).title().map(short_title).filter(|t| !t.is_empty())
-    }
-
-    /// Lo que muestra la pestaña (ajustes v0.2): el nombre puesto a mano siempre; si no, con un
-    /// agente corriendo en la terminal principal, el título que puso el agente (el tema de la
-    /// conversación en Claude Code); si no, el nombre del shell.
-    fn tab_label(&self, id: u64, cx: &App) -> String {
-        let Some(e) = self.sessions.get(id) else {
-            return String::new();
-        };
-        if e.value.manual_name {
-            return e.name.clone();
-        }
-        let agent_here = self.running.iter().any(|(sid, docked, _)| *sid == id && !docked);
-        agent_here
-            .then(|| e.value.view.read(cx).title())
-            .flatten()
-            .and_then(crate::sessions::agent_title)
-            .unwrap_or_else(|| e.name.clone())
     }
 }
 
@@ -2006,7 +2118,11 @@ impl Workspace {
             Some(r) => format!("{r}:{}", p.display()),
             None => kuntur_files::display_path(&p, self.home.as_deref()),
         });
-        let ram = crate::idle::ram_mb(self.ram).map(|mb| format!("Kuntur · {mb} MB"));
+        let ram = match self.memory_total() {
+            Some(total) => Some(format!("{} {total}", crate::i18n::t(crate::i18n::T::MemoryShort))),
+            None => crate::idle::ram_mb(self.ram).map(|mb| format!("Kuntur · {mb} MB")),
+        };
+        let text = c.text;
         let update = self.render_update_status(cx);
         h_flex()
             .h(px(STATUS_LINE))
@@ -2043,10 +2159,38 @@ impl Workspace {
                         .id("ram")
                         .flex_shrink_0()
                         .whitespace_nowrap()
-                        .tooltip(|window, cx| Tooltip::new("Memoria de trabajo de Kuntur").build(window, cx))
+                        .cursor_pointer()
+                        .hover(move |s| s.text_color(text))
+                        .tooltip(|window, cx| Tooltip::new(crate::i18n::t(crate::i18n::T::MemoryTip)).build(window, cx))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_memory(cx)))
                         .child(ram),
                 )
             })
+    }
+
+    /// Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
+    fn sync_terminal_keyboard(&self, cx: &mut Context<Self>) {
+        let keyboard_taken = self.palette.is_some()
+            || self.overview.is_some()
+            || self.connections.open
+            || self.mcp.open
+            || self.settings_panel.open
+            || self.inbox.open
+            || self.chat_search.open
+            || self.project.editing()
+            || self.compare_form_open()
+            || self.compare_cards_shown()
+            || self.close_confirm.is_open()
+            || self.wt.confirm_open()
+            || self.notes.editing()
+            || self.shortcuts.open
+            || self.session_notes.editing()
+            || self.color_pick.is_open();
+        if let Some(kb) = cx.try_global::<crate::terminal_view::TerminalKeyboard>()
+            && kb.blocked != keyboard_taken
+        {
+            cx.global_mut::<crate::terminal_view::TerminalKeyboard>().blocked = keyboard_taken;
+        }
     }
 }
 
@@ -2074,28 +2218,14 @@ impl Render for Workspace {
         let ctrl_tab = self.render_ctrl_tab(cx);
         let close_confirm = self.render_close_confirm(cx);
         let inbox = self.render_inbox(cx);
+        let chat_search = self.render_chat_search(cx);
+        let memory = self.render_memory(cx);
+        let compare = self.render_compare_form(cx);
         let wt_confirm = self.render_wt_confirm(cx);
         let shortcuts = self.render_shortcuts(cx);
         let color_pick = self.render_color_pick(cx);
         self.sync_web_visibility(cx);
-        // Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
-        let keyboard_taken = self.palette.is_some()
-            || self.overview.is_some()
-            || self.connections.open
-            || self.mcp.open
-            || self.settings_panel.open
-            || self.inbox.open
-            || self.close_confirm.is_open()
-            || self.wt.confirm_open()
-            || self.notes.editing()
-            || self.shortcuts.open
-            || self.session_notes.editing()
-            || self.color_pick.is_open();
-        if let Some(kb) = cx.try_global::<crate::terminal_view::TerminalKeyboard>()
-            && kb.blocked != keyboard_taken
-        {
-            cx.global_mut::<crate::terminal_view::TerminalKeyboard>().blocked = keyboard_taken;
-        }
+        self.sync_terminal_keyboard(cx);
         v_flex()
             .relative()
             .size_full()
@@ -2107,6 +2237,10 @@ impl Render for Workspace {
             .on_modifiers_changed(cx.listener(Self::on_ctrl_modifiers))
             // Soltar el separador de la acoplada: se guarda su alto.
             .on_drop(cx.listener(|this, _: &DockDrag, _, cx| {
+                this.persist();
+                cx.notify();
+            }))
+            .on_drop(cx.listener(|this, _: &split_view::SplitDrag, _, cx| {
                 this.persist();
                 cx.notify();
             }))
@@ -2162,8 +2296,10 @@ impl Render for Workspace {
                                     this.child(self.render_audit(window, cx))
                                 } else if self.database.open {
                                     this.child(self.render_database(cx))
+                                } else if self.working.open {
+                                    this.child(self.render_working(cx))
                                 } else {
-                                    let terminals = self.render_terminals(cx);
+                                    let terminals = self.render_sessions(cx);
                                     this.child(self.render_with_preview(terminals, cx))
                                 }
                             }))
@@ -2173,6 +2309,9 @@ impl Render for Workspace {
             )
             .children(palette)
             .children(inbox)
+            .children(chat_search)
+            .children(memory)
+            .children(compare)
             .children(overview)
             .children(self.render_exact_overlay(cx))
             .children(connections)

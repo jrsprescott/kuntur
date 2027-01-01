@@ -44,9 +44,18 @@ pub(super) enum Row {
     /// Fase 3: densidad cómoda o compacta.
     Density,
     WindowEffect,
+    /// Apariencia de la 0.9.0 (`look_settings.rs`).
+    Glass,
+    TabStyle,
+    FontPair,
+    UsagePlace,
     Marquee,
     CtrlTabRecent,
     ConfirmClose,
+    /// Botones del proyecto (0.10.0).
+    ProjectButtons,
+    /// Pasos de los agentes (0.10.0).
+    AgentSteps,
     RestoreScreen,
     /// Fase 3: al cerrar la ventana, salir o seguir en la bandeja.
     CloseAction,
@@ -67,6 +76,13 @@ pub(super) enum Row {
     Limits,
     Interval,
     Background,
+    /// Avisos de la 0.9.0 (`alerts_view.rs`).
+    Reply,
+    Quiet,
+    QuietHours,
+    Spend,
+    SpendLimit,
+    KeepAwake,
     UpdatesAuto,
     UpdatesNow,
     /// Plantillas de sesión (Fase 2): la lista se dibuja en `templates_view.rs`.
@@ -87,15 +103,19 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 46] = [
+    const ALL: [Row; 58] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
         Row::LightTheme,
         Row::DarkTheme,
         Row::WindowsAccent,
-        Row::WindowEffect,
+        Row::TabStyle,
+        Row::FontPair,
         Row::UiFont,
+        Row::UsagePlace,
+        Row::WindowEffect,
+        Row::Glass,
         Row::Sidebar,
         Row::Density,
         Row::Marquee,
@@ -108,6 +128,7 @@ impl Row {
         Row::CtrlTabRecent,
         Row::ConfirmClose,
         Row::CloseAction,
+        Row::ProjectButtons,
         Row::RestoreScreen,
         Row::Guard,
         Row::Sandbox,
@@ -124,11 +145,18 @@ impl Row {
         Row::Limits,
         Row::Interval,
         Row::Background,
+        Row::Reply,
+        Row::Quiet,
+        Row::QuietHours,
+        Row::Spend,
+        Row::SpendLimit,
+        Row::KeepAwake,
         // Idioma
         Row::Language,
         // Plantillas
         Row::Templates,
         // Agentes (Fase 3)
+        Row::AgentSteps,
         Row::TmuxCompat,
         Row::Mobile,
         Row::MobileIdle,
@@ -144,7 +172,7 @@ impl Row {
         Row::UpdatesNow,
     ];
 
-    fn index(self) -> usize {
+    pub(super) fn index(self) -> usize {
         Row::ALL.iter().position(|&r| r == self).unwrap_or(0)
     }
 
@@ -170,7 +198,7 @@ impl Row {
     }
 
     /// Título y explicación de la fila (lo que mira el buscador).
-    fn texts(self) -> (T, Option<T>) {
+    pub(super) fn texts(self) -> (T, Option<T>) {
         match self {
             Row::Theme => (T::Theme, None),
             Row::ThemeMode => (T::ThemeMode, Some(T::ThemeModeHint)),
@@ -178,6 +206,10 @@ impl Row {
             Row::DarkTheme => (T::DarkTheme, Some(T::DarkThemeHint)),
             Row::WindowsAccent => (T::WindowsAccent, Some(T::WindowsAccentHint)),
             Row::WindowEffect => (T::WindowEffect, Some(T::WindowEffectHint)),
+            Row::Glass => (T::Glass, Some(T::GlassHint)),
+            Row::TabStyle => (T::TabStyleRow, Some(T::TabStyleHint)),
+            Row::FontPair => (T::FontPair, Some(T::FontPairHint)),
+            Row::UsagePlace => (T::UsagePlaceRow, Some(T::UsagePlaceHint)),
             Row::UiFont => (T::UiFont, None),
             Row::Sidebar => (T::SidePanel, None),
             Row::Density => (T::Density, Some(T::DensityHint)),
@@ -189,6 +221,8 @@ impl Row {
             Row::Welcome => (T::Welcome, Some(T::WelcomeHint)),
             Row::ResumeAgents => (T::ResumeAgents, Some(T::ResumeAgentsHint)),
             Row::CtrlTabRecent => (T::CtrlTabRecent, Some(T::CtrlTabRecentHint)),
+            Row::AgentSteps => (T::StepSetting, Some(T::StepSettingHint)),
+            Row::ProjectButtons => (T::TaskSetting, Some(T::TaskSettingHint)),
             Row::ConfirmClose => (T::ConfirmClose, Some(T::ConfirmCloseHint)),
             Row::RestoreScreen => (T::RestoreScreen, Some(T::RestoreScreenHint)),
             Row::Guard => (T::Guard, Some(T::GuardHint)),
@@ -205,6 +239,12 @@ impl Row {
             Row::Limits => (T::NotifyLimits, Some(T::NotifyLimitsHint)),
             Row::Interval => (T::NotifyInterval, Some(T::NotifyIntervalHint)),
             Row::Background => (T::NotifyBackground, None),
+            Row::Reply => (T::AlertReply, Some(T::AlertReplyHint)),
+            Row::Quiet => (T::AlertQuiet, Some(T::AlertQuietHint)),
+            Row::QuietHours => (T::AlertQuietHours, None),
+            Row::Spend => (T::AlertSpend, Some(T::AlertSpendHint)),
+            Row::SpendLimit => (T::AlertSpendLimit, None),
+            Row::KeepAwake => (T::KeepAwake, Some(T::KeepAwakeHint)),
             Row::Language => (T::Language, None),
             // Variante de la Microsoft Store: actualiza la Store (`--features store`).
             Row::UpdatesAuto if super::update_view::STORE_BUILD => (T::UpdatesAuto, Some(T::UpdatesStore)),
@@ -262,7 +302,10 @@ impl Section {
                     Row::DarkTheme,
                     Row::WindowsAccent,
                 ],
-                &[Row::WindowEffect, Row::UiFont],
+                &[Row::TabStyle],
+                &[Row::FontPair, Row::UiFont],
+                &[Row::UsagePlace],
+                &[Row::WindowEffect, Row::Glass],
                 &[Row::Sidebar, Row::Density, Row::Marquee],
             ],
             Section::Terminal => &[
@@ -270,6 +313,7 @@ impl Section {
                 &[Row::InstallFonts],
                 &[Row::Welcome, Row::ResumeAgents],
                 &[Row::CtrlTabRecent, Row::ConfirmClose, Row::CloseAction],
+                &[Row::ProjectButtons],
                 &[Row::RestoreScreen],
                 &[Row::Guard],
                 &[Row::Sandbox, Row::SandboxMemory, Row::SandboxCpu],
@@ -279,11 +323,18 @@ impl Section {
             Section::Notifications => &[
                 &[Row::Notify],
                 &[Row::Waiting, Row::Permission, Row::Finished, Row::Limits],
-                &[Row::Interval, Row::Background],
+                &[Row::Interval, Row::Background, Row::Reply],
+                &[Row::Quiet, Row::QuietHours],
+                &[Row::Spend, Row::SpendLimit],
+                &[Row::KeepAwake],
             ],
             Section::Language => &[&[Row::Language]],
             Section::Templates => &[&[Row::Templates]],
-            Section::Agents => &[&[Row::TmuxCompat], &[Row::Mobile, Row::MobileIdle, Row::MobilePair]],
+            Section::Agents => &[
+                &[Row::AgentSteps],
+                &[Row::TmuxCompat],
+                &[Row::Mobile, Row::MobileIdle, Row::MobilePair],
+            ],
             Section::Editor => &[
                 &[Row::EditorAutosave, Row::EditorAutosaveDelay],
                 &[Row::EditorFormat, Row::EditorSecrets, Row::EditorPosition],
@@ -449,6 +500,16 @@ pub(super) struct SettingsPanel {
 }
 
 impl SettingsPanel {
+    /// Elige la fila (clic en uno de sus controles).
+    pub(super) fn select(&mut self, row: Row) {
+        self.selected = row.index();
+    }
+
+    /// ¿La fila está elegida con el teclado? (se marca).
+    pub(super) fn keyboard_on(&self, row: Row) -> bool {
+        self.keyboard && self.selected == row.index()
+    }
+
     fn row(&self) -> Row {
         Row::ALL[self.selected.min(Row::ALL.len() - 1)]
     }
@@ -494,7 +555,12 @@ fn cycle_font(options: &[SharedString], current: Option<&str>, forward: bool) ->
 }
 
 /// Opciones de "Fondo de la ventana", en orden.
-const EFFECTS: [WindowEffect; 3] = [WindowEffect::Mica, WindowEffect::MicaAlt, WindowEffect::None];
+const EFFECTS: [WindowEffect; 4] = [
+    WindowEffect::Mica,
+    WindowEffect::MicaAlt,
+    WindowEffect::Acrylic,
+    WindowEffect::None,
+];
 /// Modos del guardarraíl de comandos peligrosos (Fase 2), en el orden del control.
 const GUARD_MODES: [GuardMode; 3] = [GuardMode::Ask, GuardMode::Block, GuardMode::Off];
 /// Autoguardado del editor (0.6.0), en el orden del control segmentado.
@@ -630,6 +696,11 @@ impl Workspace {
                 })
                 .collect();
         }
+        // Las muestras de las parejas de letra necesitan sus fuentes cargadas.
+        for (ui, mono) in crate::fonts::PAIRS {
+            crate::fonts::resolve_ui(Some(ui), ui, cx);
+            crate::fonts::resolve_mono(Some(mono), mono, cx);
+        }
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -642,10 +713,12 @@ impl Workspace {
     }
 
     /// La fila está apagada: depende de un interruptor apagado o de Windows.
-    fn row_disabled(&self, row: Row) -> bool {
+    pub(super) fn row_disabled(&self, row: Row) -> bool {
         (row.needs_notify() && !self.settings.alerts)
             || (row.needs_auto() && !self.settings.auto_theme)
             || (row.windows_only() && !cfg!(windows))
+            || (row == Row::Glass
+                && (self.settings.window_effect != WindowEffect::Acrylic || !window_effect_available()))
             || (row == Row::ResumeAgents && !self.settings.bienvenida)
             || (matches!(row, Row::GlobalHotkey | Row::HotkeyDropdown) && !cfg!(windows))
             || (row == Row::HotkeyDropdown && self.settings.global_hotkey == GlobalHotkey::Off)
@@ -661,6 +734,23 @@ impl Workspace {
         } else {
             ThemeId::from_key(&self.settings.dark_theme).unwrap_or(ThemeId::Grafito)
         }
+    }
+
+    /// Los interruptores de Terminal que solo se guardan.
+    fn flip_terminal_switch(&mut self, row: Row) {
+        let s = &mut self.settings;
+        let value = match row {
+            Row::Welcome => &mut s.bienvenida,
+            Row::ResumeAgents => &mut s.resume_agents,
+            Row::CtrlTabRecent => &mut s.ctrl_tab_reciente,
+            Row::ProjectButtons => &mut s.botones_proyecto,
+            Row::AgentSteps => &mut s.deshacer_pasos,
+            Row::ConfirmClose => &mut s.confirmar_cierre,
+            Row::RestoreScreen => &mut s.restaurar_pantalla,
+            _ => return,
+        };
+        *value = !*value;
+        self.persist();
     }
 
     /// Cambia el valor de una fila: `forward` = → (o Enter), si no ←.
@@ -716,30 +806,16 @@ impl Workspace {
                     self.set_window_effect(next, window, cx);
                 }
             }
-            Row::Marquee => {
-                self.settings.marquesina = !self.settings.marquesina;
-                self.persist();
+            Row::Glass | Row::TabStyle | Row::FontPair | Row::UsagePlace | Row::Marquee => {
+                self.change_look(row, forward, cx);
             }
-            Row::Welcome => {
-                self.settings.bienvenida = !self.settings.bienvenida;
-                self.persist();
-            }
-            Row::ResumeAgents => {
-                self.settings.resume_agents = !self.settings.resume_agents;
-                self.persist();
-            }
-            Row::CtrlTabRecent => {
-                self.settings.ctrl_tab_reciente = !self.settings.ctrl_tab_reciente;
-                self.persist();
-            }
-            Row::ConfirmClose => {
-                self.settings.confirmar_cierre = !self.settings.confirmar_cierre;
-                self.persist();
-            }
-            Row::RestoreScreen => {
-                self.settings.restaurar_pantalla = !self.settings.restaurar_pantalla;
-                self.persist();
-            }
+            Row::Welcome
+            | Row::ResumeAgents
+            | Row::CtrlTabRecent
+            | Row::ProjectButtons
+            | Row::AgentSteps
+            | Row::ConfirmClose
+            | Row::RestoreScreen => self.flip_terminal_switch(row),
             Row::Guard => {
                 self.settings.guard = crate::keynav::cycle(&GUARD_MODES, self.settings.guard, forward);
                 self.persist();
@@ -772,12 +848,12 @@ impl Workspace {
                 self.settings.alerts = !self.settings.alerts;
                 self.persist();
             }
-            Row::Waiting => self.set_notifications(|n| n.waiting = !n.waiting),
-            Row::Permission => self.set_notifications(|n| n.permission = !n.permission),
-            Row::Finished => self.set_notifications(|n| n.finished = !n.finished),
-            Row::Limits => self.set_notifications(|n| n.limits = !n.limits),
-            Row::Interval => self.set_notifications(|n| n.interval_min = step_interval(n.interval_min, forward)),
-            Row::Background => self.set_notifications(|n| n.only_background = !n.only_background),
+            Row::Reply | Row::Quiet | Row::QuietHours | Row::Spend | Row::SpendLimit | Row::KeepAwake => {
+                self.change_alerting(row, forward, cx);
+            }
+            Row::Waiting | Row::Permission | Row::Finished | Row::Limits | Row::Interval | Row::Background => {
+                self.change_notify(row, forward);
+            }
             Row::UpdatesAuto => {
                 self.settings.check_updates = !self.settings.check_updates;
                 self.persist();
@@ -832,6 +908,18 @@ impl Workspace {
         crate::density::set(density);
         self.persist();
         cx.notify();
+    }
+
+    /// Cambia una fila de qué avisa y cada cuánto.
+    fn change_notify(&mut self, row: Row, forward: bool) {
+        self.set_notifications(|n| match row {
+            Row::Waiting => n.waiting = !n.waiting,
+            Row::Permission => n.permission = !n.permission,
+            Row::Finished => n.finished = !n.finished,
+            Row::Limits => n.limits = !n.limits,
+            Row::Interval => n.interval_min = step_interval(n.interval_min, forward),
+            _ => n.only_background = !n.only_background,
+        });
     }
 
     fn set_notifications(&mut self, f: impl FnOnce(&mut NotificationSettings)) {
@@ -1352,6 +1440,10 @@ impl Workspace {
             Row::LightTheme | Row::DarkTheme => self.setting_row(row, None, self.mode_theme_picker(row, cx), cx),
             Row::WindowsAccent => self.switch_row(row, self.settings.windows_accent, cfg!(windows), cx),
             Row::WindowEffect => self.window_effect_row(cx),
+            Row::Glass => self.glass_row(cx),
+            Row::TabStyle => self.tab_style_row(cx),
+            Row::FontPair => self.font_pair_row(cx),
+            Row::UsagePlace => self.usage_place_row(cx),
             Row::UiFont | Row::TerminalFont => self.setting_row(row, None, self.font_picker(row, cx), cx),
             Row::FontSize => self.setting_row(row, None, self.font_control(cx), cx),
             Row::InstallFonts => self.install_fonts_row(cx),
@@ -1376,6 +1468,8 @@ impl Workspace {
             // Las ofertas se ven en la bienvenida: sin ella, apagado.
             Row::ResumeAgents => self.switch_row(row, self.settings.resume_agents, self.settings.bienvenida, cx),
             Row::CtrlTabRecent => self.switch_row(row, self.settings.ctrl_tab_reciente, true, cx),
+            Row::AgentSteps => self.switch_row(row, self.settings.deshacer_pasos, true, cx),
+            Row::ProjectButtons => self.switch_row(row, self.settings.botones_proyecto, true, cx),
             Row::ConfirmClose => self.switch_row(row, self.settings.confirmar_cierre, true, cx),
             Row::RestoreScreen => self.switch_row(row, self.settings.restaurar_pantalla, true, cx),
             Row::Guard => self.guard_row(row, cx),
@@ -1396,6 +1490,9 @@ impl Workspace {
                 self.setting_row(row, None, control, cx)
             }
             Row::Notify => self.switch_row(row, notify_on, true, cx),
+            Row::Reply | Row::Quiet | Row::QuietHours | Row::Spend | Row::SpendLimit | Row::KeepAwake => {
+                self.alerting_row(row, cx)
+            }
             Row::Waiting => self.switch_row(row, n.waiting, notify_on, cx),
             Row::Permission => self.switch_row(row, n.permission, notify_on, cx),
             Row::Finished => self.switch_row(row, n.finished, notify_on, cx),
@@ -1527,7 +1624,7 @@ impl Workspace {
 
     /// Fila con el título (y su explicación) a la izquierda y el control a la derecha; la elegida
     /// con el teclado se marca. Un clic en la fila la elige. `hint` reemplaza la explicación fija.
-    fn setting_row(
+    pub(super) fn setting_row(
         &self,
         row: Row,
         hint: Option<&'static str>,
@@ -1571,7 +1668,7 @@ impl Workspace {
         clippy::fn_params_excessive_bools,
         reason = "helper privado de dibujo: sus usos están en este archivo"
     )]
-    fn switch_row(&self, row: Row, on: bool, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn switch_row(&self, row: Row, on: bool, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let track = if on { c.accent } else { c.text.opacity(0.2) };
         let control = div()
@@ -1603,7 +1700,7 @@ impl Workspace {
     }
 
     /// Botones de opción unidos ("segmentado"); `pick(i)` aplica la opción i.
-    fn segmented(
+    pub(super) fn segmented(
         &self,
         row: Row,
         options: Vec<(SharedString, bool)>,
@@ -1794,13 +1891,13 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Fondo de la ventana: Mica, Mica Alt o ninguno (apagado donde Windows no tiene Mica).
+    /// Fondo de la ventana: Mica, Mica Alt, vidrio o ninguno (apagado donde Windows no tiene Mica).
     fn window_effect_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let available = window_effect_available();
         let current = self.settings.window_effect;
         let options = EFFECTS
             .iter()
-            .zip([T::EffectMica, T::EffectMicaAlt, T::EffectNone])
+            .zip([T::EffectMica, T::EffectMicaAlt, T::EffectGlass, T::EffectNone])
             .map(|(&e, label)| (t(label).into(), available && e == current))
             .collect();
         let hint = (!available).then(|| t(T::WindowEffectUnsupported));

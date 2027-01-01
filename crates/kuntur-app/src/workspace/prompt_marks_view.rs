@@ -10,7 +10,7 @@ use super::*;
 
 impl Workspace {
     /// Terminal (principal o acoplada) con ese `KUNTUR_SESSION`.
-    fn terminal_by_token(&self, token: &str) -> Option<Entity<TerminalView>> {
+    pub(super) fn terminal_by_token(&self, token: &str) -> Option<Entity<TerminalView>> {
         self.sessions.iter().find_map(|e| {
             [false, true].into_iter().find_map(|docked| {
                 (self.token_of(e.id, docked).map(String::as_str) == Some(token))

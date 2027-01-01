@@ -122,6 +122,18 @@ pub const BUNDLED: &[Family] = &[
             "Inter-Bold.ttf",
         ],
     },
+    // De Vercel, pareja de Geist Mono (0.9.0).
+    Family {
+        name: "Geist",
+        dir: "Geist",
+        kind: Kind::Ui,
+        files: &[
+            "Geist-Regular.ttf",
+            "Geist-Medium.ttf",
+            "Geist-SemiBold.ttf",
+            "Geist-Bold.ttf",
+        ],
+    },
     Family {
         name: "IBM Plex Sans",
         dir: "IBMPlexSans",
@@ -171,6 +183,14 @@ const UI_FALLBACKS: &[&str] = &["Segoe UI", "Inter", "SF Pro Text", "Ubuntu", "N
 
 /// Familias incluidas ya cargadas en el sistema de texto de GPUI (no se cargan dos veces).
 static LOADED: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+
+/// Parejas de letra que ofrece Configuración (0.9.0): interfaz y terminal.
+pub const PAIRS: [(&str, &str); 4] = [
+    ("Inter", "JetBrains Mono"),
+    ("Geist", "Geist Mono"),
+    ("IBM Plex Sans", "IBM Plex Mono"),
+    ("Segoe UI", "Cascadia Mono"),
+];
 
 pub fn bundled(name: &str) -> Option<&'static Family> {
     BUNDLED.iter().find(|f| f.name.eq_ignore_ascii_case(name))
@@ -570,6 +590,15 @@ mod tests {
         assert!(family_registered(inter, &names(&["Inter (TrueType)"])));
         assert!(!family_registered(inter, &names(&["Interstate Regular (TrueType)"])));
         assert!(!family_registered(inter, &names(&["Inter"])));
+    }
+
+    /// Las parejas son de fuentes incluidas (Segoe UI viene con Windows).
+    #[test]
+    fn las_parejas_se_pueden_cargar() {
+        for (ui, mono) in PAIRS {
+            assert!(ui == "Segoe UI" || bundled(ui).is_some(), "{ui}");
+            assert!(bundled(mono).is_some(), "{mono}");
+        }
     }
 
     /// Los archivos de cada familia están en `assets/fonts` y el MSI los instala todos (con sus

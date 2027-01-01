@@ -12,7 +12,7 @@ use super::files_panel::empty_note;
 use super::title_bar::state_dot;
 use super::*;
 use crate::agent_icons::{AgentIcon, IconStyle};
-use crate::agents_panel::{RingLevel, counts, filter_rows, format_elapsed, ring_pct};
+use crate::agents_panel::{RingLevel, filter_rows, format_elapsed, ring_pct};
 use crate::command_palette::matches;
 use crate::i18n::{T, t};
 use crate::sidebar::{
@@ -70,6 +70,32 @@ pub(super) fn brand(color: u32) -> Hsla {
     rgb(color).into()
 }
 
+/// Tooltip de la fila: agente, lugar, modelo y contexto, el comando entero y la caché.
+fn agent_row_tip(r: &AgentRow, now: u64) -> String {
+    let mut head = vec![r.name().to_string(), r.place()];
+    head.extend(r.extra());
+    let mut lines = vec![head.join(" · ")];
+    lines.extend(r.exact.as_ref().and_then(|e| e.action.clone()));
+    if let Some(cache) = r.cache(now) {
+        lines.push(cache.label());
+        if let Some(tokens) = r.exact.as_ref().and_then(|e| e.cache?.recache_tokens) {
+            let tokens = crate::usage_format::compact(tokens);
+            lines.push(format!("{} {tokens} tokens", t(T::CacheRecache)));
+        }
+    }
+    lines.join("\n")
+}
+
+/// Texto de una línea con elipsis.
+pub(super) fn one_line(text: String) -> Div {
+    div()
+        .min_w_0()
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .text_ellipsis()
+        .child(text)
+}
+
 /// Insignia de un agente: letra en su color sobre un fondo tenue de ese color.
 pub(super) fn badge(letter: char, color: u32, size: f32, radius: f32) -> Div {
     let color = brand(color);
@@ -107,6 +133,29 @@ pub(super) fn icon_badge(icon: Option<AgentIcon>, letter: char, color: u32, size
     match icon.style {
         IconStyle::Color => base.child(img(icon.path).size(inner)),
         IconStyle::Mono => base.child(svg().path(icon.path).size(inner).text_color(tint)),
+    }
+}
+
+/// El ícono de marca del agente, sin fondo; sin ícono, su letra.
+pub(super) fn agent_glyph(icon: Option<AgentIcon>, letter: char, color: u32, size: f32) -> AnyElement {
+    let tint = brand(color);
+    match icon {
+        Some(icon) if matches!(icon.style, IconStyle::Color) => {
+            img(icon.path).size(px(size)).flex_shrink_0().into_any_element()
+        }
+        Some(icon) => svg()
+            .path(icon.path)
+            .size(px(size))
+            .flex_shrink_0()
+            .text_color(tint)
+            .into_any_element(),
+        None => div()
+            .flex_shrink_0()
+            .text_size(px(size * 0.85))
+            .font_weight(FontWeight::BOLD)
+            .text_color(tint)
+            .child(letter.to_string())
+            .into_any_element(),
     }
 }
 
@@ -223,7 +272,13 @@ impl Workspace {
                 Section::Sessions => (self.sidebar_sessions(&query, &rows, cx), None),
                 Section::Agents => (
                     {
-                        let mut items = self.sidebar_agents(&query, &rows, cx);
+                        let mut items = self.sidebar_agents(&query, &self.rows_outside_compare(&rows), cx);
+                        if !searching {
+                            items.splice(0..0, self.compare_rows(cx));
+                        }
+                        if !searching && let Some(card) = self.working_card(&rows, cx) {
+                            items.insert(0, card);
+                        }
                         items.extend(self.sidebar_background(&query, cx));
                         items
                     },
@@ -509,7 +564,7 @@ impl Workspace {
     fn sidebar_agents(&self, query: &str, rows: &[AgentRow], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let active = self.sessions.active_id();
         let now = now_secs();
-        filter_rows(rows, self.agent_filter, query)
+        filter_rows(rows, query)
             .into_iter()
             .map(|r| self.render_agent_row(r, Some(r.session_id) == active, now, cx))
             .collect()
@@ -518,9 +573,8 @@ impl Workspace {
     /// "N esperando" junto al título de Agentes: clic abre la bandeja de atención (Fase 2).
     fn waiting_chip(&self, rows: &[AgentRow], cx: &mut Context<Self>) -> Option<AnyElement> {
         let c = &self.colors;
-        let n = counts(rows)[1];
-        let on = self.agent_filter == AgentFilter::Waiting;
-        if n == 0 && !on {
+        let n = rows.iter().filter(|r| r.needs_user()).count();
+        if n == 0 {
             return None;
         }
         Some(
@@ -534,7 +588,6 @@ impl Workspace {
                 .text_size(px(10.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(c.warn)
-                .map(|this| if on { this.bg(c.warn.opacity(0.22)) } else { this })
                 .hover({
                     let bg = c.warn.opacity(0.15);
                     move |s| s.bg(bg)
@@ -542,63 +595,36 @@ impl Workspace {
                 .tooltip(|window, cx| Tooltip::new(t(T::InboxTip)).build(window, cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    if on {
-                        this.agent_filter = AgentFilter::All;
-                        cx.notify();
-                    } else {
-                        this.open_inbox(window, cx);
-                    }
+                    this.open_inbox(window, cx);
                 }))
                 .child(format!("{n} {}", t(T::SideOnlyWaiting)))
                 .into_any_element(),
         )
     }
 
-    /// Fila de un agente: insignia, nombre y dónde corre (con la acción actual) y, a la derecha, el
-    /// estado en su color (trabajando / pide permiso / te espera / terminó). Debajo (F5b):
-    /// subagentes, Permitir / Rechazar y el comando sugerido.
+    /// Fila de un agente (0.9.0): la tarea y cuánto lleva; debajo, la carpeta y qué hace en palabras
+    /// (en ámbar si te necesita). El contexto, solo cuando queda poco. Modelo, comando y caché, al
+    /// pasar el mouse. Más abajo, Permitir / Rechazar y el comando sugerido.
     fn render_agent_row(&self, r: &AgentRow, in_active: bool, now: u64, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let sid = r.session_id;
         let hover = c.hover;
         let status = AgentStatus::of(r);
-        let subs = r
-            .exact
-            .as_ref()
-            .map(kuntur_agents::PaneAgent::subagent_counts)
-            .filter(|(_, n)| *n > 0);
-        let action = r
-            .exact
-            .as_ref()
-            .filter(|e| e.state == kuntur_agents::ExactState::Working)
-            .and_then(|e| e.action.clone());
-        let place = r.place();
-        let second = match &action {
-            Some(a) => format!("{place} · {a}"),
-            None => place.clone(),
-        };
-        // 0.6.0: modelo, contexto usado o por qué se detuvo, en una línea propia.
-        let cache = r.cache(now);
-        let extra = match (r.extra(), cache) {
-            (Some(e), Some(c)) => Some(format!("{e} · {}", c.label())),
-            (e, c) => e.or_else(|| c.map(crate::agents_panel::CacheState::label)),
-        };
         let elapsed = format_elapsed(now.saturating_sub(r.exact.as_ref().map_or(r.started_at, |e| e.since)));
-        let mut tip = format!("{} · {place} · {elapsed}", r.name());
-        if cache.is_some()
-            && let Some(tokens) = r.exact.as_ref().and_then(|e| e.cache?.recache_tokens)
-        {
-            let tokens = crate::usage_format::compact(tokens);
-            tip = format!("{tip}\n{} {tokens} tokens", t(T::CacheRecache));
-        }
-        let tip = SharedString::from(tip);
+        let tip = SharedString::from(agent_row_tip(r, now));
+        let failed = r.exact.as_ref().is_some_and(|e| e.failure.is_some()) && status == AgentStatus::Done;
+        let second = if r.needs_user() && r.exact.is_some() || failed {
+            c.warn
+        } else {
+            c.muted
+        };
         let main = h_flex()
             .id(("agent", usize::try_from(r.key()).unwrap_or(usize::MAX)))
-            .py(px(5.))
+            .py(px(6.))
             .px(px(10.))
             .gap(px(9.))
             .items_start()
-            .rounded(px(7.))
+            .rounded(px(8.))
             .cursor_pointer()
             .map(|this| {
                 if in_active {
@@ -609,68 +635,47 @@ impl Workspace {
             })
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, window, cx| this.activate(sid, window, cx)))
-            .child(div().pt(px(1.)).child(self.agent_badge(&r.agent, 18., 5.)))
+            .child(div().pt(px(1.)).child(self.agent_mark(&r.agent, 16.)))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
+                    .gap(px(1.))
                     .child(
                         h_flex()
                             .min_w_0()
                             .gap(px(6.))
+                            .items_baseline()
                             .child(
-                                div()
-                                    .min_w_0()
+                                one_line(r.title().to_string())
+                                    .flex_1()
                                     .text_size(px(12.5))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(c.text)
-                                    .whitespace_nowrap()
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .child(r.name().to_string()),
+                                    .text_color(c.text),
                             )
-                            // Subagentes trabajando / total.
-                            .when_some(subs, |this, (on, n)| {
-                                this.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_size(px(11.))
-                                        .text_color(c.muted)
-                                        .child(format!("{on}/{n}")),
-                                )
-                            })
-                            // Estado en la línea del nombre: las de abajo usan todo el ancho.
                             .child(
                                 div()
-                                    .ml_auto()
                                     .flex_shrink_0()
                                     .text_size(px(11.))
-                                    .text_color(self.tone_color(status.tone()))
-                                    .child(t(status.label())),
+                                    .text_color(c.muted)
+                                    .child(elapsed),
                             ),
                     )
                     .child(
-                        div()
+                        h_flex()
                             .min_w_0()
-                            .text_size(px(11.5))
-                            .text_color(c.muted)
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(second),
+                            .gap(px(6.))
+                            .items_center()
+                            .when(status == AgentStatus::Working, |d| {
+                                d.child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(c.ok))
+                            })
+                            .child(one_line(r.subtitle()).text_size(px(11.5)).text_color(second)),
                     )
-                    .when_some(extra, |this, extra| {
-                        this.child(
-                            div()
-                                .min_w_0()
-                                .text_size(px(11.))
-                                .text_color(c.muted)
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(extra),
-                        )
-                    }),
+                    .children(r.context_alert().map(|pct| {
+                        one_line(format!("{} · {pct} %", t(T::ContextFull)))
+                            .text_size(px(11.))
+                            .text_color(c.warn)
+                    })),
             );
         let extras = self.render_row_extras(r, cx);
         if extras.is_empty() {
@@ -1034,7 +1039,9 @@ impl Workspace {
         };
         let rows: Vec<AnyElement> = ids.iter().map(|id| self.installed_row(id, cx)).collect();
         let hover = c.hover;
-        let has_agents = !rows.is_empty() || !others.is_empty();
+        // 0.9.0: los límites se pueden ver arriba; los de un servidor siempre van aquí.
+        let here = self.settings.usage_place == UsagePlace::Bottom || remote.is_some();
+        let has_agents = here && (!rows.is_empty() || !others.is_empty());
         v_flex()
             .flex_shrink_0()
             .border_t_1()
@@ -1202,6 +1209,55 @@ impl Workspace {
                     .child(pct.map_or_else(|| "—".to_string(), |p| format!("{p:.0} %"))),
             )
             .into_any_element()
+    }
+
+    /// Los agentes con límite conocido en la barra de título (0.9.0): ícono, barrita y porcentaje.
+    pub(super) fn render_usage_top(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.settings.usage_place != UsagePlace::Top {
+            return None;
+        }
+        let c = &self.colors;
+        let items: Vec<AnyElement> = self
+            .installed
+            .iter()
+            .filter_map(|id| {
+                let card = self.usage_card(id)?;
+                let pct = ring_pct(card.limits.as_ref())?;
+                let color = match RingLevel::from_pct(pct) {
+                    RingLevel::Normal => brand(card.color),
+                    RingLevel::High | RingLevel::Critical => limit_color(pct, c),
+                };
+                let icon = agent_glyph(card.icon, card.letter, card.color, 15.);
+                Some(
+                    self.wire_installed(id, card, cx)
+                        .occlude()
+                        .h(px(28.))
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .gap(px(7.))
+                        .rounded(px(7.))
+                        .child(icon)
+                        .child(
+                            div()
+                                .w(px(USAGE_BAR))
+                                .h(px(4.))
+                                .rounded_full()
+                                .bg(c.muted.opacity(0.25))
+                                .child(div().h_full().rounded_full().w(relative(pct / 100.)).bg(color)),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(c.muted)
+                                .whitespace_nowrap()
+                                .child(format!("{pct:.0} %")),
+                        )
+                        .into_any_element(),
+                )
+            })
+            .collect();
+        (!items.is_empty()).then(|| h_flex().flex_shrink_0().gap(px(2.)).children(items).into_any_element())
     }
 
     /// Lo común de un agente instalado: su tarjeta al pasar el mouse y abrirlo en la sesión activa con

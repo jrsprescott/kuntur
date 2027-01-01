@@ -53,6 +53,8 @@ impl Workspace {
             .iter()
             .map(|s| NavItem::new(s.label.clone(), true))
             .collect();
+        items.push(NavItem::separator());
+        items.push(NavItem::new(crate::i18n::t(crate::i18n::T::CompareMenu), true));
         if self.shell_menu_template_count() > 0 {
             items.push(NavItem::separator());
             items.extend(self.template_names().into_iter().map(|n| NavItem::new(n, true)));
@@ -65,7 +67,10 @@ impl Workspace {
         if let Some(command) = self.shells.get(n).map(|s| s.command.clone()) {
             self.shell_menu = None;
             self.new_session_with(Some(command), window, cx);
-        } else if let Some(t) = n.checked_sub(self.shells.len() + 1) {
+        } else if n == self.shells.len() + 1 {
+            self.shell_menu = None;
+            self.open_compare(window, cx);
+        } else if let Some(t) = n.checked_sub(self.shells.len() + 3) {
             self.open_template(t, window, cx);
         }
     }
@@ -85,6 +90,7 @@ impl Workspace {
                     this.new_session_welcome(Some(command.clone()), window, cx);
                 }))
         };
+        let compare = self.shells.len() + 1;
         let list = menu::panel("shell-menu", c)
             .min_w(px(220.))
             .font_family(self.ui_font.clone())
@@ -100,8 +106,20 @@ impl Workspace {
                     .render(c),
                 )
             })
+            .child(menu::separator(c))
+            .child(
+                Row::new("shell-menu-compare", crate::i18n::t(crate::i18n::T::CompareMenu))
+                    .icon(IconName::Columns3)
+                    .tracked(self.menu_nav.is_selected(compare))
+                    .render(c)
+                    .on_hover(cx.listener(move |this, inside: &bool, _, cx| this.hover_menu_row(compare, *inside, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.shell_menu = None;
+                        this.open_compare(window, cx);
+                    })),
+            )
             // Fase 2: las plantillas de sesión, debajo de los shells.
-            .children(self.shell_menu_templates(self.shells.len() + 1, cx));
+            .children(self.shell_menu_templates(compare + 2, cx));
         Some(
             deferred(
                 div()

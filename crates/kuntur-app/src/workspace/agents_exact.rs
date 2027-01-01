@@ -13,13 +13,12 @@ use kuntur_term::SignalState;
 
 use super::*;
 use crate::dock::Slot;
+use crate::i18n::{T, t};
 
 /// Cuánto se ve un aviso abajo a la derecha.
 const NOTICE_SECS: u64 = 6;
 /// Espera antes de escribir en una terminal recién abierta (que su shell arranque).
 const NEW_TERMINAL_DELAY: Duration = Duration::from_millis(1_500);
-/// Subagentes que se muestran bajo un agente (los demás se cuentan).
-const MAX_SUB_ROWS: usize = 8;
 
 /// Instalador de los ganchos de Claude Code abierto.
 struct Installer {
@@ -57,6 +56,11 @@ impl ExactAgents {
     /// Diálogo "Instalar ganchos" abierto (la vista previa oculta el visor web mientras tanto).
     pub(super) fn installer_open(&self) -> bool {
         self.installer.is_some()
+    }
+
+    /// Chats de los agentes abiertos.
+    pub(super) fn chats(&self) -> impl Iterator<Item = &String> {
+        self.tracker.panes().filter_map(|(_, p)| p.chat.as_ref())
     }
 }
 
@@ -203,6 +207,8 @@ impl Workspace {
             // Mejoras 6 y 7 (2026-12): marcas de prompts y chat para reanudar.
             self.note_prompt_event(&ev, cx);
             self.note_resume_event(&ev);
+            self.note_step_event(&ev, cx);
+            self.note_chat_title(&ev, cx);
             // Fase 2: guardarraíl de comandos peligrosos y lecturas de archivos con secretos.
             self.note_guard_event(&ev, cx);
             // Fase 2: la cola de prompts sabe que el agente empezó el turno.
@@ -234,6 +240,11 @@ impl Workspace {
         self.flush_prompt_queues(cx);
         // Fase 3: el celular ve el estado nuevo.
         self.mobile_publish(cx);
+    }
+
+    /// Lo que se sabe del agente de una terminal por sus eventos.
+    pub(super) fn exact_agent(&self, session: u64, docked: bool) -> Option<&kuntur_agents::PaneAgent> {
+        self.exact.tracker.get(self.token_of(session, docked)?)
     }
 
     /// Estado exacto del agente de una terminal (Fase 2: la cola de prompts).
@@ -279,7 +290,7 @@ impl Workspace {
 
     /// Agrega el estado exacto a las filas del monitor y las filas de agentes que solo se conocen por
     /// eventos (sin proceso reconocido; p. ej. por OSC 7501).
-    pub(super) fn with_exact(&self, mut rows: Vec<AgentRow>) -> Vec<AgentRow> {
+    pub(super) fn with_exact(&self, mut rows: Vec<AgentRow>, cx: &App) -> Vec<AgentRow> {
         let mut used: HashSet<&String> = HashSet::new();
         for r in &mut rows {
             let Some(token) = self.token_of(r.session_id, r.docked) else {
@@ -313,7 +324,9 @@ impl Workspace {
                 }
                 Some(AgentRow {
                     session_id: sid,
-                    session_name: self.sessions.get(sid)?.name.clone(),
+                    session_name: self.tab_label(sid, cx),
+                    task: self.row_task(sid, docked, cx),
+                    folder: self.folder_of(sid, docked, cx),
                     docked,
                     agent: p.agent.clone(),
                     name: self.agent_name(&p.agent),
@@ -461,7 +474,7 @@ impl Workspace {
                 .await;
             let _ = this.update_in(cx, |w, window, cx| match result {
                 Ok((plan, prep)) => {
-                    w.open_worktree_session(&plan, &agent.id, window, cx);
+                    w.open_worktree_session(&plan, &agent, window, cx);
                     w.finish_worktree_setup(&plan, &prep, window, cx);
                 }
                 Err(e) => w.show_notice(e, cx),
@@ -470,16 +483,18 @@ impl Workspace {
         .detach();
     }
 
-    fn open_worktree_session(&mut self, plan: &WorktreePlan, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(def) = self.catalog.get(agent).cloned() else {
-            return;
-        };
+    /// Abre una sesión en el worktree y lanza el agente ahí; devuelve la sesión.
+    pub(super) fn open_worktree_session(
+        &mut self,
+        plan: &WorktreePlan,
+        def: &kuntur_agents::AgentDef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
         self.exact.next_session_dir = Some(plan.path.clone());
         self.new_session(window, cx);
         self.exact.next_session_dir = None;
-        let Some(sid) = self.sessions.active_id() else {
-            return;
-        };
+        let sid = self.sessions.active_id()?;
         let name = plan
             .path
             .file_name()
@@ -488,12 +503,13 @@ impl Workspace {
         self.exact.worktrees.insert(sid, plan.path.clone());
         self.persist();
         // F10: con el MCP y las opciones del perfil de la sesión (la nueva toma el perfil inicial).
-        let line = self.agent_launch_line(sid, &def, ShellFlavor::from_program(None), cx);
+        let line = self.agent_launch_line(sid, def, ShellFlavor::from_program(None), cx);
         if let Some(view) = self.terminal(sid, false) {
             view.read(cx).send_line(line, NEW_TERMINAL_DELAY);
         }
         self.busy.insert((sid, false));
         self.show_notice(format!("Worktree en la rama {}", plan.branch), cx);
+        Some(sid)
     }
 
     /// Anota que la sesión `id` está en el worktree `path` (plantillas de sesión, Fase 2).
@@ -564,70 +580,19 @@ impl Workspace {
 
     // ── Dibujo ──────────────────────────────────────────────────────────────
 
-    /// Filas extra bajo un agente: subagentes, permiso pendiente y comando sugerido.
+    /// Filas extra bajo un agente: permiso pendiente y comando sugerido.
     pub(super) fn render_row_extras(&self, r: &AgentRow, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(e) = &r.exact else {
             return Vec::new();
         };
-        let c = &self.colors;
         let mut out = Vec::new();
-        let indent = px(44.);
-        for (i, s) in e.subagents.iter().take(MAX_SUB_ROWS).enumerate() {
-            let tip: SharedString = format!(
-                "{} · {}",
-                s.kind,
-                s.action
-                    .clone()
-                    .unwrap_or_else(|| if s.working { "trabajando" } else { "terminó" }.into())
-            )
-            .into();
-            out.push(
-                h_flex()
-                    .id(SharedString::from(format!("sub-{}-{i}", r.key())))
-                    .h(px(22.))
-                    .pl(indent)
-                    .pr(px(8.))
-                    .gap(px(6.))
-                    .items_center()
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(div().size(px(5.)).flex_shrink_0().rounded_full().bg(if s.working {
-                        c.accent
-                    } else {
-                        c.muted.opacity(0.5)
-                    }))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_color(if s.working { c.text } else { c.muted })
-                            .child(s.kind.clone()),
-                    )
-                    .when_some(s.action.clone(), |this, a| {
-                        this.child(div().min_w_0().overflow_hidden().text_ellipsis().child(a))
-                    })
-                    .into_any_element(),
-            );
-        }
-        if e.subagents.len() > MAX_SUB_ROWS {
-            out.push(
-                div()
-                    .h(px(18.))
-                    .pl(indent)
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .child(format!("y {} más", e.subagents.len() - MAX_SUB_ROWS))
-                    .into_any_element(),
-            );
-        }
         // Fase 2: pedido del guardarraíl (va antes del permiso: lo pide el gancho, antes que el agente).
         if let Some(bar) = self.render_guard_bar(r, cx) {
             out.push(bar);
         }
         if e.state == ExactState::Permission {
-            out.push(self.render_permission_bar(r, e.permission.clone(), cx));
+            let what = e.command.clone().or_else(|| e.permission.clone());
+            out.push(self.render_permission_bar(r, what, cx));
         }
         if e.state != ExactState::Working
             && let Some(cmd) = e.suggestions.last()
@@ -637,7 +602,12 @@ impl Workspace {
         out
     }
 
-    fn small_button(&self, id: SharedString, label: &'static str, primary: bool) -> Stateful<Div> {
+    pub(super) fn small_button(
+        &self,
+        id: SharedString,
+        label: impl Into<SharedString>,
+        primary: bool,
+    ) -> Stateful<Div> {
         let c = &self.colors;
         let hover = c.hover;
         div()
@@ -664,11 +634,10 @@ impl Workspace {
                         .hover(move |s| s.bg(hover))
                 }
             })
-            .child(label)
+            .child(label.into())
     }
 
-    /// El comando de un permiso o una sugerencia: bloque monoespaciado del color de la terminal, de
-    /// hasta tres líneas (entero en el tooltip).
+    /// El comando de un permiso o una sugerencia: bloque monoespaciado del color de la terminal.
     fn command_block(&self, id: SharedString, text: String, color: Hsla, tip: SharedString) -> Stateful<Div> {
         let c = &self.colors;
         div()
@@ -683,8 +652,6 @@ impl Workspace {
             .text_size(px(11.))
             .font_family(self.mono_font.clone())
             .text_color(color)
-            .overflow_hidden()
-            .line_clamp(3)
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .child(text)
     }
@@ -701,25 +668,30 @@ impl Workspace {
             .pt(px(2.))
             .pb(px(8.))
             .gap(px(6.))
-            .child(self.command_block(
-                format!("perm-what-{key}").into(),
-                what.unwrap_or_else(|| "pide permiso".into()),
-                c.warn,
-                tip,
-            ))
+            .child(
+                self.command_block(
+                    format!("perm-what-{key}").into(),
+                    what.unwrap_or_else(|| "pide permiso".into()),
+                    c.warn,
+                    tip,
+                )
+                // Siempre entero: si es largo, se desplaza.
+                .max_h(px(170.))
+                .overflow_y_scroll(),
+            )
             .when(can_answer(&r.agent), |this| {
                 this.child(
                     h_flex()
                         .gap(px(5.))
                         .child(
-                            self.small_button(format!("allow-{key}").into(), "Permitir", true)
+                            self.small_button(format!("allow-{key}").into(), t(T::WorkingAllow), true)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.answer_permission(sid, docked, &agent, Answer::Allow, cx);
                                 })),
                         )
                         .child(
-                            self.small_button(format!("deny-{key}").into(), "Rechazar", false)
+                            self.small_button(format!("deny-{key}").into(), t(T::WorkingDeny), false)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.answer_permission(sid, docked, &agent2, Answer::Deny, cx);
@@ -747,12 +719,16 @@ impl Workspace {
             .pt(px(2.))
             .pb(px(8.))
             .gap(px(6.))
-            .child(self.command_block(
-                format!("suggest-cmd-{key}").into(),
-                format!("$ {first}"),
-                if risky { c.warn } else { c.text },
-                tip,
-            ))
+            .child(
+                self.command_block(
+                    format!("suggest-cmd-{key}").into(),
+                    format!("$ {first}"),
+                    if risky { c.warn } else { c.text },
+                    tip,
+                )
+                .overflow_hidden()
+                .line_clamp(3),
+            )
             .child(
                 h_flex()
                     .gap(px(5.))

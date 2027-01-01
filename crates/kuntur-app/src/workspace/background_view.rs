@@ -150,14 +150,6 @@ impl Workspace {
             .list
             .iter()
             .filter(|a| {
-                let waiting = matches!(a.state, BackgroundState::Permission | BackgroundState::Reply);
-                match self.agent_filter {
-                    AgentFilter::All => true,
-                    AgentFilter::Waiting => waiting,
-                    AgentFilter::Working => a.state == BackgroundState::Working,
-                }
-            })
-            .filter(|a| {
                 let name = a.name.as_deref().unwrap_or_default();
                 crate::command_palette::matches(query, &format!("claude {name} {}", a.cwd))
             })

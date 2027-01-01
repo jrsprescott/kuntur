@@ -107,7 +107,9 @@ impl Workspace {
         if hidden {
             self.activate(id, window, cx);
         }
-        if self.files_open() && self.files_only_changes() == only_changes && !hidden {
+        let steps = self.steps_shown(cx);
+        self.show_steps(false, cx);
+        if self.files_open() && self.files_only_changes() == only_changes && !hidden && !steps {
             self.files.memory.open.remove(&id);
             // El árbol deja de dibujarse: el teclado vuelve a la terminal.
             let focused = self.files.focus.is_focused(window);
@@ -126,6 +128,18 @@ impl Workspace {
             self.sync_files(true, cx);
         }
         cx.notify();
+    }
+
+    /// Abre el panel en los archivos cambiados (si ya se ven, no lo cierra).
+    pub(in crate::workspace) fn show_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !(self.files_open() && self.files_only_changes()) {
+            self.toggle_files_as(true, window, cx);
+        }
+    }
+
+    /// Los archivos cambiaron por algo que no es un comando de la terminal.
+    pub(in crate::workspace) fn files_marks_stale(&mut self) {
+        self.files.git.stale = true;
     }
 
     /// Ctrl+Shift+E y el ícono del riel.
@@ -358,7 +372,12 @@ impl Workspace {
                         .h_full()
                         .w(px(width - sash::HIT_WIDTH))
                         .bg(c.surface)
-                        .child(self.render_files_view(cx)),
+                        .children(self.render_side_tabs(cx))
+                        .child(if self.steps_shown(cx) {
+                            self.render_steps(cx)
+                        } else {
+                            self.render_files_view(cx)
+                        }),
                 )
         });
         Some(
@@ -368,6 +387,56 @@ impl Workspace {
                 .children(panel)
                 .child(self.render_files_rail(open, cx))
                 .into_any_element(),
+        )
+    }
+
+    /// "Archivos", "Cambios" y "Pasos N", en un repositorio local.
+    fn render_side_tabs(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let count = self.steps_count(cx)?;
+        let c = &self.colors;
+        let steps = self.steps_shown(cx);
+        let changes = !steps && self.files_only_changes();
+        let (selected, text) = (c.selected, c.text);
+        let tab = |id: &'static str, label: String, on: bool| {
+            div()
+                .id(id)
+                .px(px(10.))
+                .h(px(24.))
+                .flex()
+                .items_center()
+                .rounded(px(6.))
+                .text_size(px(12.))
+                .text_color(if on { c.text } else { c.muted })
+                .cursor_pointer()
+                .when(on, |d| d.bg(selected).font_weight(FontWeight::MEDIUM))
+                .when(!on, |d| d.hover(move |s| s.text_color(text)))
+                .child(label)
+        };
+        let title = if count == 0 {
+            t(T::StepsTitle).to_string()
+        } else {
+            format!("{} {count}", t(T::StepsTitle))
+        };
+        Some(
+            h_flex()
+                .flex_shrink_0()
+                .h(px(40.))
+                .px(px(8.))
+                .gap(px(2.))
+                .items_center()
+                .child(
+                    tab("side-files", t(T::FilesTitle).into(), !steps && !changes).when(steps || changes, |d| {
+                        d.on_click(cx.listener(|this, _, window, cx| this.toggle_files_as(false, window, cx)))
+                    }),
+                )
+                .child(
+                    tab("side-changes", t(T::FilesChanges).into(), changes).when(!changes, |d| {
+                        d.on_click(cx.listener(|this, _, window, cx| this.toggle_files_as(true, window, cx)))
+                    }),
+                )
+                .child(
+                    tab("side-steps", title, steps).on_click(cx.listener(|this, _, _, cx| this.show_steps(true, cx))),
+                ),
         )
     }
 

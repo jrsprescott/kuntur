@@ -593,9 +593,13 @@ fn spawn_reader<R: Read + Send + 'static>(mut r: R) -> Option<std::thread::JoinH
 /// plano).
 pub fn run_hidden(program: &str, dir: &Path, args: &[&str], timeout: Duration) -> Result<RunOutput, RunError> {
     let mut cmd = Command::new(program);
-    cmd.current_dir(dir)
-        .args(args)
-        .env("GH_PROMPT_DISABLED", "1")
+    cmd.current_dir(dir).args(args);
+    run_command(cmd, timeout)
+}
+
+/// Como [`run_hidden`], con el comando ya armado (para darle variables de entorno propias).
+pub fn run_command(mut cmd: Command, timeout: Duration) -> Result<RunOutput, RunError> {
+    cmd.env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())

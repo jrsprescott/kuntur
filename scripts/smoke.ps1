@@ -308,7 +308,33 @@ param(
     # tape (se cierra enseguida).
     [switch]$Screen,
     # Fondo de la ventana para la prueba (sin tocar la configuración del usuario).
-    [ValidateSet('', 'mica', 'mica_alt', 'ninguno')][string]$Effect = '',
+    [ValidateSet('', 'mica', 'mica_alt', 'vidrio', 'ninguno')][string]$Effect = '',
+    # 0.9.0: transparencia del vidrio (0-100), estilo de pestaña, pareja de letra (0-3) y uso arriba.
+    [string]$Glass = '',
+    [ValidateSet('', 'halo', 'capsula', 'unida', 'color_agente')][string]$Tabs = '',
+    [string]$Fonts = '',
+    [switch]$UsageTop,
+    # 0.9.0: abre la página 'Agentes trabajando' (usar con -AgentEvents).
+    # Tarjeta de memoria por sesión abierta (0.10.0).
+    [switch]$Memory,
+    # Pasos de un agente en el repositorio inventado de -GitStatus (0.10.0), y los cambios del primero.
+    [switch]$Steps,
+    [switch]$StepDiff,
+    # Comparar agentes: 'form' (el cuadro) o 'run' (entera, con un agente inventado); usar con -GitStatus.
+    [ValidateSet('', 'form', 'run')]
+    [string]$Compare = '',
+    [switch]$CompareKeep,
+    [switch]$CompareTerminals,
+    # Búsqueda en los chats (0.10.0) abierta con este texto, sobre un historial inventado.
+    [string]$Chats = '',
+    [switch]$Working,
+    # 0.9.0: sesiones divididas, p. ej. 'h50(0,v50(1,2))' (usar con -Sessions).
+    [string]$Split = '',
+    # 0.9.0: arrastra de un punto a otro dentro de la ventana con eventos internos a los 5 s
+    # ('x1,y1,x2,y2' o 'x1,y1,x2,y2,soltar'; en px de la ventana). No mueve el mouse del sistema.
+    [string]$Drag = '',
+    # Compila y prueba la variante de desarrollo: mucho más rápida de compilar; no sirve para medir.
+    [switch]$Dev,
     # Tema automático (Ronda 2) con el modo de Windows FINGIDO ('light' / 'dark'): nunca se lee ni
     # se cambia el de Windows del usuario.
     [ValidateSet('', 'light', 'dark')][string]$AutoTheme = '',
@@ -349,10 +375,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 Push-Location $root
-try { cargo build -p kuntur-app -p kuntur-hook -p kuntur-mcp -p kuntur-tmux --release -q } finally { Pop-Location }
+try { cargo build -p kuntur-app -p kuntur-hook -p kuntur-mcp -p kuntur-tmux $(if (-not $Dev) { '--release' }) -q } finally { Pop-Location }
 # Carpeta donde compila Cargo: respeta CARGO_TARGET_DIR (si no, el exe viejo de target\release
 # del repo pasaría por el nuevo).
-$release = Join-Path (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory 'release'
+$release = Join-Path (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory $(if ($Dev) { 'debug' } else { 'release' })
 $exe = Join-Path $release 'kuntur.exe'
 
 Add-Type -AssemblyName System.Drawing
@@ -360,6 +386,7 @@ Add-Type @"
 using System; using System.Runtime.InteropServices;
 public static class KunturSmoke {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -433,6 +460,55 @@ if ($Badges) { $smokeEnv.KUNTUR_SMOKE_BADGES = '1' }
 if ($Launch) { $smokeEnv.KUNTUR_SMOKE_LAUNCH = $Launch }
 if ($Config) { $smokeEnv.KUNTUR_CONFIG = (Resolve-Path $Config).Path }
 if ($Dock) { $smokeEnv.KUNTUR_SMOKE_DOCK = $Dock }
+if ($Glass) { $smokeEnv.KUNTUR_SMOKE_GLASS = $Glass }
+if ($Tabs) { $smokeEnv.KUNTUR_SMOKE_TABS = $Tabs }
+if ($Fonts) { $smokeEnv.KUNTUR_SMOKE_FONTS = $Fonts }
+if ($Drag) { $smokeEnv.KUNTUR_SMOKE_DRAG = $Drag }
+if ($Split) { $smokeEnv.KUNTUR_SMOKE_SPLIT = $Split }
+if ($Working) { $smokeEnv.KUNTUR_SMOKE_WORKING = '1' }
+if ($Steps) {
+    $stepsRoot = Join-Path $env:TEMP 'kuntur-smoke-pasos'
+    if (Test-Path $stepsRoot) { Remove-Item $stepsRoot -Recurse -Force }
+    $smokeEnv.KUNTUR_SMOKE_STEPS = $stepsRoot
+}
+if ($StepDiff) { $smokeEnv.KUNTUR_SMOKE_STEP_DIFF = '1' }
+if ($Compare) {
+    $smokeEnv.KUNTUR_SMOKE_COMPARE = $Compare
+    $smokeEnv.KUNTUR_SMOKE_STEPS = Join-Path $env:TEMP 'kuntur-smoke-pasos'
+    # En lugar de los agentes, un programa que escribe un archivo y termina.
+    $fakeAgent = Join-Path $env:TEMP 'kuntur-smoke-agente.cmd'
+    [System.IO.File]::WriteAllText($fakeAgent, "@echo off`r`necho Trabajando en la tarea`r`nmkdir src 2>nul`r`n(echo const neto = 1;& echo module.exports = neto;)> src\%RANDOM%.js`r`necho Listo`r`n")
+    $smokeEnv.KUNTUR_SMOKE_COMPARE_AGENT = $fakeAgent
+}
+if ($CompareTerminals) { $smokeEnv.KUNTUR_SMOKE_COMPARE_TERMINALS = '1' }
+if ($CompareKeep) { $smokeEnv.KUNTUR_SMOKE_COMPARE_KEEP = '1' }
+if ($Memory) { $smokeEnv.KUNTUR_SMOKE_MEMORY = '1' }
+if ($Chats) {
+    # Historial INVENTADO en una carpeta temporal: nunca el del usuario.
+    $chatsHome = Join-Path ([IO.Path]::GetTempPath()) 'kuntur-smoke-chats'
+    $claudeDir = Join-Path $chatsHome '.claude\projects\C--demo'
+    $codexDir = Join-Path $chatsHome '.codex\sessions\2027'
+    New-Item -ItemType Directory -Force $claudeDir, $codexDir | Out-Null
+    $fake = @(
+        @{ file = "$claudeDir\a1.jsonl"; title = 'Corregir el total con descuento'; cwd = 'C:\demo\api-pagos'; text = 'El total sale mal cuando hay un descuento mayor que el subtotal: corrige el cálculo y agrega pruebas.'; hours = 2 },
+        @{ file = "$codexDir\b2.jsonl"; title = ''; cwd = 'C:\demo\tienda-web'; text = 'Cupones del carrito: hay que aplicar el descuento antes del envío, no después'; hours = 74 },
+        @{ file = "$claudeDir\c3.jsonl"; title = 'Reporte mensual en PDF'; cwd = 'C:\demo\informes'; text = 'Agrega una columna con el descuento de cada venta y otra con el total neto.'; hours = 200 }
+    )
+    foreach ($f in $fake) {
+        $lines = if ($f.title) {
+            @{ type = 'user'; message = [ordered]@{ role = 'user'; content = $f.text }; cwd = $f.cwd } | ConvertTo-Json -Compress -Depth 5
+            @{ type = 'ai-title'; aiTitle = $f.title; sessionId = 'x' } | ConvertTo-Json -Compress
+        } else {
+            @{ type = 'session_meta'; payload = @{ id = 'b2'; cwd = $f.cwd } } | ConvertTo-Json -Compress
+            @{ type = 'response_item'; payload = @{ type = 'message'; role = 'user'; content = @(@{ type = 'input_text'; text = $f.text }) } } | ConvertTo-Json -Compress -Depth 6
+        }
+        [IO.File]::WriteAllLines($f.file, [string[]]$lines)
+        (Get-Item $f.file).LastWriteTime = (Get-Date).AddHours(-$f.hours)
+    }
+    $smokeEnv.KUNTUR_SMOKE_CHATS = $Chats
+    $smokeEnv.KUNTUR_SMOKE_CHATS_HOME = $chatsHome
+}
+if ($UsageTop) { $smokeEnv.KUNTUR_SMOKE_USAGE_TOP = '1' }
 if ($AgentEvents) { $smokeEnv.KUNTUR_SMOKE_AGENT_EVENTS = (Resolve-Path $AgentEvents).Path }
 if ($Background) { $smokeEnv.KUNTUR_SMOKE_BACKGROUND = (Resolve-Path $Background).Path }
 if ($SendSuggestion -gt 0) { $smokeEnv.KUNTUR_SMOKE_SEND_SUGGESTION = "$SendSuggestion" }
@@ -536,6 +612,16 @@ if ($GitStatus) {
     $text = (1..17 | ForEach-Object { "linea $_" }) + (1..9 | ForEach-Object { "nueva $_" })
     [System.IO.File]::WriteAllText((Join-Path $shop 'pagos.js'), ($text -join "`n") + "`n")
     Set-SmokeLines (Join-Path $shop 'carrito.js') 3 'nuevo'
+    # Para los botones del proyecto (0.10.0).
+    [System.IO.File]::WriteAllText((Join-Path $shop 'package.json'), '{"scripts":{"dev":"node -v","build":"node -v","test":"node -v","lint":"node -v"}}')
+    if ($Compare) {
+        [System.IO.File]::WriteAllText((Join-Path $shop 'pnpm-lock.yaml'), '')
+        [System.IO.File]::WriteAllText((Join-Path $shop 'pruebas.js'), "console.log('Tests  12 passed (12)')")
+        [System.IO.File]::WriteAllText((Join-Path $shop 'package.json'), '{"scripts":{"dev":"node -v","test":"node pruebas.js"}}')
+        $scripted = @('package.json', 'pnpm-lock.yaml', 'pruebas.js')
+        Invoke-SmokeGit $shop (@('add') + $scripted)
+        Invoke-SmokeGit $shop (@('commit', '-q', '-m', 'scripts', '--') + $scripted)
+    }
     Invoke-SmokeGit $shop @('add', 'carrito.js')
     $api = Join-Path $gitRoot 'api-pagos'
     Invoke-SmokeGit $gitRoot @('init', '-q', $api)
@@ -546,12 +632,12 @@ if ($GitStatus) {
     Invoke-SmokeGit $gitRoot @('init', '-q', $blog)
     Set-SmokeLines (Join-Path $blog 'index.md') 4 'entrada'
     Invoke-SmokeGit $blog @('add', '.'); Invoke-SmokeGit $blog @('commit', '-q', '-m', 'inicio')
-    $notes = Join-Path $gitRoot 'notas'
-    New-Item -ItemType Directory -Force -Path $notes | Out-Null
-    $smokeEnv.KUNTUR_SMOKE_GIT = (@($shop, $api, $blog, $notes) -join ';')
+    $plain = Join-Path $gitRoot 'notas'
+    New-Item -ItemType Directory -Force -Path $plain | Out-Null
+    $smokeEnv.KUNTUR_SMOKE_GIT = (@($shop, $api, $blog, $plain) -join ';')
     if ($Welcome) {
         $WelcomeFavorites = @($shop)
-        $WelcomeFolders = @($api, $blog, $notes)
+        $WelcomeFolders = @($api, $blog, $plain)
     }
 }
 if ($Worktree) {
@@ -656,7 +742,12 @@ if ($Mcp) {
 }
 foreach ($k in $smokeEnv.Keys) { Set-Item "Env:$k" $smokeEnv[$k] }
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
-$p = Start-Process $exe -PassThru
+# La variante de desarrollo es un programa de consola: sin CreateNoWindow se abriría una consola en la
+# pantalla principal (y se mediría esa ventana).
+$start = New-Object System.Diagnostics.ProcessStartInfo $exe
+$start.UseShellExecute = $false
+$start.CreateNoWindow = [bool]$Dev
+$p = [System.Diagnostics.Process]::Start($start)
 foreach ($k in $smokeEnv.Keys) { Remove-Item "Env:$k" }
 foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] }
 
@@ -700,6 +791,13 @@ if ($BlockHover) { $dockWait += 2 }
 if ($Mcp -eq 'probar') { $dockWait += 4 }
 if ($Mcp -eq 'linea') { $dockWait += 3 }
 Start-Sleep -Seconds ($WaitSec + $Commands.Count + $dockWait)
+# Windows deja opaco el vidrio de las ventanas sin foco: WM_NCACTIVATE hace que solo esta se dibuje
+# como activa, sin quitarle el foco a nadie.
+if ($Effect -eq 'vidrio') {
+    [KunturSmoke]::SendMessage($p.MainWindowHandle, 0x86, [IntPtr]0, [IntPtr]0) | Out-Null
+    [KunturSmoke]::SendMessage($p.MainWindowHandle, 0x86, [IntPtr]1, [IntPtr]0) | Out-Null
+    Start-Sleep -Milliseconds 800
+}
 
 $r = New-Object KunturSmoke+RECT
 $hwnd = [KunturSmoke]::Largest([uint32]$p.Id, $p.MainWindowHandle)

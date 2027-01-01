@@ -42,6 +42,43 @@ fn over(top: Rgba8, bottom: Rgb8) -> Rgb8 {
 /// Windows Terminal (la terminal y los menús no cambian).
 const CHROME_ALPHA: f32 = 0.35;
 
+/// Opacidad máxima del fondo de la terminal con el vidrio: se ve algo del escritorio detrás.
+const GLASS_TERMINAL_ALPHA: f32 = 0.82;
+
+/// Lo que hay detrás del contenido de la ventana.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Backdrop {
+    /// Opacidad del degradado del tema (1 = ventana opaca).
+    pub alpha: f32,
+    /// Vidrio: también la terminal deja ver el fondo.
+    pub glass: bool,
+}
+
+impl Backdrop {
+    pub const OPAQUE: Self = Self {
+        alpha: 1.0,
+        glass: false,
+    };
+
+    /// El de un efecto de ventana; `glass`, la transparencia elegida para el vidrio (0–100).
+    pub fn of(effect: WindowEffect, glass: u8) -> Self {
+        Self {
+            alpha: crate::window_effect::window_alpha(effect, glass),
+            glass: effect == WindowEffect::Acrylic,
+        }
+    }
+
+    /// Fondo de la terminal del tema sobre este fondo.
+    fn terminal(self, c: Rgba8) -> Rgba8 {
+        let own = f32::from(c.a) / 255.0;
+        if self.glass && own > GLASS_TERMINAL_ALPHA {
+            with_alpha(c, GLASS_TERMINAL_ALPHA)
+        } else {
+            c
+        }
+    }
+}
+
 /// Capa de la ventana (barra de título, panel) con Mica detrás (`backdrop`): si era opaca se vuelve
 /// translúcida; si ya tenía alfa queda igual.
 fn chrome_layer(c: Rgba8, backdrop: bool) -> Rgba8 {
@@ -194,12 +231,13 @@ pub struct UiColors {
 
 impl UiColors {
     pub fn from_theme(t: &Theme) -> Self {
-        Self::from_theme_with(t, 1.0)
+        Self::from_theme_with(t, Backdrop::OPAQUE)
     }
 
-    /// Con el degradado de la ventana a `alpha` (Mica detrás; ver `window_effect`).
-    pub fn from_theme_with(t: &Theme, alpha: f32) -> Self {
+    /// Con un efecto detrás de la ventana (ver `window_effect`).
+    pub fn from_theme_with(t: &Theme, behind: Backdrop) -> Self {
         let ui = &t.ui;
+        let alpha = behind.alpha;
         let backdrop = alpha < 1.0;
         let stop = |c: Rgba8| to_hsla(with_alpha(c, alpha));
         let window = match ui.window_gradient.as_slice() {
@@ -235,7 +273,7 @@ impl UiColors {
                     linear_color_stop(to_hsla(Rgba8 { a: 0, ..g }), 0.5),
                 )
             }),
-            terminal: to_hsla(ui.terminal_bg),
+            terminal: to_hsla(behind.terminal(ui.terminal_bg)),
             syntax: SyntaxColors::from_palette(&t.syntax_palette()),
             light: t.is_light(),
         }
@@ -289,10 +327,21 @@ pub fn mica_backdrops(light: bool) -> [u32; 3] {
     }
 }
 
+/// Lo mismo para el vidrio: el acrílico de Windows iguala la luminosidad del escritorio a la de su
+/// tinte (#2c2c2c en oscuro, #fcfcfc en claro); lo que queda de variación, con margen.
+#[cfg(test)]
+pub fn acrylic_backdrops(light: bool) -> [u32; 3] {
+    if light {
+        [0xff_ff_ff, 0xf3_f3_f3, 0xc0_c0_c0]
+    } else {
+        [0x10_10_10, 0x2c_2c_2c, 0x58_58_58]
+    }
+}
+
 /// Fondos sobre los que se dibuja texto: el degradado y cada capa de la interfaz mezclada sobre
 /// cada color del degradado (`surface_2` también sobre `surface`). Con `detras` (Mica o
 /// acrílico), el degradado es translúcido sobre ese color.
-pub fn text_backgrounds(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, Rgb8)> {
+pub fn text_backgrounds(t: &Theme, detras: Option<(Rgb8, Backdrop)>) -> Vec<(String, Rgb8)> {
     let mut out = layer_backgrounds(t, detras);
     let selected = selected_layer(t);
     let chosen: Vec<_> = out
@@ -305,7 +354,7 @@ pub fn text_backgrounds(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, 
 }
 
 /// Los fondos de [`text_backgrounds`] sin los de la selección (que se calcula con estos).
-fn layer_backgrounds(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, Rgb8)> {
+fn layer_backgrounds(t: &Theme, detras: Option<(Rgb8, Backdrop)>) -> Vec<(String, Rgb8)> {
     let ui = &t.ui;
     let mut out = Vec::new();
     // Con resplandor, cada color del degradado cuenta también con el resplandor encima.
@@ -315,7 +364,7 @@ fn layer_backgrounds(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, Rgb
         .flat_map(|&stop| std::iter::once((stop, None)).chain(ui.glow.map(|g| (stop, Some(g)))));
     for (i, (stop, glow)) in stops.enumerate() {
         let base = match detras {
-            Some((color, alfa)) => over(with_alpha(stop, alfa), color),
+            Some((color, b)) => over(with_alpha(stop, b.alpha), color),
             None => opaque(stop),
         };
         let base = glow.map_or(base, |g| over(g, base));
@@ -326,7 +375,10 @@ fn layer_backgrounds(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, Rgb
             ("surface", chrome_layer(ui.surface, mica)),
             ("surface_2", ui.surface_2),
             ("popover", ui.popover),
-            ("terminal_bg", ui.terminal_bg),
+            (
+                "terminal_bg",
+                detras.map_or(ui.terminal_bg, |(_, b)| b.terminal(ui.terminal_bg)),
+            ),
         ];
         for (nombre, capa) in capas {
             out.push((format!("{nombre} sobre degradado[{i}]"), over(capa, base)));
@@ -342,12 +394,12 @@ fn layer_backgrounds(t: &Theme, detras: Option<(Rgb8, f32)>) -> Vec<(String, Rgb
 /// Los fondos que da `f` sin efecto y con Mica sobre cada extremo de [`mica_backdrops`].
 fn with_each_backdrop<F>(t: &Theme, f: F) -> Vec<(String, Rgb8)>
 where
-    F: Fn(&Theme, Option<(Rgb8, f32)>) -> Vec<(String, Rgb8)>,
+    F: Fn(&Theme, Option<(Rgb8, Backdrop)>) -> Vec<(String, Rgb8)>,
 {
-    let alpha = crate::window_effect::window_alpha(WindowEffect::Mica);
+    let behind = Backdrop::of(WindowEffect::Mica, 0);
     let mut out = f(t, None);
     for color in mica_backdrops(t.is_light()) {
-        out.extend(f(t, Some((Rgb8::hex(color), alpha))));
+        out.extend(f(t, Some((Rgb8::hex(color), behind))));
     }
     out
 }
@@ -399,7 +451,10 @@ pub fn with_accent(t: &Theme, accent: Rgb8) -> Theme {
 /// de la interfaz (las capas con alfa se mezclan sobre cada color del degradado de la ventana).
 #[cfg(test)]
 mod contraste {
-    use super::{MIN_CONTRAST_UI as TENUE, mica_backdrops, opaque, text_backgrounds as fondos, with_accent};
+    use super::{
+        Backdrop, MIN_CONTRAST_UI as TENUE, acrylic_backdrops, mica_backdrops, opaque, text_backgrounds as fondos,
+        with_accent,
+    };
     use kuntur_config::{Rgba8, Theme, ThemeId, WindowEffect, builtin};
     use kuntur_term::Rgb8;
 
@@ -407,11 +462,11 @@ mod contraste {
     const TEXTO: f32 = 4.5;
 
     /// Pares (color, fondo) por debajo del mínimo, con su contraste.
-    fn fallas(id: ThemeId, detras: Option<(Rgb8, f32)>) -> Vec<String> {
+    fn fallas(id: ThemeId, detras: Option<(Rgb8, Backdrop)>) -> Vec<String> {
         fallas_de(&builtin(id), id.key(), detras)
     }
 
-    fn fallas_de(t: &Theme, key: &str, detras: Option<(Rgb8, f32)>) -> Vec<String> {
+    fn fallas_de(t: &Theme, key: &str, detras: Option<(Rgb8, Backdrop)>) -> Vec<String> {
         let ui = &t.ui;
         let colores: [(&str, Rgba8, f32); 6] = [
             ("text", ui.text, TEXTO),
@@ -448,7 +503,7 @@ mod contraste {
         for id in ThemeId::ALL {
             let detras = mica_backdrops(builtin(id).is_light());
             for effect in [WindowEffect::Mica, WindowEffect::MicaAlt] {
-                let alfa = crate::window_effect::window_alpha(effect);
+                let alfa = Backdrop::of(effect, 100);
                 for color in detras {
                     let fallas = fallas(id, Some((Rgb8::hex(color), alfa)));
                     todas.extend(
@@ -456,6 +511,24 @@ mod contraste {
                             .into_iter()
                             .map(|f| format!("{effect:?} sobre #{color:06x}: {f}")),
                     );
+                }
+            }
+        }
+        assert!(todas.is_empty(), "contraste insuficiente:\n{}", todas.join("\n"));
+    }
+
+    /// Con el vidrio en los dos extremos de su transparencia, también con acento de Windows.
+    #[test]
+    fn todos_los_temas_cumplen_el_contraste_con_vidrio() {
+        let mut todas = Vec::new();
+        for id in ThemeId::ALL {
+            for t in [builtin(id), with_accent(&builtin(id), Rgb8::hex(0x00_78_d4))] {
+                for glass in [0, 50, 100] {
+                    let detras = Backdrop::of(WindowEffect::Acrylic, glass);
+                    for color in acrylic_backdrops(t.is_light()) {
+                        let key = format!("{} a {glass} % sobre #{color:06x}", id.key());
+                        todas.extend(fallas_de(&t, &key, Some((Rgb8::hex(color), detras))));
+                    }
                 }
             }
         }
@@ -479,7 +552,7 @@ mod contraste {
                 let key = format!("{} con acento #{acento:06x}", id.key());
                 todas.extend(fallas_de(&t, &key, None));
                 for effect in [WindowEffect::Mica, WindowEffect::MicaAlt] {
-                    let alfa = crate::window_effect::window_alpha(effect);
+                    let alfa = Backdrop::of(effect, 100);
                     for color in mica_backdrops(t.is_light()) {
                         todas.extend(fallas_de(&t, &key, Some((Rgb8::hex(color), alfa))));
                     }

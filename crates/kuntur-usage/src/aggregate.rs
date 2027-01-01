@@ -61,6 +61,16 @@ pub struct AgentShare {
     pub cost_micros: u64,
 }
 
+/// Uso de una carpeta de proyecto.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectRow {
+    pub path: String,
+    /// Entrada + salida.
+    pub total: u64,
+    /// Costo conocido en micro-dólares.
+    pub cost_micros: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TaskRow {
     pub title: String,
@@ -93,6 +103,11 @@ pub struct Summary {
     pub models: Vec<ModelRow>,
     /// Entrada + salida (y costo) por agente, de mayor a menor.
     pub agents: Vec<AgentShare>,
+    /// Uso por agente de cada barra del gráfico: por hora en "Hoy" (24) y por día en los demás (los
+    /// mismos días que `by_day`). Cada barra, en el orden fijo de los agentes.
+    pub slots: Vec<Vec<AgentShare>>,
+    /// Uso por proyecto, del que más costó al que menos (los turnos sin carpeta no cuentan).
+    pub projects: Vec<ProjectRow>,
     /// Las 10 sesiones con más tokens.
     pub top_tasks: Vec<TaskRow>,
 }
@@ -183,7 +198,20 @@ pub fn window_start(now: i64, tz: &TimeZone) -> i64 {
 /// Resume `records` en el período que termina hoy (zona `tz`). Los períodos son días locales
 /// completos: "7 días" = hoy y los 6 días anteriores.
 pub fn summarize(records: &[UsageRecord], period: Period, now: i64, tz: &TimeZone) -> Summary {
+    summarize_agent(records, period, None, now, tz)
+}
+
+/// Como [`summarize`], solo con los registros de `agent` (`None` = todos).
+pub fn summarize_agent(
+    records: &[UsageRecord],
+    period: Period,
+    agent: Option<AgentKind>,
+    now: i64,
+    tz: &TimeZone,
+) -> Summary {
     use jiff::ToSpan;
+
+    let records = || records.iter().filter(move |r| agent.is_none_or(|a| a == r.agent));
 
     let today = zoned(now, tz).date();
     let end = day_start(next_day(today), tz);
@@ -192,14 +220,14 @@ pub fn summarize(records: &[UsageRecord], period: Period, now: i64, tz: &TimeZon
     let previous_range = Some((day_start(prev_first, tz), day_start(first_day, tz)));
     let start = day_start(first_day, tz);
 
-    let current: Vec<&UsageRecord> = records.iter().filter(|r| r.ts >= start && r.ts < end).collect();
+    let current: Vec<&UsageRecord> = records().filter(|r| r.ts >= start && r.ts < end).collect();
     // Solo se compara si el historial cubre el período anterior completo: si el registro más viejo
     // es posterior a su inicio (historial recortado, como los 30 días que guarda Claude Code por
     // defecto), el % de cambio sería engañoso.
-    let oldest = records.iter().map(|r| r.ts).min();
+    let oldest = records().map(|r| r.ts).min();
     let previous_range = previous_range.filter(|&(from, _)| oldest.is_some_and(|o| o <= from));
     let previous = previous_range.map(|(from, to)| {
-        let prev: Vec<&UsageRecord> = records.iter().filter(|r| r.ts >= from && r.ts < to).collect();
+        let prev: Vec<&UsageRecord> = records().filter(|r| r.ts >= from && r.ts < to).collect();
         totals(&prev)
     });
 
@@ -207,6 +235,7 @@ pub fn summarize(records: &[UsageRecord], period: Period, now: i64, tz: &TimeZon
     let mut per_day: HashMap<Date, (u64, u64)> = HashMap::new();
     let mut heatmap = [[0u64; 24]; 7];
     let mut by_hour = [(0u64, 0u64); 24];
+    let mut slot_records: HashMap<usize, Vec<&UsageRecord>> = HashMap::new();
     for r in &current {
         let z = zoned(r.ts, tz);
         let day = per_day.entry(z.date()).or_default();
@@ -215,6 +244,16 @@ pub fn summarize(records: &[UsageRecord], period: Period, now: i64, tz: &TimeZon
         let hour = usize::try_from(z.hour()).expect("la hora va de 0 a 23");
         by_hour[hour].0 += r.input;
         by_hour[hour].1 += r.output;
+        let slot = match period {
+            Period::Today => hour,
+            Period::Days7 | Period::Days30 => z
+                .date()
+                .since(first_day)
+                .ok()
+                .and_then(|span| usize::try_from(span.get_days()).ok())
+                .unwrap_or(0),
+        };
+        slot_records.entry(slot).or_default().push(r);
         let weekday = usize::try_from(z.weekday().to_monday_zero_offset()).expect("el día va de 0 a 6");
         heatmap[weekday][hour] += 1;
     }
@@ -229,6 +268,18 @@ pub fn summarize(records: &[UsageRecord], period: Period, now: i64, tz: &TimeZon
         day = next_day(day);
     }
 
+    let slot_count = match period {
+        Period::Today => by_hour.len(),
+        Period::Days7 | Period::Days30 => by_day.len(),
+    };
+    let slots = (0..slot_count)
+        .map(|i| {
+            let mut shares = slot_records.get(&i).map_or_default(|records| agents(records));
+            shares.sort_by_key(|a| a.agent);
+            shares
+        })
+        .collect();
+
     Summary {
         start,
         end,
@@ -239,6 +290,8 @@ pub fn summarize(records: &[UsageRecord], period: Period, now: i64, tz: &TimeZon
         heatmap,
         models: models(&current),
         agents: agents(&current),
+        slots,
+        projects: projects(&current),
         top_tasks: top_tasks(&current),
     }
 }
@@ -322,6 +375,32 @@ fn agents(records: &[&UsageRecord]) -> Vec<AgentShare> {
         })
         .collect();
     rows.sort_by(|a, b| b.total.cmp(&a.total).then_with(|| a.agent.cmp(&b.agent)));
+    rows
+}
+
+fn projects(records: &[&UsageRecord]) -> Vec<ProjectRow> {
+    let mut map: HashMap<&str, (u64, u64)> = HashMap::new();
+    for r in records {
+        let Some(path) = r.project.as_deref().filter(|p| !p.is_empty()) else {
+            continue;
+        };
+        let e = map.entry(path).or_default();
+        e.0 += r.total();
+        e.1 += r.cost.micros().unwrap_or(0);
+    }
+    let mut rows: Vec<ProjectRow> = map
+        .into_iter()
+        .map(|(path, (total, cost_micros))| ProjectRow {
+            path: path.to_string(),
+            total,
+            cost_micros,
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        (b.cost_micros, b.total)
+            .cmp(&(a.cost_micros, a.total))
+            .then_with(|| a.path.cmp(&b.path))
+    });
     rows
 }
 
@@ -475,6 +554,33 @@ mod tests {
 
     fn date(s: &str) -> Date {
         s.parse().unwrap()
+    }
+
+    /// Las barras por agente suman lo mismo que el total, y el filtro deja solo a uno.
+    #[test]
+    fn barras_por_agente_proyectos_y_filtro() {
+        let now = now();
+        let mut records = crate::synthetic::records(now, &lima());
+        crate::pricing::PriceTable::builtin().apply(&mut records);
+        for period in Period::ALL {
+            let s = summarize(&records, period, now, &lima());
+            let total: u64 = s.slots.iter().flatten().map(|a| a.total).sum();
+            let cost: u64 = s.slots.iter().flatten().map(|a| a.cost_micros).sum();
+            assert_eq!(total, s.totals.input + s.totals.output, "{period:?}");
+            assert_eq!(cost, s.totals.cost_micros, "{period:?}");
+        }
+        let all = summarize(&records, Period::Days30, now, &lima());
+        assert_eq!(all.slots.len(), all.by_day.len());
+        assert!(all.projects.is_sorted_by(|a, b| a.cost_micros >= b.cost_micros));
+        let one = summarize_agent(&records, Period::Days30, Some(AgentKind::Codex), now, &lima());
+        assert!(one.agents.iter().all(|a| a.agent == AgentKind::Codex));
+        assert_eq!(
+            Some(one.totals.cost_micros),
+            all.agents
+                .iter()
+                .find(|a| a.agent == AgentKind::Codex)
+                .map(|a| a.cost_micros)
+        );
     }
 
     #[test]

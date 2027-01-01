@@ -48,6 +48,8 @@ gpui-kit = { workspace = true }
 smol = { workspace = true }
 sysinfo = { workspace = true }
 jiff = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 kuntur-audit = { path = "../kuntur-audit" }
 kuntur-mcp = { path = "../kuntur-mcp" }
@@ -74,7 +76,7 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com"
 raw-window-handle = "0.6"
 # Fase 3: atajo global (RegisterHotKey), insignias de la CLI que se borran al morir su proceso e ícono en la
 # bandeja del sistema (`Win32_UI_Shell`, `Win32_System_LibraryLoader`).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_UI_Shell", "Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_UI_Shell", "Win32_System_LibraryLoader", "Win32_System_Power"] }
 
 [build-dependencies]
 # F11: ícono de la app incrustado en kuntur.exe (recurso 1: GPUI lo usa para la ventana).

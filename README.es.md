@@ -94,7 +94,7 @@ haya un certificado; ver [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) (polí
 
 Requisitos: Windows 11 x64 (probado; Windows 10 1809+ debería funcionar porque tiene ConPTY), GPU con DirectX 11/12.
 No hace falta instalar fuentes: Kuntur trae las suyas (JetBrains Mono, Cascadia Mono, Fira Code, Hack, IBM Plex Mono,
-Geist Mono, Inter e IBM Plex Sans; ver [`assets/fonts`](assets/fonts)), así se ve igual en Windows Server o en un
+Geist, Geist Mono, Inter e IBM Plex Sans; ver [`assets/fonts`](assets/fonts)), así se ve igual en Windows Server o en un
 Windows 10 sin nada extra. La vista previa de PDF/HTML usa WebView2, que trae Windows.
 
 ## Compilar desde el código

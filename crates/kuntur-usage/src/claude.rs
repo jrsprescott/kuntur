@@ -145,6 +145,68 @@ pub fn read_dir(root: &Path) -> Vec<UsageRecord> {
     reader.finish()
 }
 
+/// Cuánto se lee de cada extremo de un chat para buscar su título.
+const TITLE_WINDOW: u64 = 512 * 1024;
+
+/// Título guardado de un chat de Claude Code: el que puso el usuario (`custom-title`) o el generado
+/// (`ai-title`), el último de cada uno. Lee como mucho el final y el comienzo del archivo, que
+/// puede pesar cientos de MB. `None` si el chat no existe o todavía no tiene título.
+pub fn chat_title(root: &Path, chat: &str) -> Option<String> {
+    // El id va en una ruta: solo letras, números y guiones.
+    if chat.is_empty() || !chat.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let name = format!("{chat}.jsonl");
+    let path = std::fs::read_dir(root)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|dir| dir.path().join(&name))
+        .find(|p| p.is_file())?;
+    title_of(&path)
+}
+
+/// Lo mismo, con la ruta del chat ya conocida.
+pub(crate) fn title_of(path: &Path) -> Option<String> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let tail = len.saturating_sub(TITLE_WINDOW);
+    let (custom, generated) = titles_in(&read_window(&mut file, tail)?);
+    if custom.is_some() || tail == 0 {
+        return custom.or(generated);
+    }
+    let (first_custom, first_generated) = titles_in(&read_window(&mut file, 0)?);
+    first_custom.or(generated).or(first_generated)
+}
+
+/// Hasta [`TITLE_WINDOW`] bytes desde `start`, como texto (los bytes cortados se reemplazan).
+fn read_window(file: &mut std::fs::File, start: u64) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(TITLE_WINDOW).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Últimos títulos del texto: (del usuario, generado). Las líneas cortadas no son JSON y se saltan.
+fn titles_in(text: &str) -> (Option<String>, Option<String>) {
+    let (mut custom, mut generated) = (None, None);
+    for line in text.lines().filter(|l| l.contains("-title\"")) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let title = |key: &str| {
+            let t = v.get(key)?.as_str()?.split_whitespace().collect::<Vec<_>>().join(" ");
+            (!t.is_empty()).then(|| t.chars().take(120).collect::<String>())
+        };
+        match v.get("type").and_then(serde_json::Value::as_str) {
+            Some("custom-title") => custom = title("customTitle").or(custom),
+            Some("ai-title") => generated = title("aiTitle").or(generated),
+            _ => {}
+        }
+    }
+    (custom, generated)
+}
+
 /// Archivos de historial bajo `root`, en orden estable.
 pub fn files(root: &Path) -> Vec<PathBuf> {
     crate::files_under(root, &[".jsonl"])
@@ -208,6 +270,29 @@ mod tests {
             r#"{"type":"ai-title","sessionId":"s1","aiTitle":"Titulo generado"}"#.to_string(),
         ]
         .join("\n")
+    }
+
+    /// El título del usuario gana al generado, aunque el archivo sea más grande que lo que se lee.
+    #[test]
+    fn titulo_guardado_de_un_chat() {
+        let root = std::env::temp_dir().join(format!("kuntur-titulos-{}", std::process::id()));
+        let dir = root.join("D--proyecto");
+        std::fs::create_dir_all(&dir).unwrap();
+        let ai = r#"{"type":"ai-title","sessionId":"a","aiTitle":"Generado"}"#;
+        let custom = r#"{"type":"custom-title","sessionId":"a","customTitle":"Mi  título"}"#;
+        let filler = format!("{{\"type\":\"user\",\"x\":\"{}\"}}\n", "ñ".repeat(500)).repeat(1_500);
+        std::fs::write(dir.join("a.jsonl"), format!("{custom}\n{ai}\n")).unwrap();
+        std::fs::write(dir.join("b.jsonl"), format!("{filler}{ai}\n")).unwrap();
+        std::fs::write(dir.join("c.jsonl"), format!("{custom}\n{filler}{ai}\n")).unwrap();
+        std::fs::write(dir.join("d.jsonl"), &filler).unwrap();
+        let title = |chat: &str| chat_title(&root, chat);
+        assert_eq!(title("a").as_deref(), Some("Mi título"));
+        assert_eq!(title("b").as_deref(), Some("Generado"));
+        assert_eq!(title("c").as_deref(), Some("Mi título"));
+        assert_eq!(title("d"), None);
+        assert_eq!(title("no-existe"), None);
+        assert_eq!(title("..\\D--proyecto\\a"), None, "el id nunca sale de la carpeta");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

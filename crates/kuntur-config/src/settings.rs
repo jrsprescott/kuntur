@@ -25,12 +25,47 @@ pub enum SidebarMode {
 pub enum WindowEffect {
     #[serde(rename = "mica_alt")]
     MicaAlt,
+    /// Vidrio (0.9.0): acrílico de Windows 11, el escritorio desenfocado. Ver `Settings::glass`.
+    #[serde(rename = "vidrio")]
+    Acrylic,
     #[serde(rename = "ninguno")]
     None,
     /// Va al final: serde exige que `#[serde(other)]` sea la última variante.
     #[default]
     #[serde(rename = "mica", other)]
     Mica,
+}
+
+/// Cómo se ve la pestaña activa (0.9.0).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TabStyle {
+    /// Todas dentro de una cápsula; la activa, más clara.
+    #[serde(rename = "capsula")]
+    Pill,
+    /// La activa se une a la tarjeta de la terminal.
+    #[serde(rename = "unida")]
+    Joined,
+    /// La activa se rellena con el color de su agente o su shell.
+    #[serde(rename = "color_agente")]
+    AgentColor,
+    /// Borde, velo y halo del color del ícono. Va al final: serde exige que `#[serde(other)]` sea la
+    /// última variante.
+    #[default]
+    #[serde(rename = "halo", other)]
+    Halo,
+}
+
+/// Dónde se ven los límites de uso de los agentes (0.9.0).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UsagePlace {
+    /// En la barra de título, a la derecha.
+    #[serde(rename = "arriba")]
+    Top,
+    /// Abajo a la izquierda, en el panel. Va al final: serde exige que `#[serde(other)]` sea la
+    /// última variante.
+    #[default]
+    #[serde(rename = "abajo", other)]
+    Bottom,
 }
 
 /// Idioma de la interfaz. `Auto` = el del sistema (español si empieza con "es"; si no, inglés).
@@ -183,10 +218,46 @@ pub struct NotificationSettings {
     /// Solo si Kuntur no está en primer plano.
     #[serde(rename = "solo_en_segundo_plano")]
     pub only_background: bool,
+    /// Horas de silencio (0.9.0): sin avisos ni notificaciones entre `quiet_from` y `quiet_to`. La
+    /// insignia de la pestaña sigue contando.
+    #[serde(rename = "silencio")]
+    pub quiet: bool,
+    /// Hora local (0-23) en que empieza el silencio.
+    #[serde(rename = "silencio_desde")]
+    pub quiet_from: u8,
+    /// Hora local (0-23) en que termina; si es menor que la de inicio, termina al día siguiente.
+    #[serde(rename = "silencio_hasta")]
+    pub quiet_to: u8,
+    /// Avisar cuando el gasto estimado del mes llega al 80 % y al 100 % de `spend_usd` (0.9.0). Solo
+    /// avisa: no detiene a ningún agente.
+    #[serde(rename = "aviso_gasto")]
+    pub spend: bool,
+    /// Monto mensual en dólares para el aviso de gasto.
+    #[serde(rename = "gasto_mensual_usd")]
+    pub spend_usd: u32,
+    /// Último aviso de gasto que se mostró (ver `spend_alert` en `kuntur-app`): así no se repite al
+    /// reabrir Kuntur.
+    #[serde(rename = "gasto_avisado", skip_serializing_if = "String::is_empty")]
+    pub spend_notified: String,
+    /// Permitir o rechazar desde la notificación de Windows (0.9.0).
+    #[serde(rename = "responder_desde_aviso")]
+    pub reply: bool,
 }
 
 impl NotificationSettings {
     pub const MAX_INTERVAL_MIN: u32 = 24 * 60;
+
+    /// ¿La hora local `hour` (0-23) cae en las horas de silencio? Con el mismo inicio y fin no hay
+    /// silencio (un día entero sin avisos se logra apagando las notificaciones).
+    pub fn is_quiet_at(&self, hour: u8) -> bool {
+        let (from, to) = (self.quiet_from, self.quiet_to);
+        self.quiet
+            && if from <= to {
+                (from..to).contains(&hour)
+            } else {
+                hour >= from || hour < to
+            }
+    }
 }
 
 impl Default for NotificationSettings {
@@ -198,6 +269,13 @@ impl Default for NotificationSettings {
             limits: true,
             interval_min: 5,
             only_background: true,
+            quiet: false,
+            quiet_from: 22,
+            quiet_to: 7,
+            spend: false,
+            spend_usd: 50,
+            spend_notified: String::new(),
+            reply: true,
         }
     }
 }
@@ -374,6 +452,10 @@ pub struct Settings {
     /// siempre).
     #[serde(rename = "ancho_panel", skip_serializing_if = "Option::is_none")]
     pub panel_width: Option<f32>,
+    /// Sesiones que se ven juntas (0.9.0), por su lugar en la lista: `h50(0,1)` = la primera y la
+    /// segunda lado a lado. Lo lee y escribe `split.rs` de la aplicación.
+    #[serde(rename = "divisiones", skip_serializing_if = "Vec::is_empty")]
+    pub splits: Vec<String>,
     /// Ancho del panel "Archivos" de la derecha en píxeles (`None` = el de siempre).
     #[serde(rename = "ancho_archivos", skip_serializing_if = "Option::is_none")]
     pub files_width: Option<f32>,
@@ -397,6 +479,18 @@ pub struct Settings {
     /// Fondo de la ventana (Mica, Mica Alt o ninguno).
     #[serde(rename = "efecto_ventana")]
     pub window_effect: WindowEffect,
+    /// Transparencia del vidrio, de 0 (opaco) a 100 (lo más transparente que aún se lee) (0.9.0).
+    #[serde(rename = "vidrio_transparencia")]
+    pub glass: u8,
+    /// Cómo se ve la pestaña activa (0.9.0).
+    #[serde(rename = "estilo_pestanas")]
+    pub tab_style: TabStyle,
+    /// Dónde se ven los límites de los agentes (0.9.0).
+    #[serde(rename = "uso_agentes")]
+    pub usage_place: UsagePlace,
+    /// No dejar que la PC se suspenda mientras un agente trabaja (0.9.0); la pantalla sí se apaga.
+    #[serde(rename = "no_suspender")]
+    pub keep_awake: bool,
     /// Sugerencias en gris mientras se escribe en el prompt (Tab acepta).
     pub autocompletado: bool,
     /// El título de la pestaña activa se desplaza si no entra (ajustes v0.2).
@@ -410,6 +504,10 @@ pub struct Settings {
     /// Ctrl+Tab por uso reciente (Fase 1): ventanita con las sesiones de la más reciente a la más
     /// vieja y, al cerrar la activa, volver a la usada antes. `false` = el orden de las pestañas.
     pub ctrl_tab_reciente: bool,
+    /// Botones del proyecto (ejecutar, compilar, probar…) sobre la terminal (0.10.0).
+    pub botones_proyecto: bool,
+    /// Guardar cada pedido a un agente como un paso que se puede deshacer (0.10.0).
+    pub deshacer_pasos: bool,
     /// Preguntar antes de cerrar una pestaña o la ventana con un agente o un programa en marcha.
     pub confirmar_cierre: bool,
     /// Guardar lo que se veía en cada terminal al cerrar y mostrarlo al reabrir (idea 20).
@@ -493,6 +591,17 @@ pub struct Settings {
     /// Plantillas de sesión (Fase 2).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub plantillas: Vec<SessionTemplate>,
+    /// Botones que el usuario agregó a sus proyectos (0.10.0).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub botones: Vec<ProjectButton>,
+}
+
+/// Un botón propio: el comando y la carpeta del proyecto donde aparece.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectButton {
+    pub carpeta: String,
+    pub comando: String,
 }
 
 impl Default for Settings {
@@ -508,6 +617,7 @@ impl Default for Settings {
             terminal_font: None,
             ui_font: None,
             panel_width: None,
+            splits: Vec::new(),
             files_width: None,
             collapsed_sections: Vec::new(),
             favorite_folders: Vec::new(),
@@ -515,11 +625,17 @@ impl Default for Settings {
             preview_ratio: None,
             alerts: true,
             window_effect: WindowEffect::Mica,
+            glass: Self::DEFAULT_GLASS,
+            tab_style: TabStyle::Halo,
+            usage_place: UsagePlace::Bottom,
+            keep_awake: false,
             autocompletado: true,
             marquesina: true,
             bienvenida: true,
             resume_agents: true,
             ctrl_tab_reciente: true,
+            botones_proyecto: true,
+            deshacer_pasos: true,
             confirmar_cierre: true,
             restaurar_pantalla: true,
             prompt_ctrl_enter: true,
@@ -548,11 +664,15 @@ impl Default for Settings {
             mcp_perfiles: Vec::new(),
             comandos: Vec::new(),
             plantillas: Vec::new(),
+            botones: Vec::new(),
         }
     }
 }
 
 impl Settings {
+    /// Transparencia del vidrio si no se eligió otra.
+    pub const DEFAULT_GLASS: u8 = 60;
+
     /// `config.toml` en la carpeta de configuración (`%APPDATA%\Kuntur` en Windows; ver `dirs`).
     pub fn default_path() -> Option<PathBuf> {
         crate::dirs::config_dir().map(|d| d.join("config.toml"))
@@ -565,6 +685,9 @@ impl Settings {
             .and_then(|t| toml::from_str::<Settings>(&t).ok())
             .map_or_default(|mut s| {
                 s.font_size = Self::clamp_font(s.font_size);
+                s.glass = s.glass.min(100);
+                s.notifications.quiet_from = s.notifications.quiet_from.min(23);
+                s.notifications.quiet_to = s.notifications.quiet_to.min(23);
                 s.notifications.interval_min = s.notifications.interval_min.min(NotificationSettings::MAX_INTERVAL_MIN);
                 s
             })
@@ -815,7 +938,7 @@ name = \"web\"
         let s = Settings::load(&path);
         assert!(s.alerts);
         assert!(s.agents.is_empty());
-        assert!(!toml::to_string_pretty(&s).unwrap().contains("agentes"));
+        assert!(!toml::to_string_pretty(&s).unwrap().contains("[[agentes"));
 
         std::fs::write(
             &path,
@@ -1051,6 +1174,7 @@ letra = \"M\"
                 limits: false,
                 interval_min: 15,
                 only_background: false,
+                ..NotificationSettings::default()
             },
             ..Default::default()
         };
@@ -1147,6 +1271,57 @@ name = \"web\"
         assert_eq!((s.close_action, s.density), (CloseAction::Quit, Density::Comfortable));
     }
 
+    /// 0.9.0: sin tocar nada, todo se ve como en la 0.8.0; lo elegido se guarda con su clave.
+    #[test]
+    fn vidrio_pestanas_y_uso() {
+        let path = tmp("apariencia-090");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "marquesina = false\n").unwrap();
+        let mut s = Settings::load(&path);
+        assert_eq!(s.window_effect, WindowEffect::Mica);
+        assert_eq!((s.tab_style, s.usage_place), (TabStyle::Halo, UsagePlace::Bottom));
+        assert!(!s.keep_awake && !s.notifications.quiet && !s.notifications.spend);
+        s.window_effect = WindowEffect::Acrylic;
+        s.glass = 45;
+        s.tab_style = TabStyle::AgentColor;
+        s.usage_place = UsagePlace::Top;
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+        let text = std::fs::read_to_string(&path).unwrap();
+        for key in [
+            "\"vidrio\"",
+            "vidrio_transparencia = 45",
+            "\"color_agente\"",
+            "uso_agentes = \"arriba\"",
+        ] {
+            assert!(text.contains(key), "{key}: {text}");
+        }
+        std::fs::write(
+            &path,
+            "vidrio_transparencia = 240\nestilo_pestanas = \"raro\"\nuso_agentes = \"raro\"\n",
+        )
+        .unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(
+            (s.glass, s.tab_style, s.usage_place),
+            (100, TabStyle::Halo, UsagePlace::Bottom)
+        );
+    }
+
+    /// 0.9.0: las horas de silencio pueden cruzar la medianoche.
+    #[test]
+    fn horas_de_silencio() {
+        let mut n = NotificationSettings::default();
+        assert!(!n.is_quiet_at(23), "apagado de fábrica");
+        n.quiet = true;
+        assert!(n.is_quiet_at(22) && n.is_quiet_at(0) && n.is_quiet_at(6));
+        assert!(!n.is_quiet_at(7) && !n.is_quiet_at(21));
+        (n.quiet_from, n.quiet_to) = (13, 15);
+        assert!(n.is_quiet_at(13) && n.is_quiet_at(14) && !n.is_quiet_at(15) && !n.is_quiet_at(2));
+        (n.quiet_from, n.quiet_to) = (8, 8);
+        assert!((0..24).all(|h| !n.is_quiet_at(h)), "mismo inicio y fin: sin silencio");
+    }
+
     /// Fase 2: en el editor de prompt, Ctrl+Enter envía por defecto (también en archivos viejos).
     #[test]
     fn editor_de_prompt_ctrl_enter() {
@@ -1174,6 +1349,8 @@ name = \"web\"
         let s: Settings = toml::from_str("efecto_ventana = \"ninguno\"").unwrap();
         assert_eq!(s.window_effect, WindowEffect::None);
         let s: Settings = toml::from_str("efecto_ventana = \"vidrio\"").unwrap();
+        assert_eq!(s.window_effect, WindowEffect::Acrylic);
+        let s: Settings = toml::from_str("efecto_ventana = \"plasma\"").unwrap();
         assert_eq!(s.window_effect, WindowEffect::Mica);
         let text = toml::to_string_pretty(&Settings {
             window_effect: WindowEffect::MicaAlt,

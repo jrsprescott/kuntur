@@ -55,6 +55,22 @@ pub struct SubAgent {
     last_ts: u64,
 }
 
+/// Pasos que se recuerdan por agente (los últimos).
+pub const MAX_STEPS: usize = 3;
+/// Largo máximo de la tarea y del resumen que se guardan (caracteres).
+const MAX_LINE: usize = 160;
+
+/// Una herramienta que usó (o está usando) el agente.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Step {
+    pub tool: String,
+    /// Comando, archivo, patrón…
+    pub detail: Option<String>,
+    /// Qué hace, en palabras del agente.
+    pub note: Option<String>,
+    pub done: bool,
+}
+
 /// Lo que se sabe del agente de una terminal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaneAgent {
@@ -81,6 +97,17 @@ pub struct PaneAgent {
     pub failure: Option<String>,
     /// Tareas de la sesión (`TaskCreated` / `TaskCompleted`, 0.7.0): id y si se completó.
     pub tasks: Vec<(String, bool)>,
+    /// Chat del agente y el comienzo de su primer pedido: la tarea mientras no haya título (0.9.0).
+    pub chat: Option<String>,
+    pub task: Option<String>,
+    /// Últimas herramientas del turno, de la más vieja a la actual.
+    pub steps: Vec<Step>,
+    /// Comando completo que pide permiso.
+    pub command: Option<String>,
+    /// Primera línea de su último mensaje.
+    pub summary: Option<String>,
+    /// Costo del chat en centavos de dólar, si lo informa.
+    pub cost_cents: Option<u32>,
 }
 
 impl PaneAgent {
@@ -99,7 +126,58 @@ impl PaneAgent {
             cache: None,
             failure: None,
             tasks: Vec::new(),
+            chat: None,
+            task: None,
+            steps: Vec::new(),
+            command: None,
+            summary: None,
+            cost_cents: None,
         }
+    }
+
+    /// Anota el chat (uno nuevo empieza sin tarea, costo ni pasos) y, con el primer pedido, la tarea.
+    fn note_chat(&mut self, ev: &HookEvent) {
+        if ev.chat.is_some() && ev.chat != self.chat {
+            if self.chat.is_some() {
+                self.task = None;
+                self.cost_cents = None;
+                self.summary = None;
+                self.steps.clear();
+            }
+            self.chat.clone_from(&ev.chat);
+        }
+        if ev.kind == EventKind::Prompt && self.task.is_none() {
+            self.task = ev.prompt.as_deref().and_then(task_from_prompt);
+        }
+    }
+
+    /// Anota la herramienta que empieza o termina.
+    fn note_step(&mut self, ev: &HookEvent) {
+        let Some(tool) = &ev.tool else { return };
+        let step = Step {
+            tool: tool.clone(),
+            detail: ev.detail.clone(),
+            note: ev.note.clone(),
+            done: ev.kind == EventKind::PostTool,
+        };
+        if step.done
+            && let Some(open) = self
+                .steps
+                .iter_mut()
+                .find(|s| !s.done && s.tool == step.tool && s.detail == step.detail)
+        {
+            open.done = true;
+            return;
+        }
+        if self.steps.len() >= MAX_STEPS {
+            self.steps.remove(0);
+        }
+        self.steps.push(step);
+    }
+
+    /// La herramienta que está usando ahora.
+    pub fn current_step(&self) -> Option<&Step> {
+        self.steps.iter().rev().find(|s| !s.done)
     }
 
     /// Evento de un subagente (o compañero del equipo) `id`: actualiza su fila y, si pide permiso o
@@ -207,6 +285,27 @@ impl PaneAgent {
     }
 }
 
+/// La tarea según el pedido del usuario: su primera línea con texto, sin comandos del agente
+/// (`/model`) ni etiquetas, recortada.
+pub fn task_from_prompt(prompt: &str) -> Option<String> {
+    let line = prompt
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with(['/', '<', '#', '!', '[']))?;
+    Some(short_line(line))
+}
+
+/// Una línea con espacios simples y hasta [`MAX_LINE`] caracteres.
+fn short_line(line: &str) -> String {
+    let text = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= MAX_LINE {
+        return text;
+    }
+    let mut cut: String = text.chars().take(MAX_LINE - 1).collect();
+    cut.push('…');
+    cut
+}
+
 /// "Bash · npm test" o solo "Bash".
 pub fn action_text(tool: Option<&str>, detail: Option<&str>) -> Option<String> {
     match (tool, detail) {
@@ -246,6 +345,7 @@ impl ExactTracker {
     pub fn answered(&mut self, pane: &str, now: u64) {
         if let Some(p) = self.panes.get_mut(pane) {
             p.permission = None;
+            p.command = None;
             p.set_state(ExactState::Working, now);
         }
     }
@@ -255,7 +355,10 @@ impl ExactTracker {
         let Some(p) = self.panes.get_mut(&ev.pane) else {
             return false;
         };
-        let before = (p.model.clone(), p.context_pct, p.cache);
+        let before = (p.model.clone(), p.context_pct, p.cache, p.cost_cents);
+        if let Some(usd) = ev.cost_usd {
+            p.cost_cents = Some(cents(usd));
+        }
         if ev.model.is_some() {
             p.model.clone_from(&ev.model);
         }
@@ -264,7 +367,7 @@ impl ExactTracker {
         }
         // Sin dato (chat nuevo, o la caché apagada) el vencimiento anterior ya no vale.
         p.cache = ev.cache;
-        before != (p.model.clone(), p.context_pct, p.cache)
+        before != (p.model.clone(), p.context_pct, p.cache, p.cost_cents)
     }
 
     /// Aplica un evento de un hook. `now`: segundos Unix. Devuelve `true` si algo cambió.
@@ -305,6 +408,7 @@ impl ExactTracker {
             return false;
         }
         p.last_ts = ev.ts;
+        p.note_chat(ev);
         match ev.kind {
             EventKind::SessionStart => {
                 p.action = None;
@@ -312,6 +416,9 @@ impl ExactTracker {
                 p.set_state(ExactState::Done, now);
             }
             EventKind::Prompt => {
+                p.steps.clear();
+                p.summary = None;
+                p.command = None;
                 p.action = None;
                 p.permission = None;
                 p.failure = None;
@@ -320,17 +427,22 @@ impl ExactTracker {
                 p.set_state(ExactState::Working, now);
             }
             EventKind::PreTool => {
+                p.note_step(ev);
                 p.action = action;
                 p.permission = None;
+                p.command = None;
                 p.set_state(ExactState::Working, now);
             }
             EventKind::PostTool => {
+                p.note_step(ev);
                 p.action = None;
                 p.permission = None;
+                p.command = None;
                 p.set_state(ExactState::Working, now);
             }
             EventKind::Permission => {
                 p.permission = action.or_else(|| p.action.clone());
+                p.command.clone_from(&ev.command);
                 p.set_state(ExactState::Permission, now);
             }
             EventKind::Notification => match ev.notification.as_deref() {
@@ -352,6 +464,11 @@ impl ExactTracker {
                     s.working = false;
                     s.action = None;
                 }
+                for s in &mut p.steps {
+                    s.done = true;
+                }
+                p.command = None;
+                p.summary = ev.message.as_deref().and_then(task_from_prompt);
                 p.suggestions = ev.message.as_deref().map_or_default(suggested_commands);
                 p.set_state(ExactState::Done, now);
             }
@@ -436,6 +553,16 @@ impl ExactTracker {
 
 /// Tareas que se recuerdan por agente.
 const MAX_TASKS: usize = 200;
+
+/// Dólares a centavos, redondeado (negativos → 0).
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "con `as` satura en los extremos: un costo enorme queda en el máximo"
+)]
+fn cents(usd: f64) -> u32 {
+    (usd * 100.0).round() as u32
+}
 
 /// Porcentaje de 0 a 100, redondeado.
 #[expect(
@@ -533,6 +660,64 @@ mod tests {
         // Un chat nuevo todavía no tiene caché.
         assert!(t.apply(&ev(EventKind::StatusLine, 3), 103));
         assert_eq!(t.get("k1").unwrap().cache, None);
+    }
+
+    #[test]
+    fn tarea_pasos_y_costo_del_chat() {
+        let mut t = ExactTracker::default();
+        let prompt = |ts, chat: &str, text: &str| HookEvent {
+            chat: Some(chat.into()),
+            prompt: Some(text.into()),
+            ..ev(EventKind::Prompt, ts)
+        };
+        t.apply(&prompt(1, "c1", "/model\n\nCorrige el   total"), 100);
+        t.apply(&prompt(2, "c1", "sí, sigue"), 101);
+        assert_eq!(t.get("k1").unwrap().task.as_deref(), Some("Corrige el total"));
+        for (i, file) in ["a.rs", "b.rs", "c.rs", "d.rs"].iter().enumerate() {
+            let ts = 10 + u64::try_from(i).unwrap() * 2;
+            t.apply(&tool(EventKind::PreTool, ts, "Read", file), 102);
+            assert_eq!(
+                t.get("k1").unwrap().current_step().unwrap().detail.as_deref(),
+                Some(*file)
+            );
+            t.apply(&tool(EventKind::PostTool, ts + 1, "Read", file), 102);
+        }
+        let p = t.get("k1").unwrap();
+        assert_eq!(p.steps.len(), MAX_STEPS, "solo los últimos, sin repetir el que termina");
+        assert!(p.current_step().is_none());
+        let cost = HookEvent {
+            cost_usd: Some(0.416),
+            ..ev(EventKind::StatusLine, 30)
+        };
+        assert!(t.apply(&cost, 103));
+        assert_eq!(t.get("k1").unwrap().cost_cents, Some(42));
+        // Otro chat en la misma terminal empieza de cero.
+        t.apply(&prompt(40, "c2", "Otra cosa"), 104);
+        let p = t.get("k1").unwrap();
+        assert_eq!((p.task.as_deref(), p.cost_cents), (Some("Otra cosa"), None));
+    }
+
+    #[test]
+    fn la_tarea_es_la_primera_linea_con_texto() {
+        assert_eq!(
+            task_from_prompt("<tag>\n  Hola  mundo \nmás"),
+            Some("Hola mundo".into())
+        );
+        assert_eq!(task_from_prompt("/clear"), None);
+        assert_eq!(task_from_prompt(&"á".repeat(400)).unwrap().chars().count(), MAX_LINE);
+    }
+
+    #[test]
+    fn el_permiso_guarda_el_comando_completo_hasta_responder() {
+        let mut t = ExactTracker::default();
+        let ask = HookEvent {
+            command: Some("npm install\n stripe".into()),
+            ..tool(EventKind::Permission, 1, "Bash", "npm install …")
+        };
+        t.apply(&ask, 100);
+        assert_eq!(t.get("k1").unwrap().command.as_deref(), Some("npm install\n stripe"));
+        t.answered("k1", 101);
+        assert_eq!(t.get("k1").unwrap().command, None);
     }
 
     #[test]

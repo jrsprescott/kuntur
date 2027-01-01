@@ -28,6 +28,10 @@ pub enum PaletteAction {
     FontSmaller,
     FontReset,
     Usage,
+    Working,
+    /// 0.10.0: buscar en los chats de los agentes.
+    SearchChats,
+    CompareAgents,
     ExportUsage,
     EditPrices,
     /// Vuelve a leer los agentes extra de `config.toml` y busca los instalados.
@@ -100,7 +104,7 @@ const fn item(action: PaletteAction, label: &'static str, shortcut: Option<&'sta
 }
 
 /// Las acciones fijas, en el orden en que se muestran (después van las de abrir cada agente instalado).
-pub static ITEMS: [PaletteItem; 50] = [
+pub static ITEMS: [PaletteItem; 53] = [
     item(PaletteAction::NewSession, "Nueva sesión", Some("Ctrl+Shift+T")),
     item(
         PaletteAction::Overview,
@@ -135,6 +139,9 @@ pub static ITEMS: [PaletteItem; 50] = [
     item(PaletteAction::FontSmaller, "Fuente: más chica", Some("Ctrl+-")),
     item(PaletteAction::FontReset, "Fuente: restablecer", Some("Ctrl+0")),
     item(PaletteAction::Usage, "Uso de agentes", Some("Ctrl+Shift+U")),
+    item(PaletteAction::Working, "Agentes trabajando", None),
+    item(PaletteAction::SearchChats, "Buscar en mis chats", Some("Ctrl+Shift+S")),
+    item(PaletteAction::CompareAgents, "Comparar agentes…", None),
     item(PaletteAction::ExportUsage, "Uso de agentes: exportar CSV", None),
     item(PaletteAction::EditPrices, "Uso de agentes: editar precios", None),
     item(PaletteAction::Audit, "Auditoría de comandos", Some("Ctrl+Shift+A")),

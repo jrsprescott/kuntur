@@ -39,7 +39,7 @@ impl Workspace {
 
     fn show_limit_alert(&mut self, alert: &LimitAlert, cx: &mut Context<Self>) {
         let prefs = &self.settings.notifications;
-        if !self.settings.alerts || !prefs.limits {
+        if !self.settings.alerts || !prefs.limits || self.is_quiet() {
             return;
         }
         let system = !self.window_active || !prefs.only_background;

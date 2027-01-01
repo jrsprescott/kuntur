@@ -36,6 +36,11 @@ valley from above, you see every session at a glance and what each agent is doin
   symlink, `git push --force`, `git reset --hard`, `DROP TABLE`…, Kuntur asks "Permitir una vez" / "Denegar" with
   the reason, and logs it in the Audit view. It never blocks on its own: if Kuntur is closed or you don't answer in
   55 s, the agent decides with its usual permissions. Settings → Terminal → "Guardarraíl de comandos peligrosos".
+- **Undo what an agent did:** each request is a step you can review, undo and redo, keeping what you changed afterwards.
+- **Compare agents:** the same task done by two or three agents, each in its own worktree; compare tests, lines, time and
+  cost, and keep one.
+- **Search every chat** of Claude Code, Codex and OpenCode (Ctrl+Shift+S) and resume it.
+- **Project buttons** (run, build, test, check style and your own) and **memory used by each session**.
 - **Docked terminal** (Ctrl+`) under each session, in the session's folder or the agent's worktree.
 - **Alerts:** a badge on the tab and a Windows notification when an agent in a hidden tab finishes or needs you.
 - **Limits and cache in sight:** a warning at 80% and 95% of the 5-hour and weekly limits (Claude Code and Codex), how
@@ -93,7 +98,7 @@ The signing pipeline is ready for when a certificate is available; see [CODE_SIG
 (signing and privacy policy).
 
 Requirements: Windows 11 x64 (tested; Windows 10 1809+ should work, since it has ConPTY), a GPU with DirectX 11/12. No fonts to install: Kuntur
-ships its own (JetBrains Mono, Cascadia Mono, Fira Code, Hack, IBM Plex Mono, Geist Mono, Inter and IBM Plex Sans; see
+ships its own (JetBrains Mono, Cascadia Mono, Fira Code, Hack, IBM Plex Mono, Geist, Geist Mono, Inter and IBM Plex Sans; see
 [`assets/fonts`](assets/fonts)), so it looks the same on Windows Server or a bare Windows 10. The PDF/HTML preview uses the WebView2 runtime that comes with Windows.
 
 ## Build from source
@@ -154,6 +159,8 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 - Usage, costs and audit are computed **locally** from the agents' log files on your disk; nothing leaves your PC.
   API keys, tokens and passwords in commands are hidden (`…[oculto]`) in the Audit view, its CSV and when you copy
   or send a command's output to an agent.
+- To undo an agent's steps, Kuntur keeps how your files were before each request in `%LOCALAPPDATA%\Kuntur\pasos`, for
+  7 days and without the files git ignores. Turn it off in Settings → Agents.
 - SSH passwords are stored only in the Windows Credential Manager, and only if you tick "remember".
 - Claude Code hooks are installed only after you confirm, and only add entries pointing to `kuntur-hook.exe`.
 
