@@ -453,13 +453,11 @@ impl Workspace {
                 .into_any_element();
         }
         let list = h.entries.iter().enumerate().map(|(n, e)| {
-            let when = jiff::Timestamp::try_from(e.time)
-                .map(|ts| {
-                    ts.to_zoned_datetime(jiff::tz::TimeZone::system())
-                        .strftime("%d/%m %H:%M:%S")
-                        .to_string()
-                })
-                .unwrap_or_default();
+            let when = jiff::Timestamp::try_from(e.time).map_or_default(|ts| {
+                ts.to_zoned_datetime(jiff::tz::TimeZone::system())
+                    .strftime("%d/%m %H:%M:%S")
+                    .to_string()
+            });
             let selected = n == h.selected;
             let tint = match e.origin {
                 Origin::Agent => c.accent,

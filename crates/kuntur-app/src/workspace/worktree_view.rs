@@ -403,8 +403,7 @@ impl Workspace {
             );
             return;
         }
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.sessions.activate(session);
         let existed = self.sessions.get(session).is_some_and(|e| e.value.dock.is_some());
         if let Some(e) = self.sessions.get_mut(session) {
@@ -451,8 +450,7 @@ impl Workspace {
             return false;
         };
         view.read(cx).paste_text(text, Duration::ZERO);
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.sessions.activate(session);
         if let Some(e) = self.sessions.get_mut(session) {
             e.value
@@ -586,7 +584,7 @@ impl Workspace {
     // ── Dibujo ──────────────────────────────────────────────────────────────
 
     /// Chip `#123` del PR de la sesión, coloreado por su estado; clic = abrir el PR.
-    pub(super) fn pr_chip(&self, id: u64, selected: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn pr_chip(&self, id: u64, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pr = self.session_pr(id)?;
         let c = &self.colors;
         let color = match pr.tone() {
@@ -610,16 +608,8 @@ impl Workspace {
                 .text_size(px(10.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .cursor_pointer()
-                .map(|this| {
-                    if selected {
-                        this.bg(white().opacity(0.22))
-                            .text_color(white())
-                            .border_1()
-                            .border_color(color)
-                    } else {
-                        this.bg(color.opacity(0.18)).text_color(color)
-                    }
-                })
+                .bg(color.opacity(0.18))
+                .text_color(color)
                 .hover(move |s| s.bg(color.opacity(0.32)))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .on_click(cx.listener(move |_, _, _, cx| {
@@ -733,7 +723,7 @@ impl Workspace {
                                 .items_center()
                                 .justify_center()
                                 .when(extra, |d| {
-                                    d.child(Icon::new(IconName::Check).size(px(12.)).text_color(white()))
+                                    d.child(Icon::new(IconName::Check).size(px(12.)).text_color(c.on_accent))
                                 }),
                         )
                         .child(note(t(T::WtExtraConfirm).to_string(), c.text)),
@@ -757,7 +747,7 @@ impl Workspace {
                     } else if primary {
                         let fill = if archive { danger } else { accent };
                         this.bg(fill.opacity(0.9))
-                            .text_color(white())
+                            .text_color(if archive { white() } else { c.on_accent })
                             .font_weight(FontWeight::MEDIUM)
                             .cursor_pointer()
                             .hover(move |s| s.bg(fill))

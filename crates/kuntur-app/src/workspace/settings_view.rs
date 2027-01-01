@@ -64,6 +64,7 @@ pub(super) enum Row {
     Waiting,
     Permission,
     Finished,
+    Limits,
     Interval,
     Background,
     UpdatesAuto,
@@ -86,7 +87,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 45] = [
+    const ALL: [Row; 46] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -120,6 +121,7 @@ impl Row {
         Row::Waiting,
         Row::Permission,
         Row::Finished,
+        Row::Limits,
         Row::Interval,
         Row::Background,
         // Idioma
@@ -150,7 +152,7 @@ impl Row {
     fn needs_notify(self) -> bool {
         matches!(
             self,
-            Row::Waiting | Row::Permission | Row::Finished | Row::Interval | Row::Background
+            Row::Waiting | Row::Permission | Row::Finished | Row::Limits | Row::Interval | Row::Background
         )
     }
 
@@ -200,6 +202,7 @@ impl Row {
             Row::Waiting => (T::NotifyWaiting, None),
             Row::Permission => (T::NotifyPermission, None),
             Row::Finished => (T::NotifyFinished, None),
+            Row::Limits => (T::NotifyLimits, Some(T::NotifyLimitsHint)),
             Row::Interval => (T::NotifyInterval, Some(T::NotifyIntervalHint)),
             Row::Background => (T::NotifyBackground, None),
             Row::Language => (T::Language, None),
@@ -275,7 +278,7 @@ impl Section {
             ],
             Section::Notifications => &[
                 &[Row::Notify],
-                &[Row::Waiting, Row::Permission, Row::Finished],
+                &[Row::Waiting, Row::Permission, Row::Finished, Row::Limits],
                 &[Row::Interval, Row::Background],
             ],
             Section::Language => &[&[Row::Language]],
@@ -412,6 +415,8 @@ struct Swatch {
     id: ThemeId,
     name: SharedString,
     bg: Hsla,
+    window: Background,
+    glow: Option<Background>,
     accent: Hsla,
     text: Hsla,
 }
@@ -617,6 +622,8 @@ impl Workspace {
                             a: 1.0,
                             ..colors.terminal
                         },
+                        window: colors.window,
+                        glow: colors.glow,
                         accent: colors.accent,
                         text: colors.text,
                     }
@@ -768,6 +775,7 @@ impl Workspace {
             Row::Waiting => self.set_notifications(|n| n.waiting = !n.waiting),
             Row::Permission => self.set_notifications(|n| n.permission = !n.permission),
             Row::Finished => self.set_notifications(|n| n.finished = !n.finished),
+            Row::Limits => self.set_notifications(|n| n.limits = !n.limits),
             Row::Interval => self.set_notifications(|n| n.interval_min = step_interval(n.interval_min, forward)),
             Row::Background => self.set_notifications(|n| n.only_background = !n.only_background),
             Row::UpdatesAuto => {
@@ -1391,6 +1399,7 @@ impl Workspace {
             Row::Waiting => self.switch_row(row, n.waiting, notify_on, cx),
             Row::Permission => self.switch_row(row, n.permission, notify_on, cx),
             Row::Finished => self.switch_row(row, n.finished, notify_on, cx),
+            Row::Limits => self.switch_row(row, n.limits, notify_on, cx),
             Row::Interval => {
                 let options = INTERVALS
                     .iter()
@@ -1896,8 +1905,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Temas como miniaturas (fondo de su terminal, barra de acento y dos líneas de texto) en una
-    /// cuadrícula de 4 columnas que se achica con la ventana: se ven los 7. El actual, con anillo.
+    /// Temas como ventanas en miniatura (su degradado, el panel y la tarjeta de la terminal) en una
+    /// cuadrícula de 4 columnas que se achica con la ventana. El actual, con anillo.
     fn render_themes(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let marked = self.settings_panel.keyboard && self.settings_panel.selected == Row::Theme.index();
@@ -1937,13 +1946,15 @@ impl Workspace {
                 this.set_theme(id, window, cx);
             }))
             .child(
-                v_flex()
+                h_flex()
+                    .relative()
+                    .overflow_hidden()
                     .w_full()
-                    .h(px(54.))
-                    .p(px(8.))
+                    .h(px(64.))
+                    .p(px(5.))
                     .gap(px(5.))
-                    .rounded(px(8.))
-                    .bg(sw.bg)
+                    .rounded(px(9.))
+                    .bg(sw.window)
                     .map(|d| {
                         if current {
                             d.border_2().border_color(c.accent)
@@ -1951,9 +1962,29 @@ impl Workspace {
                             d.border_1().border_color(c.border)
                         }
                     })
-                    .child(line(0.6, 6., sw.accent))
-                    .child(line(0.85, 5., sw.text.opacity(0.55)))
-                    .child(line(0.45, 5., sw.text.opacity(0.55))),
+                    .children(sw.glow.map(|glow| div().absolute().inset_0().bg(glow)))
+                    .child(
+                        v_flex()
+                            .w(relative(0.26))
+                            .h_full()
+                            .pt(px(4.))
+                            .gap(px(4.))
+                            .child(line(1., 5., sw.accent))
+                            .child(line(0.8, 4., sw.text.opacity(0.35)))
+                            .child(line(0.6, 4., sw.text.opacity(0.35))),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .h_full()
+                            .p(px(6.))
+                            .gap(px(4.))
+                            .rounded(px(5.))
+                            .bg(sw.bg)
+                            .child(line(0.5, 4., sw.accent))
+                            .child(line(0.85, 4., sw.text.opacity(0.55)))
+                            .child(line(0.45, 4., sw.text.opacity(0.55))),
+                    ),
             )
             .child(
                 div()
@@ -2134,9 +2165,9 @@ mod tests {
     /// El tema automático elige su tema claro entre los claros y el oscuro entre los oscuros.
     #[test]
     fn temas_del_modo_claro_y_oscuro() {
-        assert_eq!(mode_themes(true), vec![ThemeId::Claro, ThemeId::White]);
+        assert_eq!(mode_themes(true), vec![ThemeId::Claro, ThemeId::Bruma, ThemeId::White]);
         let dark = mode_themes(false);
-        assert_eq!(dark.len(), ThemeId::ALL.len() - 2);
+        assert_eq!(dark.len(), ThemeId::ALL.len() - 3);
         assert_eq!(dark.first(), Some(&ThemeId::Grafito));
         assert!(!dark.contains(&ThemeId::Claro));
         assert_eq!(Section::of(Row::ThemeMode), Section::Appearance);

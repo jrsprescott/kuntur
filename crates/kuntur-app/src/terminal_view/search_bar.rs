@@ -20,8 +20,7 @@ pub struct SearchBar {
 fn initial_query(selection: Option<String>) -> String {
     selection
         .filter(|s| !s.contains('\n') && s.chars().count() <= 200)
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
+        .map_or_default(|s| s.trim().to_string())
 }
 
 impl TerminalView {

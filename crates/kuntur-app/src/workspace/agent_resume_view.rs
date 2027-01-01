@@ -327,7 +327,7 @@ impl Workspace {
                     .rounded(px(6.))
                     .bg(accent.opacity(0.85))
                     .hover(move |s| s.bg(accent))
-                    .text_color(white())
+                    .text_color(c.on_accent)
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
                     .child(format!("{} {total} {}", t(T::ResumeAllPrefix), t(T::ResumeAllAgents)))

@@ -20,9 +20,8 @@ use crate::sidebar::{SHOWN_RECENT, folder_rows};
 pub(super) enum MarksPlace {
     /// Bienvenida: con +A −B (la rama ya se muestra aparte).
     Welcome,
-    /// Barra lateral: sin líneas (van en el tooltip); la rama si `branch`; en blanco si la fila está
-    /// `selected` (fondo de acento).
-    Sidebar { branch: bool, selected: bool },
+    /// Barra lateral: sin líneas (van en el tooltip); la rama si `branch`.
+    Sidebar { branch: bool },
 }
 
 #[derive(Default)]
@@ -131,11 +130,10 @@ impl Workspace {
     /// rama. `None` si no hay nada que mostrar.
     pub(super) fn git_marks(&self, status: &GitStatus, place: MarksPlace) -> Option<Div> {
         let c = &self.colors;
-        let (branch, lines, selected) = match place {
-            MarksPlace::Welcome => (false, true, false),
-            MarksPlace::Sidebar { branch, selected } => (branch, false, selected),
+        let (branch, lines) = match place {
+            MarksPlace::Welcome => (false, true),
+            MarksPlace::Sidebar { branch } => (branch, false),
         };
-        let tint = |color: Hsla| if selected { white() } else { color };
         let ahead_behind = status.ahead_behind();
         // Solo las partes distintas de cero ("+4", no "+4 −0").
         let plus = (lines && status.added > 0).then(|| format!("+{}", status.added));
@@ -159,14 +157,14 @@ impl Workspace {
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_ellipsis()
-                        .text_color(tint(c.muted))
+                        .text_color(c.muted)
                         .child(b)
                 }))
-                .children(plus.map(|p| div().flex_shrink_0().text_color(tint(c.ok)).child(p)))
-                .children(minus.map(|m| div().flex_shrink_0().text_color(tint(c.error)).child(m)))
-                .children(ahead_behind.map(|ab| div().flex_shrink_0().text_color(tint(c.muted)).child(ab)))
+                .children(plus.map(|p| div().flex_shrink_0().text_color(c.ok).child(p)))
+                .children(minus.map(|m| div().flex_shrink_0().text_color(c.error).child(m)))
+                .children(ahead_behind.map(|ab| div().flex_shrink_0().text_color(c.muted).child(ab)))
                 .when(status.dirty(), |this| {
-                    this.child(div().size(px(7.)).flex_shrink_0().rounded_full().bg(tint(c.warn)))
+                    this.child(div().size(px(7.)).flex_shrink_0().rounded_full().bg(c.warn))
                 }),
         )
     }

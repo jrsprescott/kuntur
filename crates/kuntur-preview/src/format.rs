@@ -43,8 +43,7 @@ pub struct Formatter {
 fn candidates(path: &Path) -> Vec<(&'static str, Vec<String>)> {
     let ext = path
         .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
+        .map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
     let file = path.to_string_lossy().into_owned();
     match ext.as_str() {
         "rs" => vec![(

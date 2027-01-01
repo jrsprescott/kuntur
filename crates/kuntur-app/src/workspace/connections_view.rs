@@ -168,7 +168,7 @@ impl Workspace {
     pub(super) fn connect_to(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_remote(name, None, None, None, window, cx) {
             self.persist();
-            self.hide_usage();
+            self.hide_views();
             self.close_connections(window, cx);
         }
     }

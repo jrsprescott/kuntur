@@ -52,7 +52,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let text = self.notes.list.at(tab, row).map(|c| c.text.clone()).unwrap_or_default();
+        let text = self.notes.list.at(tab, row).map_or_default(|c| c.text.clone());
         self.notes.draft = Some(Draft { tab, row, anchor, text });
         window.focus(&self.notes.focus, cx);
         cx.notify();
@@ -246,7 +246,7 @@ impl Workspace {
                 .map(|this| {
                     if primary {
                         this.bg(accent.opacity(0.9))
-                            .text_color(white())
+                            .text_color(c.on_accent)
                             .font_weight(FontWeight::MEDIUM)
                             .hover(move |s| s.bg(accent))
                     } else {

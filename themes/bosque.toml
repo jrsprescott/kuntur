@@ -1,0 +1,38 @@
+# Bosque · Niebla
+name = "Bosque · Niebla"
+
+[fonts]
+ui = "Inter"
+mono = "Hack"
+size = 13
+
+[ui]
+window_gradient = ["#15302f", "#0f1d1c"]
+glow = "#4f9a5a38"           # resplandor en la esquina inferior izquierda
+titlebar = "#15302f55"       # translúcido: deja ver el degradado
+surface = "#15302f55"
+surface_2 = "#ffffff11"
+border = "#ffffff1c"
+popover = "#18302e"
+text = "#e6f4ef"
+muted = "#9dbab1"
+accent = "#5fd6b0"
+accent_2 = "#9ad0ff"
+ok = "#8fdc8f"
+warn = "#efcf7c"
+error = "#ff9a8f"
+terminal_bg = "#0a1413e0"
+
+[ansi]
+colors = ["#1b3331","#ff9a8f","#8fdc8f","#efcf7c","#82b8f0","#cbaaf0","#5fd6c8","#d5e6e0",
+          "#5f7f78","#ffb2a9","#abe8ab","#f6dd9f","#a0cbf6","#dbc3f6","#8ae5da","#ffffff"]
+
+[syntax]
+keyword = "#5fd6b0"
+function = "#82b8f0"
+string = "#a6dc8f"
+comment = "#77978f"
+number = "#efcf7c"
+type = "#5fd6c8"
+variable = "#e6f4ef"
+operator = "#9dbab1"

@@ -31,6 +31,8 @@ mod remote;
 mod secret_mask;
 mod table_view;
 mod versions;
+pub(super) use editor::sql_highlighter;
+pub(super) use table_view::one_line;
 pub(super) use versions::prune_history;
 
 const TAB_BAR: f32 = 32.0;
@@ -256,10 +258,7 @@ impl PreviewTab {
     /// Nombre corto de la pestaña.
     fn label(&self) -> String {
         match &self.source {
-            TabSource::File(path) => path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+            TabSource::File(path) => path.file_name().map_or_default(|n| n.to_string_lossy().into_owned()),
             TabSource::Page { url, title } => title
                 .clone()
                 .filter(|t| !t.trim().is_empty())
@@ -391,8 +390,7 @@ pub(super) fn load_file(path: &Path, libreoffice: Option<&Path>, temp_dir: &Path
     }
     let lines: Vec<String> = content
         .text()
-        .map(|t| t.lines().map(|l| l.replace('\t', "    ")).collect())
-        .unwrap_or_default();
+        .map_or_default(|t| t.lines().map(|l| l.replace('\t', "    ")).collect());
     let first_line = lines.first().map_or("", String::as_str);
     let spans = match kuntur_preview::Lang::for_path(path, first_line) {
         Some(lang) if !lines.is_empty() => lang.highlight_lines(&lines),
@@ -480,6 +478,11 @@ impl Workspace {
     fn on_link(&mut self, ev: LinkEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             LinkEvent::Open(link) => self.open_link(link, window, cx),
+            // El archivo solo se muestra elegido en su carpeta: abrirlo podría ejecutarlo (`.exe`, `.bat`).
+            LinkEvent::OpenOutside(link) => match link {
+                Link::File { path, .. } if !path.is_dir() => cx.reveal_path(&path),
+                other => self.open_link(other, window, cx),
+            },
             LinkEvent::Preview(link) => match link {
                 Link::Url(url) => self.open_page(url, window, cx),
                 file @ Link::File { .. } => self.open_link(file, window, cx),
@@ -1233,8 +1236,7 @@ impl Workspace {
         };
         // Nada de Kuntur que deba dibujarse encima del visor web: vistas centrales (uso, auditoría),
         // paleta, menú de enlaces, gestor de conexiones (F6) e instalador de ganchos (F5b).
-        let want = !self.usage.open
-            && !self.audit.open
+        let want = !self.view_open()
             && !self.connections.open
             && !self.mcp.open
             && !self.exact.installer_open()
@@ -1326,6 +1328,22 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Ícono y color de una pestaña de la vista previa: los del archivo en el árbol.
+    fn preview_tab_icon(&self, tab: &PreviewTab) -> (IconName, Hsla) {
+        match &tab.source {
+            TabSource::File(path) => {
+                let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+                let style = crate::file_icons::file_style(&name, crate::file_icons::Entry::File);
+                let color = style.color.map_or(self.colors.accent, |hex| {
+                    rgb(crate::file_icons::for_theme(hex, self.theme.is_light())).into()
+                });
+                (style.icon, color)
+            }
+            TabSource::Page { .. } => (IconName::Globe, self.colors.accent),
+            TabSource::Changes(_) => (IconName::GitCompare, self.colors.accent),
+        }
+    }
+
     fn render_preview_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let hover = c.hover;
@@ -1344,20 +1362,28 @@ impl Workspace {
                 let transient = t.transient;
                 let by_agent = t.agent_at.is_some_and(|at| at.elapsed() < Duration::from_secs(60));
                 let full: SharedString = t.full_label().into();
+                let group: SharedString = format!("preview-tab-{}", t.id).into();
+                let (icon, lit) = self.preview_tab_icon(t);
                 h_flex()
                     .id(("preview-tab", t.id))
-                    .h_full()
+                    .group(group.clone())
+                    .relative()
+                    .h(px(TAB_BAR - 6.))
                     .max_w(px(200.))
                     .pl(px(10.))
                     .pr(px(4.))
                     .gap(px(4.))
                     .items_center()
                     .flex_shrink_0()
-                    .border_r_1()
-                    .border_color(c.border)
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(transparent_black())
                     .cursor_pointer()
                     .text_color(if active { c.text } else { c.muted })
-                    .when(active, |d| d.bg(c.window).border_b_2().border_color(c.accent))
+                    .when(active, |d| {
+                        d.border_color(lit.opacity(0.45))
+                            .child(super::title_bar::tab_veil(lit, 6.))
+                    })
                     .when(!active, |d| d.hover(move |s| s.bg(hover)))
                     .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
@@ -1369,6 +1395,13 @@ impl Workspace {
                         }
                         this.activate_tab(i, window, cx);
                     }))
+                    .child(
+                        Icon::new(icon)
+                            .size(px(13.))
+                            .flex_shrink_0()
+                            .text_color(lit)
+                            .when(!active, |d| d.opacity(0.6)),
+                    )
                     .when(by_agent, |d| {
                         d.child(
                             Icon::new(IconName::Bot)
@@ -1395,6 +1428,7 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .justify_center()
+                            .when(!active, |d| d.opacity(0.).group_hover(group, |s| s.opacity(1.)))
                             .hover(move |s| s.bg(hover))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
@@ -1410,6 +1444,9 @@ impl Workspace {
             .h(px(TAB_BAR))
             .flex_shrink_0()
             .w_full()
+            .px(px(4.))
+            .gap(px(4.))
+            .items_center()
             .overflow_x_scroll()
             .border_b_1()
             .border_color(c.border)
@@ -1865,7 +1902,7 @@ impl Workspace {
         range
             .filter_map(|i| {
                 let l = lines.get(i)?;
-                let num = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
+                let num = |n: Option<u32>| n.map_or_default(|n| n.to_string());
                 let (bg, fg, sign) = match l.kind {
                     DiffLineKind::Added => (Some(added.opacity(0.16)), text, "+"),
                     DiffLineKind::Removed => (Some(removed.opacity(0.16)), text, "−"),
@@ -1953,8 +1990,7 @@ impl Workspace {
         self.preview
             .link_menu
             .as_ref()
-            .map(|m| link_menu_items(&m.link).into_iter().map(|(_, _, l)| l).collect())
-            .unwrap_or_default()
+            .map_or_default(|m| link_menu_items(&m.link).into_iter().map(|(_, _, l)| l).collect())
     }
 
     /// Enter en la opción `n` del menú de enlaces.

@@ -1,4 +1,4 @@
-//! Contenido "Archivos" del panel izquierdo: la carpeta actual de la sesión **activa**, local o
+//! Panel "Archivos", a la derecha (ver `files_panel/side.rs`): la carpeta actual de la sesión **activa**, local o
 //! remota por SFTP (F7), **nunca mezcladas**: el encabezado muestra siempre la ruta y la etiqueta
 //! "local" o "remoto · usuario@host".
 //!
@@ -38,6 +38,8 @@ use crate::file_menu::{
 use crate::i18n::{T, t};
 use crate::menu::{self, Row};
 use crate::menu_nav::NavItem;
+
+pub(super) mod side;
 
 const ROW: f32 = 24.0;
 /// Sangría por nivel del árbol.
@@ -119,7 +121,11 @@ enum ViewRow {
 }
 
 pub(super) struct FilesState {
-    /// Pestaña cuyo árbol se muestra: al cambiar de pestaña, todo el estado se reinicia.
+    /// Lo que recuerda cada pestaña (abierto, árbol, selección).
+    memory: side::TabMemory,
+    /// Marcas de git del árbol que se ve.
+    git: side::MarksState,
+    /// Pestaña cuyo árbol se muestra; el de las demás queda en `memory`.
     session: Option<u64>,
     /// ¿La pestaña es remota? (se fija junto con `session`).
     remote: bool,
@@ -162,6 +168,8 @@ pub(super) struct FilesState {
 impl FilesState {
     pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
         Self {
+            memory: side::TabMemory::default(),
+            git: side::MarksState::default(),
             session: None,
             remote: false,
             fs: None,
@@ -247,9 +255,12 @@ impl Workspace {
     }
 
     /// Sigue la carpeta de la sesión activa y vuelve a leer lo que se ve del árbol. Solo trabaja con
-    /// el panel en "Archivos" y visible; `force` relee aunque haya una lectura en curso.
+    /// el panel abierto en la pestaña activa; `force` relee aunque haya una lectura en curso.
     pub(super) fn sync_files(&mut self, force: bool, cx: &mut Context<Self>) {
-        if self.panel != PanelView::Files || self.settings.sidebar != SidebarMode::Full {
+        if self.files.session.is_some() && self.files.session != self.sessions.active_id() {
+            self.files_leave();
+        }
+        if !self.files_open() {
             return;
         }
         let Some((id, source)) = self.files_source(cx) else {
@@ -260,20 +271,8 @@ impl Workspace {
             FilesSource::Remote { cwd, .. } => (true, cwd.clone()),
         };
         if self.files.session != Some(id) {
-            // Otra pestaña: nada del árbol anterior sobrevive (nunca mezclar local con remoto).
-            self.files.session = Some(id);
-            self.files.remote = remote;
-            self.files.fs = (!remote).then(|| Arc::new(LocalFs) as Arc<dyn FileSystem>);
-            self.files.fs_error = None;
-            self.files.dir = None;
-            self.files.follow = None;
-            self.files.tree = Tree::new(if remote { PathStyle::Posix } else { PathStyle::Native });
-            self.files.selected = None;
-            self.files.menu = None;
-            self.files.edit = None;
-            self.files.confirm_delete = None;
-            self.files.task = None;
-            self.files.quicklook.close();
+            // Otra pestaña: su propio árbol, tal como lo dejó.
+            self.files_enter(id, remote);
         }
         if cwd.is_some() && cwd != self.files.follow {
             self.files.follow.clone_from(&cwd);
@@ -286,6 +285,7 @@ impl Workspace {
         if force || self.files.task.is_none() || self.files.tree.root_state().is_none() {
             self.load_files(true, cx);
         }
+        self.sync_marks(cx);
     }
 
     /// Lee las carpetas que el árbol necesita: con `refresh`, todas las visibles; si no, solo las
@@ -368,6 +368,7 @@ impl Workspace {
                     }
                 };
                 if changed {
+                    w.files.git.stale = true;
                     cx.notify();
                 }
             });
@@ -382,6 +383,7 @@ impl Workspace {
         self.files.menu = None;
         self.files.edit = None;
         self.files.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.files.git.stale = true;
         self.load_files(false, cx);
         cx.notify();
     }
@@ -423,7 +425,7 @@ impl Workspace {
     /// Filas que se dibujan: el árbol y, si se está creando algo, el campo del nombre nuevo bajo su
     /// carpeta.
     fn view_rows(&self) -> Vec<ViewRow> {
-        let mut out: Vec<ViewRow> = self.files.tree.rows().into_iter().map(ViewRow::Entry).collect();
+        let mut out: Vec<ViewRow> = self.file_tree_rows().into_iter().map(ViewRow::Entry).collect();
         if let Some(InlineEdit {
             kind: EditKind::New { parent, is_dir },
             ..
@@ -466,9 +468,7 @@ impl Workspace {
     fn selected_entry(&self) -> Option<FileEntry> {
         let sel = self.files.selected.as_deref();
         sel.and_then(|p| {
-            self.files
-                .tree
-                .rows()
+            self.file_tree_rows()
                 .into_iter()
                 .find(|r| r.entry.path == p)
                 .map(|r| r.entry)
@@ -555,7 +555,7 @@ impl Workspace {
             self.close_file_menu(cx);
             return true;
         }
-        let rows = self.files.tree.rows();
+        let rows = self.file_tree_rows();
         let index = self
             .files
             .selected
@@ -652,7 +652,7 @@ impl Workspace {
 
     /// ↑/↓ en el árbol: la fila anterior o siguiente (sin nada elegido, la primera).
     pub(super) fn step_files_selection(&mut self, down: bool) {
-        let rows = self.files.tree.rows();
+        let rows = self.file_tree_rows();
         let index = self
             .files
             .selected
@@ -1051,22 +1051,19 @@ impl Workspace {
             let images: Vec<PathBuf> = cx
                 .background_executor()
                 .spawn(async move {
-                    LocalFs
-                        .list(&dir)
-                        .map(|l| {
-                            l.entries
-                                .into_iter()
-                                .filter(|e| {
-                                    !e.is_dir
-                                        && e.name
-                                            .rsplit_once('.')
-                                            .is_some_and(|(_, x)| IMAGE_EXTS.contains(&x.to_ascii_lowercase().as_str()))
-                                })
-                                .take(MAX_GALLERY)
-                                .map(|e| PathBuf::from(e.path))
-                                .collect()
-                        })
-                        .unwrap_or_default()
+                    LocalFs.list(&dir).map_or_default(|l| {
+                        l.entries
+                            .into_iter()
+                            .filter(|e| {
+                                !e.is_dir
+                                    && e.name
+                                        .rsplit_once('.')
+                                        .is_some_and(|(_, x)| IMAGE_EXTS.contains(&x.to_ascii_lowercase().as_str()))
+                            })
+                            .take(MAX_GALLERY)
+                            .map(|e| PathBuf::from(e.path))
+                            .collect()
+                    })
                 })
                 .await;
             let _ = this.update_in(cx, |w, window, cx| {
@@ -1440,8 +1437,7 @@ impl Workspace {
             return;
         };
         self.config_path = None;
-        self.settings.sidebar = SidebarMode::Full;
-        self.panel = PanelView::Files;
+        self.smoke_open_files();
         if mode == "remote" {
             let now = now_secs_i64();
             let fs = MemoryFs::new(Some("demo@127.0.0.1:1"), "/home/demo");
@@ -1550,7 +1546,11 @@ impl Workspace {
         let accent = c.accent;
         let drop_dir = dir.clone();
         let rows = self.view_rows();
+        let only_changes = self.files_only_changes();
         let body: AnyElement = match self.files.tree.root_state() {
+            Some(_) if only_changes && rows.is_empty() => {
+                empty_note(c, t(T::FilesNoChanges), t(T::FilesNoChangesHint)).into_any_element()
+            }
             None => empty_note(c, t(T::FilesLoading), "").into_any_element(),
             Some(DirState::Error(_)) => {
                 empty_note(c, t(T::FilesReadError), t(T::FilesReadErrorHint)).into_any_element()
@@ -1639,15 +1639,18 @@ impl Workspace {
             || t(T::FilesTitle).into(),
             |d| fs.and_then(|f| f.file_name(d)).unwrap_or_else(|| d.to_string()),
         );
-        let full = dir
-            .map(|d| {
-                if self.files.remote {
-                    d.to_string()
-                } else {
-                    kuntur_files::display_path(std::path::Path::new(d), self.home.as_deref())
-                }
-            })
-            .unwrap_or_default();
+        let name = if self.files_only_changes() && dir.is_some() {
+            format!("{} · {}", t(T::FilesChanges), self.changes_count())
+        } else {
+            name
+        };
+        let full = dir.map_or_default(|d| {
+            if self.files.remote {
+                d.to_string()
+            } else {
+                kuntur_files::display_path(std::path::Path::new(d), self.home.as_deref())
+            }
+        });
         let has_parent = self.files_parent().is_some();
         let away = dir.is_some() && self.files.follow.as_deref().is_some_and(|f| Some(f) != dir);
         let remote = self.files.remote;
@@ -1777,6 +1780,8 @@ impl Workspace {
             }) if e.path == entry.path => self.files.edit.clone(),
             _ => None,
         };
+        let mark = self.row_mark(entry);
+        let folder = self.files_only_changes().then(|| self.change_folder(entry)).flatten();
         let (hover, accent) = (c.hover, c.accent);
         let (click, right, target) = (entry.clone(), entry.clone(), entry.path.clone());
         let tip: SharedString = {
@@ -1790,6 +1795,7 @@ impl Workspace {
             if let Some(e) = &row.error {
                 parts.push(e.clone());
             }
+            parts.extend(mark.as_ref().map(|(_, label)| (*label).to_string()));
             parts.join(" · ").into()
         };
         let chevron: AnyElement = if entry.is_dir {
@@ -1807,7 +1813,13 @@ impl Workspace {
         let name: AnyElement = match renaming {
             Some(edit) => self.render_edit_box(&edit).into_any_element(),
             None => div()
-                .flex_1()
+                .map(|d| {
+                    if folder.is_some() {
+                        d.flex_shrink_0().max_w(relative(0.7))
+                    } else {
+                        d.flex_1()
+                    }
+                })
                 .min_w_0()
                 .whitespace_nowrap()
                 .overflow_hidden()
@@ -1868,6 +1880,18 @@ impl Workspace {
                 Icon::new(style.icon).size(px(14.)).flex_shrink_0().text_color(color)
             })
             .child(name)
+            .children(folder.map(|f| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child(f)
+            }))
+            .children(mark.map(|(el, _)| el))
             .into_any_element()
     }
 
@@ -2068,7 +2092,7 @@ impl Workspace {
             self.menu_nav.is_selected(n)
         };
         Row::new(id, label)
-            .hint(item.shortcut.map(t).unwrap_or_default())
+            .hint(item.shortcut.map_or_default(t))
             .submenu(item.submenu)
             .tracked(selected)
             .enabled(item.enabled)

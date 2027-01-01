@@ -228,16 +228,12 @@ impl Workspace {
                 .panes
                 .title(pane)
                 .map_or_else(|| entry.name.clone(), str::to_string),
-            cwd: view.cwd().map(|p| p.display().to_string()).unwrap_or_default(),
+            cwd: view.cwd().map_or_default(|p| p.display().to_string()),
             pid: view.pid().unwrap_or(0),
             active: self.sessions.active_id() == Some(sid) && !docked,
             width: PANE_COLS,
             height: PANE_ROWS,
-            session: self
-                .sessions
-                .get(leader_sid)
-                .map(|e| e.name.clone())
-                .unwrap_or_default(),
+            session: self.sessions.get(leader_sid).map_or_default(|e| e.name.clone()),
             window_panes: window_panes.len(),
             command: crate::sessions::shell_label(entry.value.shell.as_deref()),
         })

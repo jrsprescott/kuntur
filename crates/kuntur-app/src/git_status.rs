@@ -437,14 +437,14 @@ pub(crate) fn project_files(root: &Path) -> Vec<String> {
     out
 }
 
-enum RunError {
+pub(crate) enum RunError {
     Missing,
     Failed,
 }
 
 /// Corre `git -C dir <args>` sin ventana y sin tomar el candado del índice. `Ok(None)` si `git`
 /// terminó con error; `Err(Failed)` si se pasó de `timeout` (se mata).
-fn run_git(dir: &Path, args: &[&str], timeout: Duration) -> Result<Option<String>, RunError> {
+pub(crate) fn run_git(dir: &Path, args: &[&str], timeout: Duration) -> Result<Option<String>, RunError> {
     let mut cmd = Command::new("git");
     cmd.arg("--no-optional-locks")
         .arg("-C")

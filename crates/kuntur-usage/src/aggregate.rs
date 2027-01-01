@@ -348,8 +348,7 @@ fn top_tasks(records: &[&UsageRecord]) -> Vec<TaskRow> {
                 .models
                 .iter()
                 .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
-                .map(|(m, _)| m.to_string())
-                .unwrap_or_default();
+                .map_or_default(|(m, _)| m.to_string());
             TaskRow {
                 title: acc.title.unwrap_or("Sin título").to_string(),
                 session_id: session.to_string(),

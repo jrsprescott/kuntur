@@ -47,7 +47,7 @@ fn widths(t: &Table) -> Vec<usize> {
 }
 
 /// Texto de una celda en una línea (los saltos de línea se ven como `⏎`).
-fn one_line(s: &str) -> String {
+pub(in crate::workspace) fn one_line(s: &str) -> String {
     s.replace("\r\n", "⏎").replace('\n', "⏎")
 }
 
@@ -160,7 +160,7 @@ impl Workspace {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(cell(num_w, String::new(), muted));
             for (col, w) in view.widths.iter().enumerate() {
-                let name = view.table.header.get(col).map(|h| one_line(h)).unwrap_or_default();
+                let name = view.table.header.get(col).map_or_default(|h| one_line(h));
                 row = row.child(cell(char_w * (*w as f32) + px(16.), name, text));
             }
             row
@@ -179,7 +179,7 @@ impl Workspace {
                         .border_color(border.opacity(0.4))
                         .child(cell(num_w, (i + 1).to_string(), muted));
                     for (col, w) in widths.iter().enumerate() {
-                        let raw = table.rows[i].get(col).map(String::as_str).unwrap_or_default();
+                        let raw = table.rows[i].get(col).map_or_default(String::as_str);
                         // `.env`: la columna del valor se tapa.
                         let value = if mask && col == 1 && !raw.is_empty() {
                             "•".repeat(raw.chars().count().clamp(4, 12))

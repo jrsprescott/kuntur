@@ -235,8 +235,7 @@ impl Workspace {
             .profiles
             .get(&session)
             .and_then(|p| self.settings.mcp_perfiles.iter().find(|x| &x.name == p))
-            .map(AgentOptions::from)
-            .unwrap_or_default();
+            .map_or_default(AgentOptions::from);
         let catalog = self.settings.mcp.clone();
         let active = active_servers(&catalog, &list);
         if active.is_empty() && options.is_empty() && !self.settings.mcp_exclusivo && opencode_extra.is_none() {
@@ -476,10 +475,7 @@ impl Workspace {
             }
         }
         if let Some(path) = newest.filter(|_| self.mcp.auto_open) {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
+            let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
             self.open_preview(path, None, window, cx);
             self.show_notice(format!("Captura de un MCP: {name}"), cx);
         }
@@ -639,7 +635,7 @@ impl Workspace {
         let c = self.colors.clone();
         let hover = c.hover;
         let active = self.sessions.active();
-        let session_name = active.map(|e| e.name.clone()).unwrap_or_default();
+        let session_name = active.map_or_default(|e| e.name.clone());
         let remote = active.is_some_and(|e| e.value.remote.is_some());
         let header = h_flex()
             .h(px(44.))
@@ -1089,7 +1085,7 @@ impl Workspace {
     fn render_mcp_footer(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let hover = c.hover;
-        let session = self.sessions.active().map(|e| e.name.clone()).unwrap_or_default();
+        let session = self.sessions.active().map_or_default(|e| e.name.clone());
         let commands: Vec<String> = shortcuts::commands_for(&self.settings.comandos, &session)
             .iter()
             .map(|cmd| {

@@ -383,7 +383,7 @@ fn dialog_button(id: impl Into<ElementId>, label: &'static str, c: &UiColors, ki
         .map(|this| match kind {
             ButtonKind::Danger => this
                 .bg(danger.opacity(0.85))
-                .text_color(white())
+                .text_color(c.on_accent)
                 .font_weight(FontWeight::MEDIUM)
                 .hover(move |s| s.bg(danger)),
             ButtonKind::Plain => this

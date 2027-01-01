@@ -167,8 +167,8 @@ pub struct TerminalView {
     exited: bool,
     /// F8: enlace subrayado con Ctrl, última posición del mouse y modo de humo "todos".
     hover_link: Option<links::HoverLink>,
-    /// Celda (y si había Ctrl) del último cálculo de `hover_link`: no se recalcula en la misma.
-    hover_cell: Option<(usize, usize, bool)>,
+    /// Celda (y si había Ctrl y Shift) del último cálculo de `hover_link`: no se recalcula en la misma.
+    hover_cell: Option<(usize, usize, bool, bool)>,
     /// Clic normal sobre una URL: se abre al soltar si no hubo arrastre (selección).
     pending_link: Option<(Point<Pixels>, kuntur_term::Link)>,
     last_mouse: Option<Point<Pixels>>,

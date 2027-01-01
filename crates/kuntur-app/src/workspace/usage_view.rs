@@ -187,8 +187,8 @@ impl Workspace {
     }
 
     pub(super) fn open_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.hide_views();
         self.usage.open = true;
-        self.hide_audit();
         self.usage.notice = None;
         window.focus(&self.focus, cx);
         if self.usage.load.is_none() {
@@ -235,7 +235,7 @@ impl Workspace {
                         all.retain(|r| r.ts >= since);
                         all
                     } else {
-                        home.as_deref().map(|h| load_real(h, since)).unwrap_or_default()
+                        home.as_deref().map_or_default(|h| load_real(h, since))
                     };
                     prices.apply(&mut records);
                     (records, notice)
@@ -381,8 +381,7 @@ impl Workspace {
             },
         );
         let today = jiff::Timestamp::from_second(now_secs_i64())
-            .map(|t| t.to_zoned_datetime(TimeZone::system()).date().to_string())
-            .unwrap_or_default();
+            .map_or_default(|t| t.to_zoned_datetime(TimeZone::system()).date().to_string());
         let name = format!("kuntur-uso-{}-{today}.csv", slug(self.usage.period));
         let picked = cx.prompt_for_new_path(&dir, Some(&name));
         cx.spawn(async move |this, cx| {
@@ -435,6 +434,7 @@ impl Workspace {
             .pb(px(28.))
             .gap(px(18.))
             .child(self.render_usage_header(cx))
+            .child(self.render_usage_now(cx))
             .when_some(self.usage.notice.clone(), |this, notice| {
                 this.child(
                     div()
@@ -455,8 +455,7 @@ impl Workspace {
             .usage
             .summary
             .as_ref()
-            .map(|s| range(s, &TimeZone::system()))
-            .unwrap_or_default();
+            .map_or_default(|s| range(s, &TimeZone::system()));
         if self.usage.load.is_some() && self.usage.summary.is_some() {
             subtitle.push_str(" · actualizando…");
         }
@@ -987,7 +986,7 @@ impl Workspace {
 }
 
 /// Recuadro de una sección: título (y algo a la derecha, como una leyenda) y su contenido.
-fn section(c: &UiColors, title: &'static str, right: Option<AnyElement>) -> Div {
+pub(super) fn section(c: &UiColors, title: &'static str, right: Option<AnyElement>) -> Div {
     v_flex()
         .flex_shrink_0()
         .gap(px(12.))

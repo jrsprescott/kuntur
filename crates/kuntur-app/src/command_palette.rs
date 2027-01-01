@@ -23,7 +23,6 @@ pub enum PaletteAction {
     Theme(ThemeId),
     RailFull,
     RailIcons,
-    PanelAgents,
     PanelFiles,
     FontBigger,
     FontSmaller,
@@ -34,6 +33,7 @@ pub enum PaletteAction {
     /// Vuelve a leer los agentes extra de `config.toml` y busca los instalados.
     RefreshAgents,
     Audit,
+    Database,
     ExportAudit,
     /// Abre el agente n de `PaletteState::agents` en la sesión activa.
     LaunchAgent(usize),
@@ -100,7 +100,7 @@ const fn item(action: PaletteAction, label: &'static str, shortcut: Option<&'sta
 }
 
 /// Las acciones fijas, en el orden en que se muestran (después van las de abrir cada agente instalado).
-pub static ITEMS: [PaletteItem; 46] = [
+pub static ITEMS: [PaletteItem; 50] = [
     item(PaletteAction::NewSession, "Nueva sesión", Some("Ctrl+Shift+T")),
     item(
         PaletteAction::Overview,
@@ -121,10 +121,13 @@ pub static ITEMS: [PaletteItem; 46] = [
     item(PaletteAction::Theme(ThemeId::Nordico), "Tema: Nórdico", None),
     item(PaletteAction::Theme(ThemeId::Calido), "Tema: Cálido", None),
     item(PaletteAction::Theme(ThemeId::Claro), "Tema: Claro", None),
+    item(PaletteAction::Theme(ThemeId::Aurora), "Tema: Aurora", None),
+    item(PaletteAction::Theme(ThemeId::Duna), "Tema: Duna", None),
+    item(PaletteAction::Theme(ThemeId::Bosque), "Tema: Bosque", None),
+    item(PaletteAction::Theme(ThemeId::Bruma), "Tema: Bruma", None),
     item(PaletteAction::Theme(ThemeId::Blue), "Tema: Blue", None),
     item(PaletteAction::Theme(ThemeId::Dark), "Tema: Dark", None),
     item(PaletteAction::Theme(ThemeId::White), "Tema: White", None),
-    item(PaletteAction::PanelAgents, "Panel: agentes", None),
     item(PaletteAction::PanelFiles, "Panel: archivos", Some("Ctrl+Shift+E")),
     item(PaletteAction::RailFull, "Panel: completo", Some("Ctrl+Shift+B")),
     item(PaletteAction::RailIcons, "Panel: compacto", Some("Ctrl+Shift+B")),
@@ -135,6 +138,7 @@ pub static ITEMS: [PaletteItem; 46] = [
     item(PaletteAction::ExportUsage, "Uso de agentes: exportar CSV", None),
     item(PaletteAction::EditPrices, "Uso de agentes: editar precios", None),
     item(PaletteAction::Audit, "Auditoría de comandos", Some("Ctrl+Shift+A")),
+    item(PaletteAction::Database, "Bases de datos", Some("Ctrl+Shift+D")),
     item(PaletteAction::ExportAudit, "Auditoría: exportar CSV", None),
     item(PaletteAction::RefreshAgents, "Agentes: actualizar instalados", None),
     item(
@@ -757,7 +761,7 @@ mod tests {
         let mut p = PaletteState::new();
         assert_eq!(p.filtered().len(), ITEMS.len());
         p.insert("tema");
-        assert_eq!(p.filtered().len(), 7);
+        assert_eq!(p.filtered().len(), ThemeId::ALL.len());
         assert_eq!(p.selected_action(), Some(PaletteAction::Theme(ThemeId::Grafito)));
         p.select_prev();
         assert_eq!(p.selected_action(), Some(PaletteAction::Theme(ThemeId::White)));

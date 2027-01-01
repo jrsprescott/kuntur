@@ -27,7 +27,7 @@ valle desde lo alto, ves de un vistazo todas tus sesiones y lo que hace cada age
 - **Terminal real:** ConPTY + `alacritty_terminal` (colores, truecolor, mouse, pantalla alterna, pegado entre
   corchetes, portapapeles OSC 52); Ctrl+C inteligente (copia si hay selección), Ctrl+V, pegar con clic derecho.
 - **Sesiones como pestañas** (cápsulas estilo Mac), que se guardan y restauran; la terminal como una tarjeta
-  flotante; panel lateral completo o solo íconos; siete temas (**Grafito**, **Nórdico**, **Cálido**, **Claro**,
+  flotante; panel lateral completo o solo íconos; once temas (**Grafito**, **Nórdico**, **Cálido**, **Claro**, **Aurora**, **Duna**, **Bosque**, **Bruma**,
   **Blue**, **Dark**, **White**) desde `themes/*.toml`; paleta tipo Spotlight con los comandos recientes
   (Ctrl+Shift+P); vista general de sesiones (Ctrl+Shift+Espacio); avisos flotantes dentro de la ventana.
 - **Panel de agentes:** agentes y subagentes en un árbol compacto con su acción actual y su estado exacto
@@ -37,6 +37,8 @@ valle desde lo alto, ves de un vistazo todas tus sesiones y lo que hace cada age
 - **Terminal acoplada** (Ctrl+`) debajo de cada sesión, en su carpeta o en el worktree del agente.
 - **Alertas:** insignia en la pestaña y notificación de Windows cuando un agente de una pestaña oculta termina o te
   necesita.
+- **Límites y caché a la vista:** aviso al 80 % y al 95 % de los límites de 5 h y semanal (Claude Code y Codex), cuánto
+  le queda a la caché del prompt de Claude Code, y sus agentes en segundo plano (`claude --bg`) en el mismo panel.
 - **Uso de agentes:** tokens por día, mapa de horas, modelos, tareas principales y **costo estimado** (`pricing.toml`
   editable), para Hoy / 7 días / 30 días (solo se cargan los últimos 30 días), con exportación a CSV; un clic en una
   tarea reanuda ese chat en una pestaña nueva. Se lee de forma incremental de los registros locales de cada agente a
@@ -97,7 +99,7 @@ Windows 10 sin nada extra. La vista previa de PDF/HTML usa WebView2, que trae Wi
 
 ## Compilar desde el código
 
-Requisitos: Rust estable (1.90+) y Visual Studio Build Tools con "Desarrollo de escritorio con C++" (MSVC + Windows SDK).
+Requisitos: Rust estable (1.100+) y Visual Studio Build Tools con "Desarrollo de escritorio con C++" (MSVC + Windows SDK).
 
 ```powershell
 git clone https://github.com/jrsprescott/kuntur.git
@@ -143,7 +145,7 @@ kuntur/
 | Clic derecho en "+" (o la flecha de al lado) | Nueva sesión con otro shell (PowerShell 7, Windows PowerShell, cmd, Git Bash, WSL) |
 | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1…9 | Cambiar de sesión |
 | Ctrl+Shift+B | Panel lateral: completo ↔ íconos |
-| Ctrl+Shift+E | Panel Archivos (local o remoto según la pestaña) |
+| Ctrl+Shift+E | Panel Archivos, a la derecha (local o remoto; cada pestaña recuerda el suyo) |
 | Ctrl+` (Ctrl+Ñ en teclados en español) | Mostrar/ocultar la terminal acoplada |
 | Ctrl+Shift+U | Uso de agentes (← → período, Ctrl+S exportar CSV) |
 | Ctrl+Shift+A | Auditoría (escribir = buscar, ← → período, ↑ ↓ agente, Ctrl+S exportar CSV) |
@@ -151,6 +153,7 @@ kuntur/
 | Ctrl+Shift+R | Reconectar una pestaña remota |
 | Ctrl+= / Ctrl+− / Ctrl+0 | Tamaño de letra |
 | Clic sobre una URL | Abrirla en la vista previa (arrastrar sigue seleccionando texto) |
+| Ctrl+Shift+clic sobre un enlace | Abrir fuera de Kuntur: URL → navegador, archivo → seleccionado en el Explorador, carpeta → Explorador |
 | Ctrl+clic / clic derecho sobre un enlace | Abrir (URL → navegador, archivo → vista previa) / menú del enlace (también hipervínculos OSC 8; con Ctrl encima se ve adónde lleva) |
 | Ctrl+Shift+F | Buscar en la salida (Enter / Shift+Enter o ↑ ↓: siguiente / anterior, Esc: cerrar) |
 | Ctrl+Shift+↑ / ↓ | Saltar al comando anterior / siguiente |
@@ -176,7 +179,7 @@ kuntur/
 ## Accesibilidad
 
 Todos los paneles se manejan con el teclado, Esc funciona igual en todas partes, el tamaño de letra se ajusta y los
-siete temas cumplen el contraste WCAG AA (lo comprueba una prueba). Los lectores de pantalla **todavía no** funcionan:
+once temas cumplen el contraste WCAG AA (lo comprueba una prueba). Los lectores de pantalla **todavía no** funcionan:
 GPUI no expone un árbol de accesibilidad (UI Automation) en Windows.
 
 ## Contribuir y seguridad

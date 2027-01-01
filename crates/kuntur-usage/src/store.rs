@@ -138,11 +138,7 @@ impl UsageStore {
     pub fn import(&mut self, sources: &Sources) -> rusqlite::Result<ImportStats> {
         let units = units(sources);
         let codex_titles = codex::titles(&sources.codex_root);
-        let gemini_projects = sources
-            .gemini_root
-            .parent()
-            .map(others::gemini_projects)
-            .unwrap_or_default();
+        let gemini_projects = sources.gemini_root.parent().map_or_default(others::gemini_projects);
         let known: HashMap<String, String> = {
             let mut stmt = self.con.prepare("SELECT path, fingerprint FROM files")?;
             let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;

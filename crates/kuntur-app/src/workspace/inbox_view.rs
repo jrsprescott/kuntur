@@ -453,7 +453,6 @@ impl Workspace {
         let hover = c.hover;
         let entry = self.inbox.entries.get(&id).copied().unwrap_or_default();
         let group: SharedString = format!("inbox-row-{index}").into();
-        let fg = |base: Hsla| if selected { white() } else { base };
         let label = self.tab_label(id, cx);
         let detail = self.inbox_detail(id, rows);
         let mut actions: Vec<(InboxKey, IconName, T, bool)> = Vec::new();
@@ -490,10 +489,9 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .text_color(if on { fg(c.accent) } else { fg(c.muted) })
-                .when(on && !selected, |d| d.bg(c.accent.opacity(0.14)))
-                .when(on && selected, |d| d.bg(white().opacity(0.22)))
-                .hover(move |s| s.bg(if selected { white().opacity(0.18) } else { hover }))
+                .text_color(if on { c.accent } else { c.muted })
+                .when(on, |d| d.bg(c.accent.opacity(0.14)))
+                .hover(move |s| s.bg(hover))
                 .tooltip(move |window, cx| Tooltip::new(tip_text.clone()).build(window, cx))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -514,7 +512,7 @@ impl Workspace {
             .cursor_pointer()
             .map(|this| {
                 if selected {
-                    this.bg(c.accent).text_color(white())
+                    this.bg(c.selected).text_color(c.text)
                 } else {
                     this.text_color(c.text).hover(move |s| s.bg(hover))
                 }
@@ -525,7 +523,7 @@ impl Workspace {
                     .size(px(8.))
                     .flex_shrink_0()
                     .rounded_full()
-                    .bg(fg(self.inbox_color(bucket))),
+                    .bg(self.inbox_color(bucket)),
             )
             .child(
                 v_flex()
@@ -552,12 +550,8 @@ impl Workspace {
                                         .px(px(6.))
                                         .rounded(px(7.))
                                         .text_size(px(10.5))
-                                        .bg(if selected {
-                                            white().opacity(0.25)
-                                        } else {
-                                            c.accent.opacity(0.18)
-                                        })
-                                        .text_color(fg(c.accent))
+                                        .bg(c.accent.opacity(0.18))
+                                        .text_color(c.accent)
                                         .child(t(T::InboxUnread)),
                                 )
                             }),
@@ -569,7 +563,7 @@ impl Workspace {
                             .overflow_hidden()
                             .text_ellipsis()
                             .text_size(px(11.5))
-                            .text_color(if selected { white().opacity(0.85) } else { c.muted })
+                            .text_color(c.muted)
                             .child(detail),
                     ),
             )

@@ -160,7 +160,7 @@ impl Workspace {
                 .border_color(if on { c.text } else { transparent_black() })
                 .text_size(px(10.))
                 .font_weight(FontWeight::BOLD)
-                .text_color(white())
+                .text_color(c.on_accent)
                 .when(auto_mark, |d| d.child("A"))
                 .on_click(cx.listener(move |this, _, _, cx| this.apply_color(i, cx)))
         };

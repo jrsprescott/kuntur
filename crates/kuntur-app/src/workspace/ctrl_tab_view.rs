@@ -205,7 +205,7 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .bg(c.accent)
-                .text_color(white())
+                .text_color(c.on_accent)
                 .text_size(px(11.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child((index + 1).to_string()),

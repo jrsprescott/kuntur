@@ -247,8 +247,7 @@ impl Workspace {
         template
             .agent
             .as_deref()
-            .map(|id| self.catalog.get(id).map_or_else(|| id.to_string(), |a| a.name.clone()))
-            .unwrap_or_default()
+            .map_or_default(|id| self.catalog.get(id).map_or_else(|| id.to_string(), |a| a.name.clone()))
     }
 
     /// Resumen de una línea: carpeta · shell · agente · worktree · perfil · N comandos.

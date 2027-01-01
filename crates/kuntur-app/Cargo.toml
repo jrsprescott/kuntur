@@ -34,6 +34,7 @@ kuntur-hook = { path = "../kuntur-hook" }
 kuntur-usage = { path = "../kuntur-usage" }
 kuntur-files = { path = "../kuntur-files" }
 kuntur-ssh = { path = "../kuntur-ssh" }
+kuntur-db = { path = "../kuntur-db" }
 kuntur-preview = { path = "../kuntur-preview" }
 # Servidor web de prueba con recarga automática (como Live Server).
 kuntur-serve = { path = "../kuntur-serve" }
@@ -55,6 +56,8 @@ wry = { workspace = true }
 # Ajustes v0.2: idioma del sistema (Windows, Linux y Mac).
 sys-locale = "0.3"
 # Ajustes v0.2 (imágenes como Warp): decodificar, achicar y guardar en PNG. Ya viene con GPUI.
+# Contraseñas de bases de datos en memoria: se borran al soltarlas. Ya viene con kuntur-ssh.
+zeroize = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 # Ajustes v0.2: "Eliminar" del árbol de archivos va a la Papelera (Windows, Linux y Mac).
 trash = "5"

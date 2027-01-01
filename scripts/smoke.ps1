@@ -114,7 +114,7 @@ param(
     # Sesiones que abre la app al arrancar (no se guardan). 0 = las de la configuración de prueba.
     [ValidateRange(0, 9)][int]$Sessions = 0,
     # Tema inicial, aplicado en vivo sobre las sesiones ya abiertas.
-    [ValidateSet('', 'blue', 'dark', 'white', 'grafito', 'nordico', 'calido', 'claro')][string]$Theme = '',
+    [ValidateSet('', 'blue', 'dark', 'white', 'grafito', 'nordico', 'calido', 'claro', 'aurora', 'duna', 'bosque', 'bruma')][string]$Theme = '',
     # Abre la paleta de comandos después de los comandos (solo para capturarla, con los recientes),
     # con texto opcional en el filtro. -PaletteRename la abre ya en "Renombrar sesión" (el texto se
     # agrega al nombre actual).
@@ -144,6 +144,8 @@ param(
     # Abre "Auditoría" con datos SINTÉTICOS (nunca los registros reales), con búsqueda inicial opcional.
     [switch]$Audit,
     [string]$AuditQuery = '',
+    # Abre «Bases de datos»: ruta de una base SQLite INVENTADA (muestra su tabla «pedidos») o 'form'.
+    [string]$Database = '',
     # Fase 2: con -Audit, agrega comandos con secretos FALSOS (se ven ocultos) y avisos del guardarraíl.
     [switch]$Secrets,
     # Insignias de alerta de prueba en las pestañas no activas (nunca muestra notificaciones de Windows).
@@ -155,6 +157,9 @@ param(
     # Eventos SINTÉTICOS de agentes (líneas JSON, "pane": "#1" = sesión 1, "#1d" = su acoplada) que
     # la app manda por su named pipe real a los 3 s. Nunca se abre un agente real.
     [string]$AgentEvents = '',
+    # Agentes de Claude Code en segundo plano: lista SINTÉTICA (scripts\smoke-segundo-plano.json). Nunca
+    # se consultan los reales.
+    [string]$Background = '',
     # "Clic" en "Enviar a terminal" del comando sugerido de la sesión n (a los 7 s; usar con -AgentEvents).
     [int]$SendSuggestion = 0,
     # Abre "Instalar ganchos de Claude Code" contra target\smoke-claude-settings.json (se crea con un
@@ -421,6 +426,7 @@ if ($ShellMenu) { $smokeEnv.KUNTUR_SMOKE_SHELL_MENU = '1' }
 if ($Panel) { $smokeEnv.KUNTUR_SMOKE_PANEL = $Panel }
 if ($Collapsed) { $smokeEnv.KUNTUR_SMOKE_COLLAPSED = $Collapsed }
 if ($Usage) { $smokeEnv.KUNTUR_SMOKE_USAGE = $Usage }
+if ($Database) { $smokeEnv.KUNTUR_SMOKE_DATABASE = $(if ($Database -eq 'form') { $Database } else { (Resolve-Path $Database).Path }) }
 if ($Audit -or $AuditQuery) { $smokeEnv.KUNTUR_SMOKE_AUDIT = $(if ($AuditQuery) { $AuditQuery } else { ' ' }) }
 if ($Secrets) { $smokeEnv.KUNTUR_SMOKE_SECRETS = '1' }
 if ($Badges) { $smokeEnv.KUNTUR_SMOKE_BADGES = '1' }
@@ -428,6 +434,7 @@ if ($Launch) { $smokeEnv.KUNTUR_SMOKE_LAUNCH = $Launch }
 if ($Config) { $smokeEnv.KUNTUR_CONFIG = (Resolve-Path $Config).Path }
 if ($Dock) { $smokeEnv.KUNTUR_SMOKE_DOCK = $Dock }
 if ($AgentEvents) { $smokeEnv.KUNTUR_SMOKE_AGENT_EVENTS = (Resolve-Path $AgentEvents).Path }
+if ($Background) { $smokeEnv.KUNTUR_SMOKE_BACKGROUND = (Resolve-Path $Background).Path }
 if ($SendSuggestion -gt 0) { $smokeEnv.KUNTUR_SMOKE_SEND_SUGGESTION = "$SendSuggestion" }
 if ($HooksInstall) {
     $claudeSettings = Join-Path $root 'target\smoke-claude-settings.json'

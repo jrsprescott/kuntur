@@ -98,7 +98,7 @@ fn eval_inner(inner: &str, p: &PaneInfo) -> String {
         } else {
             parts.get(2)
         };
-        return pick.map(|s| expand(s, p)).unwrap_or_default();
+        return pick.map_or_default(|s| expand(s, p));
     }
     // `#{=10:pane_title}`, `#{b:pane_current_path}`…: se ignora el modificador.
     let name = match inner.rsplit_once(':') {

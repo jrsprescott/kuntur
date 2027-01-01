@@ -13,8 +13,7 @@ use kuntur_usage::{AgentKind, Period, UsageRecord, claude, codex, opencode, summ
 fn home() -> PathBuf {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
+        .map_or_default(PathBuf::from)
 }
 
 fn report(agent: AgentKind, records: &[UsageRecord]) {

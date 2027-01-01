@@ -91,6 +91,7 @@ pub const ALL: &[Shortcut] = &[
     s(Group::Panels, T::WelcomeFiles, "Ctrl+Shift+E"),
     s(Group::Panels, T::KeyUsage, "Ctrl+Shift+U"),
     s(Group::Panels, T::KeyAudit, "Ctrl+Shift+A"),
+    s(Group::Panels, T::KeyDatabase, "Ctrl+Shift+D"),
     s(Group::Panels, T::KeyConnections, "Ctrl+Shift+O"),
     s(Group::Panels, T::KeyMcp, "Ctrl+Shift+M"),
     s(Group::Panels, T::Settings, "Ctrl+,"),

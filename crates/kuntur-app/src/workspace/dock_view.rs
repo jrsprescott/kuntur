@@ -71,8 +71,7 @@ impl Workspace {
         let Some(id) = self.sessions.active_id() else {
             return;
         };
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         let focused = self.focused_slot(id, window, cx);
         let outcome = match self.sessions.get_mut(id) {
             Some(e) => e.value.dock_state.toggle(focused),

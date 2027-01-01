@@ -86,14 +86,11 @@ pub fn gemini_projects(gemini_dir: &Path) -> HashMap<String, String> {
     let Ok(v) = serde_json::from_str::<Value>(&text) else {
         return HashMap::new();
     };
-    v.get("projects")
-        .and_then(Value::as_object)
-        .map(|m| {
-            m.iter()
-                .filter_map(|(path, id)| Some((id.as_str()?.to_string(), path.clone())))
-                .collect()
-        })
-        .unwrap_or_default()
+    v.get("projects").and_then(Value::as_object).map_or_default(|m| {
+        m.iter()
+            .filter_map(|(path, id)| Some((id.as_str()?.to_string(), path.clone())))
+            .collect()
+    })
 }
 
 /// Carpeta del proyecto de un archivo de Gemini: `tmp/<id corto>/chats/…` → la ruta registrada en
@@ -134,10 +131,7 @@ pub fn gemini_read_file(path: &Path, project: Option<&str>) -> Vec<UsageRecord> 
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
-    let fallback = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let fallback = path.file_stem().map_or_default(|s| s.to_string_lossy().into_owned());
     gemini_parse(&text, &fallback, project)
 }
 
@@ -221,10 +215,7 @@ pub fn qwen_read_file(path: &Path) -> Vec<UsageRecord> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
-    let fallback = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let fallback = path.file_stem().map_or_default(|s| s.to_string_lossy().into_owned());
     qwen_parse(&text, &fallback)
 }
 
@@ -295,8 +286,7 @@ pub fn copilot_read_file(path: &Path) -> Vec<UsageRecord> {
     let fallback = path
         .parent()
         .and_then(Path::file_name)
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|s| s.to_string_lossy().into_owned());
     copilot_parse(&text, &fallback)
 }
 
@@ -450,10 +440,7 @@ pub fn amp_read_file(path: &Path) -> Vec<UsageRecord> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
-    let fallback = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let fallback = path.file_stem().map_or_default(|s| s.to_string_lossy().into_owned());
     amp_parse(&text, &fallback)
 }
 
@@ -475,8 +462,7 @@ pub fn amp_parse(text: &str, fallback_session: &str) -> Vec<UsageRecord> {
     let messages: Vec<&Value> = thread
         .get("messages")
         .and_then(Value::as_array)
-        .map(|m| m.iter().filter(|m| s(m, "role") == Some("assistant")).collect())
-        .unwrap_or_default();
+        .map_or_default(|m| m.iter().filter(|m| s(m, "role") == Some("assistant")).collect());
     let events = thread
         .get("usageLedger")
         .and_then(|l| l.get("events"))
@@ -555,10 +541,7 @@ pub fn droid_read_file(path: &Path) -> Vec<UsageRecord> {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .and_then(|d| i64::try_from(d.as_secs()).ok())
         .unwrap_or(0);
-    let name = path
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().map_or_default(|s| s.to_string_lossy().into_owned());
     let session = name.strip_suffix(".settings.json").unwrap_or(&name).to_string();
     let project = component_after(path, "sessions");
     droid_parse(&text, &session, modified, project)

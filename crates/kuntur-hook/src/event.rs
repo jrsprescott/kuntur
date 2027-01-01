@@ -79,6 +79,16 @@ impl StatusLimits {
     }
 }
 
+/// Caché del prompt de Claude Code (línea de estado, `prompt_cache`; desde la 2.1.251).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptCache {
+    /// Segundos Unix en que vence.
+    pub expires_at: i64,
+    /// Tokens que el próximo mensaje vuelve a guardar si para entonces venció.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recache_tokens: Option<u64>,
+}
+
 /// Un evento de un agente en una terminal de Kuntur.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HookEvent {
@@ -133,6 +143,9 @@ pub struct HookEvent {
     /// Porcentaje del contexto usado (línea de estado, `context_window.used_percentage`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_pct: Option<f64>,
+    /// Caché del prompt (línea de estado). `None` si no se sabe cuándo vence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<PromptCache>,
     /// Ruta completa del archivo que escribió el agente (`PostToolUse` de Write, Edit, `MultiEdit`
     /// o `NotebookEdit`): la vista previa marca la pestaña y su historial (0.6.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -365,6 +378,7 @@ pub fn from_claude(input: &Value, pane: &str) -> Option<HookEvent> {
             .then(|| text(input, "to_model").map(|m| clip(&m, MAX_DETAIL)))
             .flatten(),
         context_pct: None,
+        cache: None,
         file: (kind == EventKind::PostTool)
             .then(|| {
                 tool.as_deref()
@@ -387,6 +401,16 @@ pub fn limits_from_statusline(input: &Value) -> Option<StatusLimits> {
         seven_day_resets_at: resets("seven_day"),
     };
     (!limits.is_empty()).then_some(limits)
+}
+
+/// Caché del prompt de la línea de estado. `expires_at` falta o es `null` si la última respuesta no
+/// informó tokens de caché.
+fn cache_from_statusline(input: &Value) -> Option<PromptCache> {
+    let c = input.get("prompt_cache")?;
+    Some(PromptCache {
+        expires_at: c.get("expires_at")?.as_i64()?,
+        recache_tokens: c.get("recache_tokens_if_cold").and_then(Value::as_u64),
+    })
 }
 
 /// Evento de la línea de estado (`None` si no trae límites, modelo ni contexto).
@@ -412,6 +436,7 @@ pub fn from_statusline(input: &Value, pane: &str) -> Option<HookEvent> {
         limits,
         model,
         context_pct,
+        cache: cache_from_statusline(input),
         ..HookEvent::default()
     })
 }
@@ -654,6 +679,27 @@ mod tests {
         let e = from_statusline(&sin, "k").unwrap();
         assert_eq!((e.limits, e.model.as_deref()), (None, Some("Sonnet")));
         assert_eq!(statusline_text(&sin), "Sonnet");
+    }
+
+    #[test]
+    fn linea_de_estado_con_cache() {
+        let with = |cache: Value| {
+            let input = json!({"model": {"display_name": "Opus"}, "prompt_cache": cache});
+            from_statusline(&input, "k").unwrap()
+        };
+        let e = with(json!({"warm": true, "ttl": "1h", "expires_at": 1_738_429_200, "recache_tokens_if_cold": 45_000}));
+        let cache = PromptCache {
+            expires_at: 1_738_429_200,
+            recache_tokens: Some(45_000),
+        };
+        assert_eq!(e.cache, Some(cache));
+        assert_eq!(decode(&e.encode()), vec![e]);
+        // Sin dato de caché en la última respuesta, o justo después de compactar.
+        assert_eq!(with(json!({"warm": false, "expires_at": null})).cache, None);
+        let c = with(json!({"expires_at": 5, "recache_tokens_if_cold": null}))
+            .cache
+            .unwrap();
+        assert_eq!(c.recache_tokens, None);
     }
 
     #[test]

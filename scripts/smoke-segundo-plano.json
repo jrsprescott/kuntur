@@ -1,0 +1,5 @@
+[
+  {"cwd":"C:\\demo\\api","kind":"background","startedAt":1798500000000,"id":"7c5dcf5d","state":"working","status":"busy","pid":2,"name":"Arreglar las pruebas de la API"},
+  {"cwd":"C:\\demo\\web","kind":"background","startedAt":1798500000000,"id":"a1b2c3d4","state":"blocked","status":"waiting","waitingFor":"permission prompt","pid":3,"name":"Actualizar dependencias"},
+  {"cwd":"C:\\demo\\docs","kind":"background","startedAt":1798500000000,"id":"e5f6a7b8","state":"done","status":"idle","pid":4,"name":"Resumen del CHANGELOG"}
+]

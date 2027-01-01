@@ -4,6 +4,7 @@
 //! subagentes, los permisos, los comandos sugeridos y los worktrees por agente. Sin UI.
 
 pub mod alerts;
+pub mod background;
 pub mod catalog;
 pub mod exact;
 pub mod launch;

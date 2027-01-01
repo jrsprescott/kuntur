@@ -1,17 +1,19 @@
 //! Vista raíz de Kuntur (diseño v5): barra de título de 34 px con las sesiones como pestañas,
-//! panel izquierdo de agentes / archivos (completo ↔ compacto, nunca oculto), la terminal activa y
-//! una línea inferior de 22 px con la carpeta actual y la RAM. Del v4 se mantiene: una sola barra
+//! panel izquierdo de agentes (completo ↔ compacto, nunca oculto), la terminal activa, el panel de
+//! archivos a la derecha (plegable, propio de cada pestaña) y una línea inferior de 22 px con la carpeta actual y la RAM. Del v4 se mantiene: una sola barra
 //! arriba, jerarquía por peso y color de texto, íconos de un solo color, color solo para estado y lo
 //! secundario al pasar el mouse.
 
 mod agent_resume_view;
 mod agents_exact;
 mod audit_view;
+mod background_view;
 mod block_menu_view;
 mod close_confirm_view;
 mod connections_view;
 mod control_view;
 mod ctrl_tab_view;
+mod database_view;
 mod diff_notes_view;
 mod dock_view;
 mod files_panel;
@@ -21,6 +23,7 @@ mod guard_view;
 mod hotkey_view;
 mod image_paste_view;
 mod inbox_view;
+mod limits_view;
 mod local_ai_view;
 mod mcp_view;
 mod menu_keys;
@@ -32,6 +35,7 @@ mod preview_view;
 mod prompt_editor_view;
 mod prompt_marks_view;
 mod quicklook_view;
+mod rail_view;
 mod reopen_view;
 mod sandbox_view;
 mod sash;
@@ -48,6 +52,7 @@ mod transfers_view;
 mod tray_view;
 mod update_view;
 mod usage_card;
+mod usage_now;
 mod usage_today;
 mod usage_view;
 mod welcome_view;
@@ -81,6 +86,7 @@ use crate::theme_bridge::{UiColors, apply_to_kit, palette_from};
 use agents_exact::ExactAgents;
 use audit_view::AuditState;
 use connections_view::{ConnectionsState, RemoteTab};
+use database_view::DatabaseState;
 use dock_view::DockDrag;
 use files_panel::FilesState;
 use local_ai_view::LocalAiState;
@@ -91,8 +97,8 @@ use title_bar::{TITLE_BAR_HEIGHT, TabMarquee};
 use update_view::UpdateState;
 use usage_view::UsageState;
 
-/// Panel izquierdo compacto (solo íconos) y completo.
-const PANEL_COMPACT: f32 = 56.0;
+/// Riel izquierdo de íconos (todo el panel, en modo compacto) y ancho del panel completo a su lado.
+const PANEL_COMPACT: f32 = 48.0;
 const PANEL_FULL: f32 = 240.0;
 const ICON_BUTTON: f32 = 28.0;
 /// Margen izquierdo de la barra: centra el botón del panel sobre la columna compacta.
@@ -147,7 +153,6 @@ pub struct Workspace {
     /// Foco del panel de la paleta: mientras está abierta, el teclado no llega a la terminal.
     focus: FocusHandle,
     /// Qué muestra el panel izquierdo.
-    panel: PanelView,
     agent_filter: AgentFilter,
     agent_query: String,
     /// Foco del buscador de agentes.
@@ -188,6 +193,10 @@ pub struct Workspace {
     codex_limits: Option<Limits>,
     /// Historial de los límites (Claude Code y Codex): anillo desde el arranque y gráfico semanal.
     limits_log: kuntur_usage::LimitsLog,
+    /// Avisos de límite de uso ya mostrados (80 % y 95 %).
+    limit_alerts: crate::limit_alerts::LimitAlerts,
+    /// Agentes de Claude Code en segundo plano (sin terminal).
+    background: background_view::BackgroundAgents,
     /// Uso de hoy por agente, para la tarjeta del agente instalado (0.6.0).
     today_usage: Entity<usage_today::TodayUsage>,
     /// Memoria de trabajo de Kuntur (bytes).
@@ -199,6 +208,7 @@ pub struct Workspace {
     usage: UsageState,
     /// Vista "Auditoría" (también ocupa el área central).
     audit: AuditState,
+    database: DatabaseState,
     /// Gestor de conexiones SSH (panel flotante, F6).
     connections: ConnectionsState,
     /// Vista previa de archivos (F8): divide la zona central cuando tiene pestañas.
@@ -266,12 +276,6 @@ pub struct Workspace {
     _system_poll: Task<()>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PanelView {
-    Agents,
-    Files,
-}
-
 /// Segundos Unix de ahora.
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -328,7 +332,6 @@ impl Workspace {
             block_menu: None,
             taskbar: None,
             focus: cx.focus_handle(),
-            panel: PanelView::Agents,
             agent_filter: AgentFilter::All,
             agent_query: String::new(),
             search_focus: cx.focus_handle(),
@@ -357,6 +360,7 @@ impl Workspace {
             files: FilesState::new(cx),
             usage: UsageState::default(),
             audit: AuditState::new(cx),
+            database: DatabaseState::new(cx),
             connections: ConnectionsState::default(),
             preview: PreviewState::default(),
             web_servers: Vec::new(),
@@ -365,6 +369,8 @@ impl Workspace {
             home: home_dir(),
             record_folders: true,
             exact: ExactAgents::default(),
+            limit_alerts: crate::limit_alerts::LimitAlerts::default(),
+            background: background_view::BackgroundAgents::default(),
             welcome: welcome_view::WelcomeState::default(),
             resume: agent_resume_view::ResumeState::default(),
             ctrl_tab: ctrl_tab_view::CtrlTabState::default(),
@@ -415,6 +421,7 @@ impl Workspace {
         // El último dato guardado: el anillo se ve desde el arranque, antes de la primera lectura.
         this.codex_limits = this.limits_log.latest(AgentKind::Codex).cloned();
         this.exact.claude_limits = this.limits_log.latest(AgentKind::ClaudeCode).cloned();
+        this.seed_limit_alerts();
         this.start_exact(window, cx);
         // Fase 3: `TMUX` y `tmux` en el PATH de las terminales (antes de abrirlas).
         this.start_tmux(window, cx);
@@ -496,14 +503,12 @@ impl Workspace {
             this.config_path = None;
             this.record_folders = false;
             this.settings.recent_folders.clear();
-            this.settings.favorite_folders = std::env::var("KUNTUR_SMOKE_FAVORITES")
-                .map(|v| {
-                    v.split(';')
-                        .filter(|p| !p.trim().is_empty())
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default();
+            this.settings.favorite_folders = std::env::var("KUNTUR_SMOKE_FAVORITES").map_or_default(|v| {
+                v.split(';')
+                    .filter(|p| !p.trim().is_empty())
+                    .map(str::to_string)
+                    .collect()
+            });
             this.open_welcome(id, cx);
         }
 
@@ -575,7 +580,7 @@ impl Workspace {
                 "compact" => this.settings.sidebar = SidebarMode::Icons,
                 "files" => {
                     this.settings.sidebar = SidebarMode::Full;
-                    this.panel = PanelView::Files;
+                    this.smoke_open_files();
                 }
                 _ => this.settings.sidebar = SidebarMode::Full,
             }
@@ -614,6 +619,9 @@ impl Workspace {
             this.audit.set_initial_query(&query);
             this.open_audit(window, cx);
         }
+
+        // Prueba de humo: bases de datos INVENTADAS.
+        this.smoke_database(window, cx);
 
         // Prueba de humo: "clic" en el agente instalado con ese id (como el usuario), a los 4 s.
         if let Ok(id) = std::env::var("KUNTUR_SMOKE_LAUNCH") {
@@ -766,8 +774,12 @@ impl Workspace {
         if let Some(slow) = slow {
             self.installed = slow.installed;
             self.apply_local_ai(slow.local);
+            if let Some(l) = &slow.codex_limits {
+                self.check_limits(AgentKind::Codex, l, cx);
+            }
             self.set_codex_limits(slow.codex_limits);
         }
+        self.poll_background(cx);
         self.check_alerts(cx);
         self.check_long_commands(cx);
         self.note_recent_folder(cx);
@@ -799,15 +811,15 @@ impl Workspace {
             .into_iter()
             .map(|r| {
                 let since = r.exact.as_ref().map_or(r.started_at, |e| e.since);
-                let elapsed = crate::agents_panel::format_elapsed(now.saturating_sub(since));
-                (r, elapsed)
+                let mut shown = crate::agents_panel::format_elapsed(now.saturating_sub(since));
+                // La caché del prompt baja sola con el tiempo.
+                if let Some(cache) = r.cache(now) {
+                    shown.push_str(&cache.label());
+                }
+                (r, shown)
             })
             .collect();
-        let mut status = vec![
-            self.focused_cwd(cx)
-                .map(|p| p.display().to_string())
-                .unwrap_or_default(),
-        ];
+        let mut status = vec![self.focused_cwd(cx).map_or_default(|p| p.display().to_string())];
         for e in self.sessions.iter() {
             if let Some(r) = &e.value.remote {
                 status.push(format!("{}:{:?}:{:?}", e.id, r.main.state(), r.session.agents()));
@@ -869,7 +881,7 @@ impl Workspace {
 
     /// ¿Se está viendo la pestaña? Activa, sin otra vista encima y con la ventana enfocada.
     fn session_visible(&self, id: u64) -> bool {
-        self.window_active && !self.usage.open && !self.audit.open && self.sessions.active_id() == Some(id)
+        self.window_active && !self.view_open() && self.sessions.active_id() == Some(id)
     }
 
     /// Compara la lectura nueva con la anterior: insignia en la pestaña y aviso para cada agente que
@@ -921,11 +933,7 @@ impl Workspace {
                 self.show_toast(toast, cx);
             }
             if toasts && delivery.system() {
-                let session = self
-                    .sessions
-                    .get(alert.key.session)
-                    .map(|e| e.name.clone())
-                    .unwrap_or_default();
+                let session = self.sessions.get(alert.key.session).map_or_default(|e| e.name.clone());
                 let place = crate::agents_panel::place(&session, alert.key.docked);
                 let name = self.agent_name(&alert.agent);
                 let what = match alert.kind {
@@ -972,8 +980,7 @@ impl Workspace {
         }
         // Hasta la próxima lectura, la terminal cuenta como ocupada (un segundo clic no escribe encima).
         self.busy.insert((session, docked));
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.sessions.activate(session);
         self.focus_active(window, cx);
         cx.notify();
@@ -1066,8 +1073,7 @@ impl Workspace {
     fn new_session_with(&mut self, shell: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.add_session(None, shell, None, window, cx);
         self.persist();
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.focus_active(window, cx);
     }
 
@@ -1091,6 +1097,7 @@ impl Workspace {
         self.forget_note(id);
         self.forget_closed_tab(id, next);
         self.badges.remove(&id);
+        self.files_forget(id);
         self.inbox_forget(id);
         self.mcp_close_session(id);
         self.sandbox_closed(id, cx);
@@ -1103,12 +1110,24 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Activa una sesión y la muestra: si la vista de uso o de auditoría estaba abierta, vuelve a la
+    /// ¿Hay una vista (uso, auditoría o bases de datos) en lugar de la terminal?
+    fn view_open(&self) -> bool {
+        self.usage.open || self.audit.open || self.database.open
+    }
+
+    /// Vuelve a la terminal: oculta la vista abierta y suelta lo que tenía en memoria.
+    fn hide_views(&mut self) {
+        self.hide_usage();
+        self.hide_audit();
+        self.hide_database();
+    }
+
+    /// Activa una sesión y la muestra: si había una vista (uso, auditoría…) abierta, vuelve a la
     /// terminal (también al hacer clic en la pestaña que ya estaba activa).
     fn activate(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let was_usage = std::mem::take(&mut self.usage.open);
-        let was_audit = std::mem::take(&mut self.audit.open);
-        if self.sessions.activate(id) || was_usage || was_audit {
+        let was_open = self.view_open();
+        self.hide_views();
+        if self.sessions.activate(id) || was_open {
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -1126,6 +1145,10 @@ impl Workspace {
         }
         if self.audit.open {
             window.focus(&self.audit.search_focus, cx);
+            return;
+        }
+        if self.database.open {
+            self.focus_database(window, cx);
             return;
         }
         if let Some(view) = self.sessions.active_id().and_then(|id| self.focus_target(id)) {
@@ -1150,32 +1173,11 @@ impl Workspace {
 
     // ── Panel izquierdo ─────────────────────────────────────────────────────
 
-    fn set_panel(&mut self, view: PanelView, cx: &mut Context<Self>) {
-        self.panel = view;
-        if view == PanelView::Files {
-            self.sync_files(true, cx);
-        }
-        cx.notify();
-    }
-
-    /// "Archivos" alterna el contenido del panel; en el modo compacto, además lo abre completo.
-    fn toggle_files(&mut self, cx: &mut Context<Self>) {
-        if self.settings.sidebar == SidebarMode::Icons {
-            self.set_sidebar(SidebarMode::Full, cx);
-            self.set_panel(PanelView::Files, cx);
-        } else if self.panel == PanelView::Files {
-            self.set_panel(PanelView::Agents, cx);
-        } else {
-            self.set_panel(PanelView::Files, cx);
-        }
-    }
-
     /// Lleva el teclado al buscador de agentes (abre el panel completo si hace falta).
     fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.sidebar == SidebarMode::Icons {
             self.set_sidebar(SidebarMode::Full, cx);
         }
-        self.set_panel(PanelView::Agents, cx);
         window.focus(&self.search_focus, cx);
         cx.notify();
     }
@@ -1625,13 +1627,7 @@ impl Workspace {
             PaletteAction::Theme(id) => self.set_theme(id, window, cx),
             PaletteAction::RailFull => self.set_sidebar(SidebarMode::Full, cx),
             PaletteAction::RailIcons => self.set_sidebar(SidebarMode::Icons, cx),
-            PaletteAction::PanelAgents => self.set_panel(PanelView::Agents, cx),
-            PaletteAction::PanelFiles => {
-                if self.settings.sidebar == SidebarMode::Icons {
-                    self.set_sidebar(SidebarMode::Full, cx);
-                }
-                self.set_panel(PanelView::Files, cx);
-            }
+            PaletteAction::PanelFiles => self.toggle_files(window, cx),
             PaletteAction::FontBigger => self.set_font_size(self.settings.font_size + FONT_STEP, cx),
             PaletteAction::FontSmaller => self.set_font_size(self.settings.font_size - FONT_STEP, cx),
             PaletteAction::FontReset => self.set_font_size(Settings::default().font_size, cx),
@@ -1645,6 +1641,7 @@ impl Workspace {
                 self.edit_prices(cx);
             }
             PaletteAction::Audit => self.toggle_audit(window, cx),
+            PaletteAction::Database => self.toggle_database(window, cx),
             PaletteAction::ExportAudit => {
                 self.open_audit(window, cx);
                 self.export_audit(cx);
@@ -1706,10 +1703,10 @@ impl Workspace {
             PaletteAction::Theme(id) => id == self.theme_id,
             PaletteAction::RailFull => self.settings.sidebar == SidebarMode::Full,
             PaletteAction::RailIcons => self.settings.sidebar == SidebarMode::Icons,
-            PaletteAction::PanelAgents => self.panel == PanelView::Agents,
-            PaletteAction::PanelFiles => self.panel == PanelView::Files,
+            PaletteAction::PanelFiles => self.files_open(),
             PaletteAction::Usage => self.usage.open,
             PaletteAction::Audit => self.audit.open,
+            PaletteAction::Database => self.database.open,
             PaletteAction::ToggleDock => self.dock_open(),
             _ => false,
         }
@@ -1764,8 +1761,7 @@ impl Workspace {
     }
 
     fn cycle(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         if forward {
             self.sessions.next();
         } else {
@@ -1837,7 +1833,9 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if self.audit.open && self.on_audit_key(ev, window, cx) {
+        if (self.database.open && self.on_database_key(ev, window, cx))
+            || (self.audit.open && self.on_audit_key(ev, window, cx))
+        {
             cx.stop_propagation();
             return;
         }
@@ -1913,12 +1911,13 @@ impl Workspace {
             (false, "tab") => self.ctrl_tab(false, window, cx),
             (true, "tab") => self.ctrl_tab(true, window, cx),
             (true, "b") => self.toggle_sidebar(cx),
-            (true, "e") => self.toggle_files(cx),
+            (true, "e") => self.toggle_files(window, cx),
             (true, "p") => self.toggle_palette(window, cx),
             (true, "space") => self.toggle_overview(window, cx),
             (true, "i") => self.toggle_inbox(window, cx),
             (true, "u") => self.toggle_usage(window, cx),
             (true, "a") => self.toggle_audit(window, cx),
+            (true, "d") => self.toggle_database(window, cx),
             (true, "o") => self.toggle_connections(window, cx),
             (true, "m") => self.toggle_mcp(window, cx),
             (true, "r") => self.reconnect_active(cx),
@@ -1930,8 +1929,7 @@ impl Workspace {
             (false, d) if d.len() == 1 && ('1'..='9').contains(&d.chars().next().unwrap_or('0')) => {
                 let n = d.parse::<usize>().unwrap_or(1);
                 if self.sessions.activate_index(n - 1) {
-                    self.hide_usage();
-                    self.hide_audit();
+                    self.hide_views();
                     self.focus_active(window, cx);
                     cx.notify();
                 }
@@ -2117,11 +2115,17 @@ impl Render for Workspace {
                 this.persist();
                 cx.notify();
             }))
+            .on_drop(cx.listener(|this, _: &files_panel::side::FilesDrag, _, cx| {
+                this.persist();
+                cx.notify();
+            }))
             .on_drop(cx.listener(|this, _: &preview_view::PreviewDrag, _, cx| {
                 this.settings.preview_ratio = this.preview.ratio_to_save();
                 this.persist();
                 cx.notify();
             }))
+            // Resplandor del tema, entre el degradado y los paneles.
+            .children(c.glow.map(|glow| div().absolute().inset_0().bg(glow)))
             .child(self.render_title_bar(cx))
             .child(
                 h_flex()
@@ -2136,6 +2140,15 @@ impl Render for Workspace {
                         ));
                         cx.notify();
                     }))
+                    .on_drag_move(
+                        cx.listener(|this, ev: &DragMoveEvent<files_panel::side::FilesDrag>, _, cx| {
+                            this.settings.files_width = Some(files_panel::side::files_width_for_pointer(
+                                f32::from(ev.bounds.right()),
+                                f32::from(ev.event.position.x),
+                            ));
+                            cx.notify();
+                        }),
+                    )
                     .child(self.render_side_panel(window, cx))
                     .child(
                         v_flex()
@@ -2147,13 +2160,16 @@ impl Render for Workspace {
                                     this.child(self.render_usage(cx))
                                 } else if self.audit.open {
                                     this.child(self.render_audit(window, cx))
+                                } else if self.database.open {
+                                    this.child(self.render_database(cx))
                                 } else {
                                     let terminals = self.render_terminals(cx);
                                     this.child(self.render_with_preview(terminals, cx))
                                 }
                             }))
                             .child(self.render_status_line(cx)),
-                    ),
+                    )
+                    .children(self.render_files_side(window, cx)),
             )
             .children(palette)
             .children(inbox)

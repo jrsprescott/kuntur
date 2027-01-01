@@ -460,7 +460,7 @@ mod tests {
         assert_eq!(duration_label(Duration::from_millis(2_540)), "2,5 s");
         assert_eq!(duration_label(Duration::from_secs(42)), "42 s");
         assert_eq!(duration_label(Duration::from_secs(65)), "1 min 05 s");
-        assert_eq!(duration_label(Duration::from_secs(3_720)), "1 h 02 min");
+        assert_eq!(duration_label(Duration::from_mins(62)), "1 h 02 min");
     }
 
     #[test]

@@ -3,9 +3,9 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.7.3"
+version = "0.8.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.100"
 publish = false
 license = "MIT OR Apache-2.0"
 authors = ["jrsprescott"]
@@ -14,7 +14,7 @@ description = "Lightweight Windows terminal for AI coding agents"
 
 [workspace.dependencies]
 # F1
-gpui-kit = "0.11"
+gpui-kit = "1.2"
 alacritty_terminal = "0.26"
 portable-pty = "0.9"
 anyhow = "1"

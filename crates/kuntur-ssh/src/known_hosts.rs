@@ -34,9 +34,7 @@ impl KnownHosts {
 
     /// `%APPDATA%\Kuntur\known_hosts` + `~/.ssh/known_hosts` (solo lectura).
     pub fn for_user(app_dir: &Path, home: Option<&Path>) -> Self {
-        let read_only = home
-            .map(|h| vec![h.join(".ssh").join("known_hosts")])
-            .unwrap_or_default();
+        let read_only = home.map_or_default(|h| vec![h.join(".ssh").join("known_hosts")]);
         Self::new(app_dir.join("known_hosts"), read_only)
     }
 

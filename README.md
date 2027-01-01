@@ -26,7 +26,7 @@ valley from above, you see every session at a glance and what each agent is doin
 - **Real terminal:** ConPTY + `alacritty_terminal` (colors, truecolor, mouse, alternate screen, bracketed paste,
   OSC 52 clipboard); smart Ctrl+C (copies when there is a selection), Ctrl+V, right-click paste.
 - **Sessions as tabs** (Mac-style capsules), saved and restored; the terminal as a floating card; side panel full or
-  icons-only; seven themes (**Grafito**, **Nórdico**, **Cálido**, **Claro**, **Blue**, **Dark**, **White**) from
+  icons-only; eleven themes (**Grafito**, **Nórdico**, **Cálido**, **Claro**, **Aurora**, **Duna**, **Bosque**, **Bruma**, **Blue**, **Dark**, **White**) from
   `themes/*.toml`; Spotlight-style palette with recent commands (Ctrl+Shift+P); session overview (Ctrl+Shift+Space);
   in-app toasts.
 - **Agents panel:** running agents and sub-agents in a compact tree with their current action and exact state
@@ -38,6 +38,8 @@ valley from above, you see every session at a glance and what each agent is doin
   55 s, the agent decides with its usual permissions. Settings → Terminal → "Guardarraíl de comandos peligrosos".
 - **Docked terminal** (Ctrl+`) under each session, in the session's folder or the agent's worktree.
 - **Alerts:** a badge on the tab and a Windows notification when an agent in a hidden tab finishes or needs you.
+- **Limits and cache in sight:** a warning at 80% and 95% of the 5-hour and weekly limits (Claude Code and Codex), how
+  long Claude Code's prompt cache still lasts, and its background agents (`claude --bg`) in the same panel.
 - **Agent usage:** tokens per day, hour heat map, models, top tasks and an **estimated cost**
   (editable `pricing.toml`), for Today / 7 days / 30 days (only the last 30 days are loaded), with CSV export; click a
   top task to resume that chat in a new tab. Read incrementally from the agents' own local logs into a local SQLite
@@ -47,6 +49,8 @@ valley from above, you see every session at a glance and what each agent is doin
 - **SSH and SFTP** (`russh`): saved connections, `known_hosts` check, the Windows ssh-agent, passwords only in the
   Windows Credential Manager; remote tabs with a docked channel on the same connection; remote file tree with
   upload (drag and drop from Explorer), download and a transfer queue. Local and remote are never mixed.
+- **Databases:** SQL Server, PostgreSQL, MySQL / MariaDB and SQLite: tables, columns, a SQL editor, results and row
+  detail. Each connection is read-only or read and write. Passwords only in the Windows Credential Manager.
 - **Preview and diff:** paths and URLs in the output are clickable; Markdown, images, SVG, colored diffs, PDF and
   HTML (WebView2) in a split view that reloads on change.
 - **Shell integration:** OSC 133 **foldable command blocks** (each command in its own box with ✓/✗, duration and
@@ -94,7 +98,7 @@ ships its own (JetBrains Mono, Cascadia Mono, Fira Code, Hack, IBM Plex Mono, Ge
 
 ## Build from source
 
-Requirements: Rust stable (1.90+) and Visual Studio Build Tools with "Desktop development with C++" (MSVC +
+Requirements: Rust stable (1.100+) and Visual Studio Build Tools with "Desktop development with C++" (MSVC +
 Windows SDK).
 
 ```powershell
@@ -120,14 +124,16 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 | Right-click on "+" (or the arrow next to it) | New session with another shell (PowerShell 7, Windows PowerShell, cmd, Git Bash, WSL) |
 | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1…9 | Switch sessions |
 | Ctrl+Shift+B | Side panel: full ↔ icons |
-| Ctrl+Shift+E | Files panel (local or remote, per tab) |
+| Ctrl+Shift+E | Files panel, on the right (local or remote; each tab remembers its own) |
 | Ctrl+` (Ctrl+Ñ on Spanish keyboards) | Show/hide the docked terminal |
 | Ctrl+Shift+U | Agent usage (← → period, Ctrl+S export CSV) |
 | Ctrl+Shift+A | Audit (type to search, ← → period, ↑ ↓ agent, Ctrl+S export CSV) |
+| Ctrl+Shift+D | Databases (Ctrl+Enter or F5 run, Esc cancel, ↑ ↓ row, Ctrl+C copy row) |
 | Ctrl+Shift+O | SSH connections (↑ ↓ select, Enter connect, F2 edit, Del delete, Ctrl+N new) |
 | Ctrl+Shift+R | Reconnect a remote tab |
 | Ctrl+= / Ctrl+− / Ctrl+0 | Font size |
 | Click on a URL | Open it in the preview (drag still selects text) |
+| Ctrl+Shift+click on a link | Open outside Kuntur: URL → browser, file → selected in File Explorer, folder → File Explorer |
 | Ctrl+click / right-click on a link | Open (URL → browser, file → preview) / link menu (also OSC 8 hyperlinks; Ctrl over a link shows where it goes) |
 | Ctrl+Shift+F | Search the output (Enter / Shift+Enter or ↑ ↓: next / previous, Esc: close) |
 | Ctrl+Shift+↑ / ↓ | Jump to the previous / next command |
@@ -153,7 +159,7 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 
 ## Accessibility
 
-Every panel can be driven from the keyboard, Esc behaves the same everywhere, font size is adjustable and all seven
+Every panel can be driven from the keyboard, Esc behaves the same everywhere, font size is adjustable and all eleven
 themes meet WCAG AA contrast (checked by a test). Screen readers are **not** supported yet: GPUI does not expose
 an accessibility tree (UI Automation) on Windows.
 

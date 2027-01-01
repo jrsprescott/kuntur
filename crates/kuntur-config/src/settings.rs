@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::connections::ConnectionConfig;
+use crate::databases::DatabaseConfig;
 use crate::mcp::{McpProfileConfig, McpServerConfig, ShortcutCommand};
 use crate::theme::ThemeId;
 
@@ -173,6 +174,9 @@ pub struct NotificationSettings {
     /// El agente terminó.
     #[serde(rename = "termino")]
     pub finished: bool,
+    /// Un agente llegó al 80 % o al 95 % de un límite de uso.
+    #[serde(rename = "limite")]
+    pub limits: bool,
     /// Minutos mínimos entre dos notificaciones de la misma sesión (0 = sin límite).
     #[serde(rename = "intervalo_minutos")]
     pub interval_min: u32,
@@ -191,6 +195,7 @@ impl Default for NotificationSettings {
             waiting: true,
             permission: true,
             finished: true,
+            limits: true,
             interval_min: 5,
             only_background: true,
         }
@@ -369,6 +374,9 @@ pub struct Settings {
     /// siempre).
     #[serde(rename = "ancho_panel", skip_serializing_if = "Option::is_none")]
     pub panel_width: Option<f32>,
+    /// Ancho del panel "Archivos" de la derecha en píxeles (`None` = el de siempre).
+    #[serde(rename = "ancho_archivos", skip_serializing_if = "Option::is_none")]
+    pub files_width: Option<f32>,
     /// Barra lateral (ronda 2): secciones plegadas ("sesiones", "agentes", "carpetas", "conexiones").
     #[serde(rename = "secciones_plegadas", skip_serializing_if = "Vec::is_empty")]
     pub collapsed_sections: Vec<String>,
@@ -471,6 +479,9 @@ pub struct Settings {
     pub agents: Vec<AgentConfig>,
     /// Conexiones SSH guardadas (gestor de conexiones, F6).
     pub connections: Vec<ConnectionConfig>,
+    /// Bases de datos guardadas.
+    #[serde(rename = "bases_de_datos", skip_serializing_if = "Vec::is_empty")]
+    pub databases: Vec<DatabaseConfig>,
     /// Catálogo de servidores MCP (F10).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mcp: Vec<McpServerConfig>,
@@ -497,6 +508,7 @@ impl Default for Settings {
             terminal_font: None,
             ui_font: None,
             panel_width: None,
+            files_width: None,
             collapsed_sections: Vec::new(),
             favorite_folders: Vec::new(),
             recent_folders: Vec::new(),
@@ -531,6 +543,7 @@ impl Default for Settings {
             sessions: Vec::new(),
             agents: Vec::new(),
             connections: Vec::new(),
+            databases: Vec::new(),
             mcp: Vec::new(),
             mcp_perfiles: Vec::new(),
             comandos: Vec::new(),
@@ -550,12 +563,11 @@ impl Settings {
         std::fs::read_to_string(path)
             .ok()
             .and_then(|t| toml::from_str::<Settings>(&t).ok())
-            .map(|mut s| {
+            .map_or_default(|mut s| {
                 s.font_size = Self::clamp_font(s.font_size);
                 s.notifications.interval_min = s.notifications.interval_min.min(NotificationSettings::MAX_INTERVAL_MIN);
                 s
             })
-            .unwrap_or_default()
     }
 
     /// Guarda de forma segura: escribe a un archivo temporal y luego lo renombra.
@@ -1013,7 +1025,7 @@ letra = \"M\"
         assert_eq!(s.language, Language::Auto);
         assert_eq!(s.notifications, NotificationSettings::default());
         let n = &s.notifications;
-        assert!(n.waiting && n.permission && n.finished && n.only_background);
+        assert!(n.waiting && n.permission && n.finished && n.limits && n.only_background);
         assert_eq!(n.interval_min, 5);
     }
 
@@ -1036,6 +1048,7 @@ letra = \"M\"
                 waiting: false,
                 permission: true,
                 finished: false,
+                limits: false,
                 interval_min: 15,
                 only_background: false,
             },

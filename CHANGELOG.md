@@ -5,6 +5,48 @@ uses [Semantic Versioning](https://semver.org/). Development happened in phases 
 
 ## [Unreleased]
 
+## [0.8.0] — Bases de datos, nueva distribución de paneles y uso de agentes
+
+### Added
+- **Databases** (Ctrl+Shift+D, or the rail): connect to **SQL Server, PostgreSQL, MySQL / MariaDB** and **SQLite** files,
+  with saved connections, tables and their columns, a SQL editor (Ctrl+Enter or F5 runs it, Esc cancels), results and a
+  detail of the selected row. Each connection is read-only or read and write (create tables, insert, update, delete);
+  dropping something, or an update or delete without `WHERE`, asks first. Passwords are only kept in the Windows
+  Credential Manager. SQL Server also accepts the Windows user. Results show up to 1,000 rows; each run uses its own
+  connection, so a transaction must include its `COMMIT`.
+- **Ctrl+Shift+click on a link** opens it outside Kuntur: a URL in the browser, a file selected in File Explorer (it is
+  never run) and a folder in File Explorer. It also works when the program in the terminal captures the mouse.
+- **Usage limit alerts:** Kuntur warns once at 80% and once at 95% of the 5-hour and weekly limits of Claude Code
+  (through its status line) and Codex, with the reset time. Settings → Notifications → "Cuando se acerca al límite de
+  uso" (`limite` in `[notificaciones]`, on by default).
+- **Prompt cache in the Agents panel:** when Claude Code is not working, its row says how long the prompt cache still
+  lasts ("caché 42 min") or that it expired; the tooltip says how many tokens the next message would reprocess. Needs
+  Claude Code 2.1.251+ with Kuntur's status line.
+- **Claude Code background agents** (`claude --bg`) are listed under "En segundo plano" in the Agents section with their
+  state; clicking one opens it in a new tab (`claude attach`). Kuntur asks `claude agents --json` every 30 s (2 min while
+  its window is not focused).
+- **Four themes with depth:** Aurora (violet), Duna (sunset), Bosque (green) and Bruma (light sky), with a window
+  gradient and a soft glow (`glow` in the theme file). They meet WCAG AA like the others.
+- **Git marks in the Files panel:** each changed file carries its letter (M, A, U, D, R, !), folders with changes inside a
+  dot, and a second icon in the rail lists only the changed files.
+
+### Changed
+- **Files moved to the right**, closed by default: a thin icon rail (or Ctrl+Shift+E) opens it. Each tab remembers
+  whether it was open, its expanded folders, selection and scroll. Its width is saved (`ancho_archivos`).
+- **Icon rail on the left**, always visible: usage, audit, SSH connections, MCP and settings moved there from the title bar.
+  With the compact panel, the rail also holds the running agents.
+- **"Agents · usage" list** at the bottom of the left panel: name, small bar and percentage of the 5-hour limit, instead
+  of rings. Hovering a row still opens the usage card; a dash means the agent does not report limits.
+- **Agent usage page:** it now opens with the live limits of Claude Code and Codex (highlighted near the limit) and the
+  agents that are waiting for you; a click goes to their tab.
+- **Tabs light up:** the active one takes the color of its agent or shell (border, tint and halo), the others stay dim.
+  Preview tabs follow the same style and show the file's icon.
+- **Visual refresh, same features:** the selected row in the sidebar, menus, palette and inbox uses a soft accent fill
+  instead of a solid block; text on accent buttons turns dark when the accent is light; tabs carry a single mark (their
+  folder color, at the bottom); the title bar icons share one capsule; a permission request is a card with the command
+  in its own block (up to three lines); the theme gallery shows miniature windows.
+- **gpui-kit 1.2** (was 0.11). Building Kuntur now needs Rust 1.100 or newer.
+
 ## [0.7.3] — Botón de actualizar en la barra de título y revisión de seguridad y rendimiento
 
 ### Added

@@ -1,7 +1,7 @@
 //! Panel izquierdo como la barra lateral del Finder (ronda 2): buscador y secciones plegables
-//! Sesiones, Agentes, Carpetas y Conexiones; abajo, agentes instalados con anillo de límite y
-//! "Archivos" (alterna con el árbol). Completo (240 px, o el ancho que se le dé arrastrando su
-//! borde) ↔ compacto (56 px, solo íconos); nunca se oculta. La lógica vive en `crate::sidebar`.
+//! Sesiones, Agentes, Carpetas y Conexiones; abajo, "Agentes · uso", una fila por agente
+//! instalado con su límite. Completo (240 px, o el ancho que se le dé arrastrando su borde) ↔
+//! compacto (solo el riel de íconos, ver `rail_view.rs`); nunca se oculta. La lógica vive en `crate::sidebar`.
 #![expect(clippy::unreadable_literal, reason = "colores 0xRRGGBB")]
 
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -23,6 +23,10 @@ use crate::sidebar::{
 /// Lado de la celda de un agente instalado; la insignia va dentro del anillo.
 const INSTALLED_TILE: f32 = 32.0;
 const INSTALLED_BADGE: f32 = 24.0;
+/// Fila de la barra "Agentes · uso", cuántas se ven sin desplazar y el ancho de su barrita.
+const USAGE_ROW: f32 = 26.0;
+const USAGE_ROWS: f32 = 6.5;
+const USAGE_BAR: f32 = 48.0;
 
 /// Ancho mínimo del panel completo al arrastrar su borde (px).
 const PANEL_MIN: f32 = 200.0;
@@ -46,9 +50,19 @@ pub(super) fn full_panel_width(saved: Option<f32>) -> f32 {
         .map_or(PANEL_FULL, |w| w.clamp(PANEL_MIN, PANEL_MAX))
 }
 
-/// Ancho del panel según el mouse al arrastrar su borde; `origin_x` = borde izquierdo del panel.
+/// Ancho del panel según el mouse al arrastrar su borde; `origin_x` = borde izquierdo de la ventana (el
+/// riel va antes que el panel).
 pub(super) fn panel_width_for_pointer(origin_x: f32, pointer_x: f32) -> f32 {
-    full_panel_width(Some(pointer_x - origin_x))
+    full_panel_width(Some(pointer_x - origin_x - PANEL_COMPACT))
+}
+
+/// Color de un límite según lo usado: acento, aviso o error.
+fn limit_color(pct: f32, c: &UiColors) -> Hsla {
+    match RingLevel::from_pct(pct) {
+        RingLevel::Critical => c.error,
+        RingLevel::High => c.warn,
+        RingLevel::Normal => c.accent,
+    }
 }
 
 /// Color de marca 0xRRGGBB → GPUI.
@@ -163,23 +177,21 @@ impl Workspace {
             // Sin borde: la tarjeta de la terminal, con su sombra, ya separa (estilo macOS).
             .bg(c.surface);
         match self.settings.sidebar {
-            SidebarMode::Icons => panel
-                .w(px(PANEL_COMPACT))
-                .child(self.render_compact(cx))
-                .into_any_element(),
+            SidebarMode::Icons => {
+                let agents = self.render_compact(cx);
+                self.render_rail(agents, cx).into_any_element()
+            }
             // El borde derecho es un separador que se arrastra (ver `sash.rs`); el ancho total
             // (panel + separador) es el de `panel_width`, con el que se alinea la barra de título.
             SidebarMode::Full => h_flex()
                 .h_full()
                 .flex_shrink_0()
+                .child(self.render_rail(div().flex_1().into_any_element(), cx))
                 .child(
                     panel
                         .border_r_0()
-                        .w(px(self.panel_width() - sash::HIT_WIDTH))
-                        .child(match self.panel {
-                            PanelView::Agents => self.render_finder_view(window, cx),
-                            PanelView::Files => self.render_files_view(cx),
-                        })
+                        .w(px(self.panel_width() - PANEL_COMPACT - sash::HIT_WIDTH))
+                        .child(self.render_finder_view(window, cx))
                         .child(self.render_panel_footer(cx)),
                 )
                 .child(sash::vertical_sash(
@@ -210,7 +222,11 @@ impl Workspace {
             let (items, empty) = match section {
                 Section::Sessions => (self.sidebar_sessions(&query, &rows, cx), None),
                 Section::Agents => (
-                    self.sidebar_agents(&query, &rows, cx),
+                    {
+                        let mut items = self.sidebar_agents(&query, &rows, cx);
+                        items.extend(self.sidebar_background(&query, cx));
+                        items
+                    },
                     Some(self.side_note(t(T::SideNoAgents)).into_any_element()),
                 ),
                 Section::Folders => (
@@ -322,7 +338,7 @@ impl Workspace {
             .child(text)
     }
 
-    /// Fila base: ícono chico de color y nombre; la seleccionada, en una cápsula del color de acento.
+    /// Fila base: ícono chico de color y nombre; la seleccionada, en una cápsula del acento suave.
     fn side_row(
         &self,
         id: impl Into<ElementId>,
@@ -341,21 +357,17 @@ impl Workspace {
             .px(px(10.))
             .gap(px(9.))
             .items_center()
-            .rounded(px(7.))
+            .rounded(px(8.))
             .cursor_pointer()
             .text_size(px(12.5))
             .map(|this| {
                 if selected {
-                    this.bg(c.accent).text_color(white())
+                    this.bg(c.selected).text_color(c.text).font_weight(FontWeight::MEDIUM)
                 } else {
                     this.text_color(c.text).hover(move |s| s.bg(hover))
                 }
             })
-            .child(
-                Icon::new(icon)
-                    .size(px(15.))
-                    .text_color(if selected { white() } else { icon_color }),
-            )
+            .child(Icon::new(icon).size(px(15.)).text_color(icon_color))
             .child(
                 div()
                     .flex_1()
@@ -369,7 +381,7 @@ impl Workspace {
     }
 
     /// Color de un tono de estado.
-    fn tone_color(&self, tone: Tone) -> Hsla {
+    pub(super) fn tone_color(&self, tone: Tone) -> Hsla {
         match tone {
             Tone::Ok => self.colors.ok,
             Tone::Warn => self.colors.warn,
@@ -415,7 +427,7 @@ impl Workspace {
                         .branch
                         .as_deref()
                         .is_some_and(|b| crate::git_status::show_branch(b, repeated));
-                    self.git_marks(s, super::git_view::MarksPlace::Sidebar { branch, selected })
+                    self.git_marks(s, super::git_view::MarksPlace::Sidebar { branch })
                 });
                 let tip: Option<SharedString> = cwd
                     .as_deref()
@@ -433,24 +445,15 @@ impl Workspace {
                             .items_center()
                             .text_size(px(10.5))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .map(|this| {
-                                if selected {
-                                    this.bg(white().opacity(0.25)).text_color(white())
-                                } else {
-                                    this.bg(c.warn.opacity(0.2)).text_color(c.warn)
-                                }
-                            })
+                            .bg(c.warn.opacity(0.2))
+                            .text_color(c.warn)
                             .child(badge.to_string()),
                     )
                 } else if attention {
                     Some(div().size(px(7.)).flex_shrink_0().rounded_full().bg(c.warn))
                 } else if self.inbox_unread(id) {
                     // Fase 2: "Marcar como no leído".
-                    Some(div().size(px(7.)).flex_shrink_0().rounded_full().bg(if selected {
-                        white()
-                    } else {
-                        c.accent
-                    }))
+                    Some(div().size(px(7.)).flex_shrink_0().rounded_full().bg(c.accent))
                 } else {
                     None
                 };
@@ -491,8 +494,8 @@ impl Workspace {
                     })
                     .children(marks)
                     // Fase 2: prompts en cola de la sesión.
-                    .children(self.prompt_queue_mark(id, selected))
-                    .children(self.pr_chip(id, selected, cx))
+                    .children(self.prompt_queue_mark(id))
+                    .children(self.pr_chip(id, cx))
                     .children(trailing)
                     .into_any_element(),
                 )
@@ -575,9 +578,20 @@ impl Workspace {
             None => place.clone(),
         };
         // 0.6.0: modelo, contexto usado o por qué se detuvo, en una línea propia.
-        let extra = r.extra();
+        let cache = r.cache(now);
+        let extra = match (r.extra(), cache) {
+            (Some(e), Some(c)) => Some(format!("{e} · {}", c.label())),
+            (e, c) => e.or_else(|| c.map(crate::agents_panel::CacheState::label)),
+        };
         let elapsed = format_elapsed(now.saturating_sub(r.exact.as_ref().map_or(r.started_at, |e| e.since)));
-        let tip: SharedString = format!("{} · {place} · {elapsed}", r.name()).into();
+        let mut tip = format!("{} · {place} · {elapsed}", r.name());
+        if cache.is_some()
+            && let Some(tokens) = r.exact.as_ref().and_then(|e| e.cache?.recache_tokens)
+        {
+            let tokens = crate::usage_format::compact(tokens);
+            tip = format!("{tip}\n{} {tokens} tokens", t(T::CacheRecache));
+        }
+        let tip = SharedString::from(tip);
         let main = h_flex()
             .id(("agent", usize::try_from(r.key()).unwrap_or(usize::MAX)))
             .py(px(5.))
@@ -662,9 +676,17 @@ impl Workspace {
         if extras.is_empty() {
             return main.into_any_element();
         }
+        // Con algo que responder (permiso) es una tarjeta con el borde del color del aviso.
+        let asks = status == AgentStatus::Permission;
         v_flex()
-            .rounded(px(7.))
-            .when(status == AgentStatus::Permission, |this| this.bg(c.warn.opacity(0.08)))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(if asks {
+                c.warn.opacity(0.35)
+            } else {
+                transparent_black()
+            })
+            .when(asks, |this| this.my(px(3.)).bg(c.warn.opacity(0.07)))
             .child(main)
             .children(extras)
             .into_any_element()
@@ -696,7 +718,7 @@ impl Workspace {
     }
 
     /// Subtítulo chico dentro de una sección (Favoritas, Recientes).
-    fn side_subtitle(&self, text: &'static str) -> Div {
+    pub(super) fn side_subtitle(&self, text: &'static str) -> Div {
         div()
             .px(px(10.))
             .pt(px(6.))
@@ -724,13 +746,7 @@ impl Workspace {
                         .branch
                         .as_deref()
                         .is_some_and(|b| crate::git_status::show_branch(b, repeated));
-                    self.git_marks(
-                        s,
-                        super::git_view::MarksPlace::Sidebar {
-                            branch,
-                            selected: false,
-                        },
-                    )
+                    self.git_marks(s, super::git_view::MarksPlace::Sidebar { branch })
                 });
                 let tip: SharedString = match self.git_tip(&f.path) {
                     Some(summary) => format!("{}\n{summary}\n{}", f.path, t(T::SideFolderTip)),
@@ -956,14 +972,10 @@ impl Workspace {
                 .px(px(10.))
                 .gap(px(8.))
                 .items_center()
-                .rounded(px(7.))
-                .bg(c.hover)
+                .rounded(px(9.))
+                .bg(c.card)
                 .border_1()
-                .border_color(if focused {
-                    c.accent.opacity(0.6)
-                } else {
-                    c.hover.opacity(0.)
-                })
+                .border_color(if focused { c.accent.opacity(0.6) } else { c.hover })
                 .cursor_text()
                 .on_click(cx.listener(|this, _, window, cx| {
                     window.focus(&this.search_focus, cx);
@@ -1010,20 +1022,19 @@ impl Workspace {
         )
     }
 
-    // ── Pie: instalados + Archivos ──────────────────────────────────────────
+    // ── Pie: agentes instalados e IA local ──────────────────────────────────────────
 
     fn render_panel_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let c = &self.colors;
-        let files_on = self.panel == PanelView::Files;
-        let hover = c.hover;
         // Pestaña remota (F6): los agentes instalados en el servidor, no los de esta PC.
         let remote = self.active_remote_agents();
         let (ids, others) = match &remote {
             Some(names) => crate::connections::remote_agent_ids(&self.catalog, names),
             None => (self.installed.clone(), Vec::new()),
         };
-        let tiles: Vec<AnyElement> = ids.iter().map(|id| self.installed_tile(id, cx)).collect();
-        let has_agents = !tiles.is_empty() || !others.is_empty();
+        let rows: Vec<AnyElement> = ids.iter().map(|id| self.installed_row(id, cx)).collect();
+        let hover = c.hover;
+        let has_agents = !rows.is_empty() || !others.is_empty();
         v_flex()
             .flex_shrink_0()
             .border_t_1()
@@ -1035,16 +1046,28 @@ impl Workspace {
             .when(has_agents, |this| {
                 this.child(
                     div()
+                        .id("side-usage")
                         .px(px(6.))
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover))
                         .text_size(px(11.))
                         .text_color(c.muted)
+                        .tooltip(|window, cx| Tooltip::new(t(T::SideUsageTip)).build(window, cx))
+                        .on_click(cx.listener(|this, _, window, cx| this.toggle_usage(window, cx)))
                         .child(if remote.is_some() {
                             t(T::SideOnServer)
                         } else {
                             t(T::SideInstalled)
                         }),
                 )
-                .child(h_flex().px(px(2.)).gap(px(4.)).flex_wrap().children(tiles))
+                .child(
+                    v_flex()
+                        .id("side-usage-rows")
+                        .max_h(px(USAGE_ROW * USAGE_ROWS))
+                        .overflow_y_scroll()
+                        .children(rows),
+                )
                 .when(!others.is_empty(), |this| {
                     this.child(
                         div()
@@ -1057,37 +1080,6 @@ impl Workspace {
             })
             // Ajustes v0.2.1: IA local (LM Studio, Ollama…), ver `local_ai_view.rs`.
             .children(self.render_local_ai(cx))
-            .child(
-                h_flex()
-                    .id("files-toggle")
-                    .relative()
-                    .h(px(32.))
-                    .px(px(8.))
-                    .gap(px(10.))
-                    .items_center()
-                    .rounded(px(7.))
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .map(|this| {
-                        if files_on {
-                            this.bg(c.surface_2).text_color(c.text)
-                        } else {
-                            this.text_color(c.muted).hover(move |s| s.bg(hover))
-                        }
-                    })
-                    .tooltip(|window, cx| Tooltip::new(t(T::SideFilesTip)).build(window, cx))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_files(cx)))
-                    .when(files_on, |this| this.child(accent_bar(c.accent, 18.)))
-                    .child(
-                        Icon::new(if files_on {
-                            IconName::FolderOpen
-                        } else {
-                            IconName::Folder
-                        })
-                        .size(px(16.)),
-                    )
-                    .child(t(T::FilesTitle)),
-            )
     }
 
     /// Tarjeta de uso de un agente instalado (límites, gráfico semanal y uso de hoy).
@@ -1126,24 +1118,23 @@ impl Workspace {
         })
     }
 
-    /// Agente instalado: insignia de 24 px dentro de un anillo cuando hay porcentaje real de su
-    /// límite (hoy solo Codex); sin dato, sin anillo. Clic = abrirlo en la sesión activa (§3).
+    /// Agente instalado en el riel: insignia dentro de un anillo cuando hay porcentaje real de su
+    /// límite; sin dato, sin anillo.
     fn installed_tile(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
-        let (Some(agent), Some(card)) = (self.catalog.get(id), self.usage_card(id)) else {
+        let Some(card) = self.usage_card(id) else {
             return Empty.into_any_element();
         };
-        let pct = ring_pct(card.limits.as_ref());
-        let hover = c.hover;
-        let launch_id = agent.id.clone();
-        let color = match pct.map(RingLevel::from_pct) {
-            Some(RingLevel::Critical) => c.error,
-            Some(RingLevel::High) => c.warn,
-            _ => c.accent,
-        };
         let track = c.muted.opacity(0.25);
-        div()
-            .id(SharedString::from(format!("installed-{}", agent.id)))
+        let ring = ring_pct(card.limits.as_ref()).map(|p| ring(p, limit_color(p, c), track));
+        let badge = icon_badge(
+            card.icon,
+            card.letter,
+            card.color,
+            INSTALLED_BADGE,
+            INSTALLED_BADGE / 2.,
+        );
+        self.wire_installed(id, card, cx)
             .relative()
             .size(px(INSTALLED_TILE))
             .flex_shrink_0()
@@ -1151,6 +1142,75 @@ impl Workspace {
             .items_center()
             .justify_center()
             .rounded_full()
+            .children(ring)
+            .child(badge)
+            .into_any_element()
+    }
+
+    /// Fila de "Agentes · uso": ícono, nombre, barrita y porcentaje; sin dato real, una raya.
+    fn installed_row(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
+        let c = &self.colors;
+        let Some(card) = self.usage_card(id) else {
+            return Empty.into_any_element();
+        };
+        let pct = ring_pct(card.limits.as_ref());
+        let badge = icon_badge(card.icon, card.letter, card.color, 18., 5.);
+        let name = card.name.clone();
+        self.wire_installed(id, card, cx)
+            .h(px(USAGE_ROW))
+            .flex_shrink_0()
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(px(6.))
+            .text_size(px(12.))
+            .child(badge)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_color(c.text)
+                    .child(name),
+            )
+            .children(pct.map(|p| {
+                div()
+                    .w(px(USAGE_BAR))
+                    .h(px(4.))
+                    .flex_shrink_0()
+                    .rounded_full()
+                    .bg(c.muted.opacity(0.25))
+                    .child(
+                        div()
+                            .h_full()
+                            .rounded_full()
+                            .w(relative(p / 100.))
+                            .bg(limit_color(p, c)),
+                    )
+            }))
+            .child(
+                div()
+                    .w(px(34.))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_end()
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child(pct.map_or_else(|| "—".to_string(), |p| format!("{p:.0} %"))),
+            )
+            .into_any_element()
+    }
+
+    /// Lo común de un agente instalado: su tarjeta al pasar el mouse y abrirlo en la sesión activa con
+    /// un clic (§3).
+    fn wire_installed(&self, id: &str, card: super::usage_card::UsageCard, cx: &mut Context<Self>) -> Stateful<Div> {
+        let hover = self.colors.hover;
+        let launch_id = id.to_string();
+        div()
+            .id(SharedString::from(format!("installed-{id}")))
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .tooltip(move |_, cx| card.view(cx))
@@ -1161,20 +1221,13 @@ impl Workspace {
                 }
             }))
             .on_click(cx.listener(move |this, _, window, cx| this.launch_agent(&launch_id, window, cx)))
-            .when_some(pct, |this, p| this.child(ring(p, color, track)))
-            .child(icon_badge(
-                crate::agent_icons::for_agent(&agent.id),
-                agent.letter,
-                agent.color,
-                INSTALLED_BADGE,
-                INSTALLED_BADGE / 2.,
-            ))
-            .into_any_element()
     }
 
-    // ── Compacto (56 px) ────────────────────────────────────────────────────
+    // ── Compacto ────────────────────────────────────────────────────
 
-    fn render_compact(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Lo que el riel lleva en medio con el panel compacto: buscador, agentes que corren e
+    /// instalados.
+    fn render_compact(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = &self.colors;
         let rows = self.agent_rows(cx);
         let active = self.sessions.active_id();
@@ -1233,14 +1286,14 @@ impl Workspace {
             None => self.installed.clone(),
         };
         let tiles: Vec<AnyElement> = ids.iter().map(|id| self.installed_tile(id, cx)).collect();
-        let files_on = self.panel == PanelView::Files;
 
         v_flex()
-            .size_full()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .items_center()
-            .pt(px(8.))
-            .pb(px(8.))
             .gap(px(4.))
+            .child(div().w(px(24.)).h(px(1.)).my(px(4.)).bg(c.border))
             .child(
                 icon_button("compact-search", IconName::Search, c, t(T::SideSearch))
                     .size(px(34.))
@@ -1266,21 +1319,14 @@ impl Workspace {
                     .gap(px(4.))
                     .children(self.render_local_ai_compact(cx)),
             )
-            .child(
-                icon_button("compact-files", IconName::Folder, c, "Archivos (Ctrl+Shift+E)")
-                    .size(px(34.))
-                    .rounded(px(9.))
-                    .mt(px(4.))
-                    .when(files_on, |this| this.text_color(c.text))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_files(cx))),
-            )
+            .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
     // Sin `super::*`: GPUI exporta su propio atributo `test`, que taparía el de Rust.
-    use super::{PANEL_FULL, PANEL_MAX, PANEL_MIN, full_panel_width, panel_width_for_pointer};
+    use super::{PANEL_COMPACT, PANEL_FULL, PANEL_MAX, PANEL_MIN, full_panel_width, panel_width_for_pointer};
 
     #[test]
     fn el_ancho_guardado_respeta_los_limites() {
@@ -1297,8 +1343,8 @@ mod tests {
 
     #[test]
     fn el_ancho_sigue_al_mouse_desde_el_borde_izquierdo() {
-        assert_eq!(panel_width_for_pointer(0.0, 320.0), 320.0);
-        assert_eq!(panel_width_for_pointer(10.0, 320.0), 310.0);
-        assert_eq!(panel_width_for_pointer(0.0, 20.0), PANEL_MIN);
+        assert_eq!(panel_width_for_pointer(0.0, PANEL_COMPACT + 320.0), 320.0);
+        assert_eq!(panel_width_for_pointer(10.0, PANEL_COMPACT + 320.0), 310.0);
+        assert_eq!(panel_width_for_pointer(0.0, PANEL_COMPACT + 20.0), PANEL_MIN);
     }
 }

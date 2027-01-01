@@ -1,0 +1,38 @@
+# Duna · Atardecer
+name = "Duna · Atardecer"
+
+[fonts]
+ui = "Inter"
+mono = "Hack"
+size = 13
+
+[ui]
+window_gradient = ["#3a2114", "#1d1411"]
+glow = "#e0672e40"           # resplandor en la esquina inferior izquierda
+titlebar = "#3a211455"       # translúcido: deja ver el degradado
+surface = "#3a211455"
+surface_2 = "#ffffff12"
+border = "#ffffff1f"
+popover = "#35231a"
+text = "#fbeee2"
+muted = "#cdb3a0"
+accent = "#ffb070"
+accent_2 = "#f2a0b5"
+ok = "#a9d68c"
+warn = "#ffd27a"
+error = "#ff9c8a"
+terminal_bg = "#140d0ae0"
+
+[ansi]
+colors = ["#33231b","#ff9c8a","#a9d68c","#ffd27a","#93b8e0","#e6a8c4","#8fd3c6","#efdccb",
+          "#846a5b","#ffb3a4","#c0e5a7","#ffdf9e","#adcaeb","#f0c0d6","#abe2d7","#fff8f1"]
+
+[syntax]
+keyword = "#ffb070"
+function = "#93b8e0"
+string = "#a9d68c"
+comment = "#9c8271"
+number = "#ffd27a"
+type = "#8fd3c6"
+variable = "#fbeee2"
+operator = "#cdb3a0"

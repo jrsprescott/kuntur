@@ -18,7 +18,7 @@ pub fn is_secret_file(path: &Path) -> bool {
         return false;
     };
     let name = name.to_ascii_lowercase();
-    let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or_default();
+    let ext = name.rsplit_once('.').map_or_default(|(_, e)| e);
     name == ".env"
         || name.starts_with(".env.")
         || name.ends_with(".env")

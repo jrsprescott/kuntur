@@ -1,7 +1,7 @@
 //! Menús flotantes al estilo macOS, iguales en toda la app (pestaña, bloque, shells, enlace,
 //! archivos, IA local): panel redondeado con sombra en dos capas y filas de 30 px con ícono, texto y
-//! atajo a la derecha. La fila bajo el mouse (o elegida con el teclado) se pinta con el color de
-//! acento y el texto en blanco.
+//! atajo a la derecha. La fila bajo el mouse (o elegida con el teclado) se pinta con el acento
+//! suave.
 //!
 //! Cada menú arma su lista con [`panel`], [`Row`], [`separator`], [`header`] y [`section`], y
 //! la hace aparecer con `crate::motion::appear`; las acciones, la posición y el teclado siguen en
@@ -26,12 +26,12 @@ pub fn pad() -> f32 {
 /// Alto que ocupa un separador (la raya de 1 px y su aire).
 pub const SEP_H: f32 = 9.0;
 /// Esquinas del panel.
-const RADIUS: f32 = 10.0;
+const RADIUS: f32 = 12.0;
 /// Esquinas de la fila resaltada.
-const ROW_RADIUS: f32 = 6.0;
+const ROW_RADIUS: f32 = 7.0;
 /// Tamaño del texto de las filas.
 const TEXT: f32 = 13.0;
-/// Grupo de cada fila: el ícono y el atajo se ponen blancos cuando la fila se resalta.
+/// Grupo de cada fila: el ícono toma el acento cuando la fila se resalta.
 const ROW_GROUP: &str = "menu-row";
 
 /// Estado de una fila.
@@ -53,7 +53,7 @@ pub struct RowLook {
     pub hint: Hsla,
 }
 
-/// Colores de una fila: la activa, en el acento con texto e ícono blancos (como macOS).
+/// Colores de una fila: la activa, sobre el acento suave y con el ícono en el acento.
 pub fn row_look(c: &UiColors, state: RowState) -> RowLook {
     match state {
         RowState::Normal => RowLook {
@@ -63,10 +63,10 @@ pub fn row_look(c: &UiColors, state: RowState) -> RowLook {
             hint: c.muted,
         },
         RowState::Active => RowLook {
-            bg: Some(c.accent),
-            text: white(),
-            icon: white(),
-            hint: white().opacity(0.75),
+            bg: Some(c.selected),
+            text: c.text,
+            icon: c.accent,
+            hint: c.muted,
         },
         RowState::Disabled => {
             let dim = c.muted.opacity(0.6);
@@ -201,8 +201,8 @@ impl Row {
         let active = row_look(c, RowState::Active);
         let enabled = self.state != RowState::Disabled;
         let css_hover = enabled && self.css_hover;
-        let accent = c.accent;
-        // Ícono, atajo y ▸ toman su color de la fila: blancos cuando se resalta.
+        let selected = c.selected;
+        // Ícono, atajo y ▸ toman su color de la fila.
         let tinted = move |el: Div, color: Hsla, lit: Hsla| {
             el.flex_shrink_0()
                 .text_color(color)
@@ -221,7 +221,7 @@ impl Row {
             .when_some(look.bg, Styled::bg)
             .when(enabled, Styled::cursor_pointer)
             .when(css_hover, |this| {
-                this.hover(move |s| s.bg(accent).text_color(active.text))
+                this.hover(move |s| s.bg(selected).text_color(active.text))
             })
             .when_some(self.icon, |this, icon| {
                 this.child(tinted(div(), look.icon, active.icon).child(Icon::new(icon).size(px(14.))))
@@ -251,20 +251,19 @@ impl Row {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::white;
     use kuntur_config::{ThemeId, builtin};
 
     use super::{Row, RowState, row_look};
     use crate::theme_bridge::UiColors;
 
     #[test]
-    fn la_fila_activa_va_en_el_acento_con_texto_blanco() {
+    fn la_fila_activa_va_en_el_acento_suave() {
         for id in [ThemeId::Grafito, ThemeId::Claro] {
             let c = UiColors::from_theme(&builtin(id));
             let look = row_look(&c, RowState::Active);
-            assert_eq!(look.bg, Some(c.accent));
-            assert_eq!(look.text, white());
-            assert_eq!(look.icon, white(), "el ícono también se pone blanco");
+            assert_eq!(look.bg, Some(c.selected));
+            assert_eq!(look.text, c.text);
+            assert_eq!(look.icon, c.accent, "el ícono toma el acento");
         }
     }
 

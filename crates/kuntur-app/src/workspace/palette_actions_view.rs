@@ -72,15 +72,14 @@ impl Workspace {
             .palette_files
             .as_ref()
             .filter(|(root, _, _)| self.active_cwd(cx).is_some_and(|c| c == *root))
-            .map(|(root, _, list)| {
+            .map_or_default(|(root, _, list)| {
                 list.iter()
                     .map(|rel| PaletteFile {
                         rel: rel.clone(),
                         path: root.join(rel).to_string_lossy().into_owned(),
                     })
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         let mut p = p.with_sessions(sessions);
         p.files = files;
         p.with_folders(folders)
@@ -291,12 +290,7 @@ impl Workspace {
             Picked::Action(_, label) => label.clone(),
             Picked::Session(id, _) => self.tab_label(*id, cx),
             Picked::Folder(path) | Picked::File(path) => path.clone(),
-            Picked::Template(n) => self
-                .settings
-                .plantillas
-                .get(*n)
-                .map(|t| t.name.clone())
-                .unwrap_or_default(),
+            Picked::Template(n) => self.settings.plantillas.get(*n).map_or_default(|t| t.name.clone()),
         };
         let rows = palette_actions::actions(kind, ctx)
             .into_iter()
@@ -317,7 +311,7 @@ impl Workspace {
                     .text_size(px(12.5))
                     .map(|d| {
                         if on {
-                            d.bg(c.accent).text_color(white())
+                            d.bg(c.selected).text_color(if danger { c.error } else { c.text })
                         } else {
                             d.text_color(if danger { c.error } else { c.text })
                                 .hover(move |s| s.bg(hover))
@@ -331,7 +325,7 @@ impl Workspace {
                         Icon::new(action_icon(action))
                             .size(px(14.))
                             .flex_shrink_0()
-                            .text_color(if on { white() } else { c.muted }),
+                            .text_color(if on { c.accent } else { c.muted }),
                     )
                     .child(
                         div()
@@ -342,13 +336,7 @@ impl Workspace {
                             .text_ellipsis()
                             .child(t(palette_actions::label(action, kind, ctx))),
                     )
-                    .children(keys.map(|k: Keys| {
-                        super::palette_view::key_chip(
-                            k.label(),
-                            if on { white().opacity(0.5) } else { c.border },
-                            if on { white() } else { c.muted },
-                        )
-                    }))
+                    .children(keys.map(|k: Keys| super::palette_view::key_chip(k.label(), c.border, c.muted)))
             });
         // Fase 3: nunca más alto que la paleta (en una ventana baja se desplaza por dentro).
         let max_h = self.palette_fit().list_max + 56. - 12.;
@@ -438,18 +426,14 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 w.palette_files = Some((root.clone(), std::time::Instant::now(), std::rc::Rc::from(list)));
                 // La paleta abierta los recibe al llegar.
-                let files: Vec<PaletteFile> = w
-                    .palette_files
-                    .as_ref()
-                    .map(|(r, _, l)| {
-                        l.iter()
-                            .map(|rel| PaletteFile {
-                                rel: rel.clone(),
-                                path: r.join(rel).to_string_lossy().into_owned(),
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let files: Vec<PaletteFile> = w.palette_files.as_ref().map_or_default(|(r, _, l)| {
+                    l.iter()
+                        .map(|rel| PaletteFile {
+                            rel: rel.clone(),
+                            path: r.join(rel).to_string_lossy().into_owned(),
+                        })
+                        .collect()
+                });
                 if let Some(p) = w.palette.as_mut() {
                     p.files = files;
                     cx.notify();
@@ -511,9 +495,8 @@ impl Workspace {
         selected: bool,
     ) -> Stateful<Div> {
         let c = &self.colors;
-        let fg = |base: Hsla, alpha: f32| if selected { white().opacity(alpha) } else { base };
         self.palette_row_base(id, selected)
-            .child(Icon::new(icon).size(px(16.)).text_color(fg(c.accent, 1.0)))
+            .child(Icon::new(icon).size(px(16.)).text_color(c.accent))
             .child(
                 div()
                     .flex_shrink_0()
@@ -532,7 +515,7 @@ impl Workspace {
                     .overflow_hidden()
                     .text_ellipsis()
                     .text_size(px(12.))
-                    .text_color(fg(c.muted, 0.85))
+                    .text_color(c.muted)
                     .children(detail),
             )
     }

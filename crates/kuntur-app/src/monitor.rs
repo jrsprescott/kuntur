@@ -168,9 +168,7 @@ pub fn slow_sample(catalog: &Catalog) -> SlowSample {
         local: if in_smoke_test() {
             Vec::new()
         } else {
-            home_dir()
-                .map(|h| kuntur_agents::local::detect_now(&h))
-                .unwrap_or_default()
+            home_dir().map_or_default(|h| kuntur_agents::local::detect_now(&h))
         },
     }
 }

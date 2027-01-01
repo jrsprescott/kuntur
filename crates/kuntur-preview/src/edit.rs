@@ -237,10 +237,7 @@ pub fn encode(text: &str, format: TextFormat) -> Result<Vec<u8>, SaveError> {
 
 /// Temporal junto al archivo (misma carpeta = mismo disco, así el renombrado es atómico).
 fn temp_path(path: &Path) -> PathBuf {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
     path.with_file_name(format!(".{name}.kuntur-{}.tmp", std::process::id()))
 }
 

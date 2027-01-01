@@ -258,7 +258,7 @@ impl Workspace {
             .map(|this| {
                 if primary {
                     this.bg(error.opacity(0.9))
-                        .text_color(white())
+                        .text_color(c.on_accent)
                         .font_weight(FontWeight::MEDIUM)
                         .hover(move |s| s.bg(error))
                 } else {
