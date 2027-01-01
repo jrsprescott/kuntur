@@ -25,6 +25,8 @@ const MAX_AGENTS: usize = 3;
 const MAX_TASK: usize = 4_000;
 /// Cada cuánto se vuelven a contar los cambios de las copias, con las tarjetas a la vista.
 const MEASURE_EVERY: Duration = Duration::from_secs(15);
+/// Lo mismo con la ventana sin foco: son varias llamadas a git por copia.
+const MEASURE_UNFOCUSED: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub(super) struct CompareState {
@@ -393,10 +395,11 @@ impl Workspace {
     }
 
     fn measure_copies(&mut self, cx: &mut Context<Self>) {
-        // Son varias llamadas a git por copia: no mientras se mira otra cosa.
-        if !self.window_active {
-            return;
-        }
+        let every = if self.window_active {
+            MEASURE_EVERY
+        } else {
+            MEASURE_UNFOCUSED
+        };
         let Some(active) = self.sessions.active_id() else {
             return;
         };
@@ -417,7 +420,7 @@ impl Workspace {
         let Some(run) = self.run_of_mut(active).filter(|r| !r.terminals) else {
             return;
         };
-        if run.measured.is_some_and(|at| at.elapsed() < MEASURE_EVERY) {
+        if run.measured.is_some_and(|at| at.elapsed() < every) {
             return;
         }
         run.measured = Some(Instant::now());
@@ -448,6 +451,16 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Corre las pruebas de una copia. Antes cuenta lo que hizo el agente: una vez probada ya no se
+    /// vuelve a contar.
+    fn test_copy(&mut self, session: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(run) = self.run_of_mut(session) {
+            run.measured = None;
+        }
+        self.measure_copies(cx);
+        self.run_session_tests(session, window, cx);
     }
 
     fn show_terminals(&mut self, session: u64, show: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -726,7 +739,7 @@ impl Workspace {
         };
         let run_tests = tests.is_none().then(|| {
             self.small_button(format!("compare-test-{session}").into(), t(T::TaskTest), false)
-                .on_click(cx.listener(move |this, _, window, cx| this.run_session_tests(session, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.test_copy(session, window, cx)))
         });
         let (files, lines) = m.changes.as_ref().map_or_else(
             || (none(), none()),
@@ -1021,7 +1034,7 @@ impl Workspace {
                 members.map_or_default(|m| m.iter().map(|m| m.session).collect::<Vec<_>>())
             });
             for id in ids.unwrap_or_default() {
-                let _ = this.update_in(cx, |w, window, cx| w.run_session_tests(id, window, cx));
+                let _ = this.update_in(cx, |w, window, cx| w.test_copy(id, window, cx));
             }
             if std::env::var_os("KUNTUR_SMOKE_COMPARE_TERMINALS").is_some() {
                 let _ = this.update_in(cx, |w, window, cx| {
