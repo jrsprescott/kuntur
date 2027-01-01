@@ -24,7 +24,7 @@ const MIN_AGENTS: usize = 2;
 const MAX_AGENTS: usize = 3;
 const MAX_TASK: usize = 4_000;
 /// Cada cuánto se vuelven a contar los cambios de las copias, con las tarjetas a la vista.
-const MEASURE_EVERY: Duration = Duration::from_secs(5);
+const MEASURE_EVERY: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
 pub(super) struct CompareState {
@@ -393,6 +393,10 @@ impl Workspace {
     }
 
     fn measure_copies(&mut self, cx: &mut Context<Self>) {
+        // Son varias llamadas a git por copia: no mientras se mira otra cosa.
+        if !self.window_active {
+            return;
+        }
         let Some(active) = self.sessions.active_id() else {
             return;
         };

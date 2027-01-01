@@ -129,7 +129,6 @@ impl Row {
         Row::ConfirmClose,
         Row::CloseAction,
         Row::ProjectButtons,
-        Row::AgentSteps,
         Row::RestoreScreen,
         Row::Guard,
         Row::Sandbox,
@@ -157,6 +156,7 @@ impl Row {
         // Plantillas
         Row::Templates,
         // Agentes (Fase 3)
+        Row::AgentSteps,
         Row::TmuxCompat,
         Row::Mobile,
         Row::MobileIdle,

@@ -4801,7 +4801,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-agents"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "kuntur-hook",
  "kuntur-usage",
@@ -4811,7 +4811,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-app"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -4851,7 +4851,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-audit"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "jiff 1.0.2",
  "kuntur-usage",
@@ -4862,7 +4862,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-complete"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "kuntur-config",
  "nucleo-matcher",
@@ -4870,7 +4870,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-config"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "serde",
  "toml 1.2.2+spec-1.1.0",
@@ -4878,7 +4878,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-db"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "futures-util",
  "jiff 1.0.2",
@@ -4895,14 +4895,14 @@ dependencies = [
 
 [[package]]
 name = "kuntur-files"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "jiff 1.0.2",
 ]
 
 [[package]]
 name = "kuntur-hook"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "kuntur-sandbox",
  "serde",
@@ -4913,7 +4913,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-mcp"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "keyring-core",
@@ -4928,7 +4928,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-preview"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "encoding_rs",
  "notify",
@@ -4947,7 +4947,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-remote"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "getrandom 0.3.4",
  "qrcodegen",
@@ -4958,7 +4958,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-sandbox"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
@@ -4966,7 +4966,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-serve"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "notify",
  "tempfile",
@@ -4975,7 +4975,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-ssh"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "keyring-core",
@@ -4991,7 +4991,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-term"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -5000,7 +5000,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-tmux"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "kuntur-hook",
  "serde",
@@ -5009,7 +5009,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-update"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "semver",
  "serde",
@@ -5021,7 +5021,7 @@ dependencies = [
 
 [[package]]
 name = "kuntur-usage"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "jiff 1.0.2",
  "memchr",

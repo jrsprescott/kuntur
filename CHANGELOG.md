@@ -5,6 +5,22 @@ uses [Semantic Versioning](https://semver.org/). Development happened in phases 
 
 ## [Unreleased]
 
+## [0.10.0] — Buscar en los chats, deshacer pasos y comparar agentes
+
+### Added
+- **Search all your chats** (Ctrl+Shift+S): what was said in every Claude Code, Codex and OpenCode chat, without an
+  index; Enter resumes it, or goes to its tab if it is already open. Secrets in the results are hidden.
+- **Project buttons** above the terminal: run, build, test and check style, taken from `Cargo.toml`, `package.json` and
+  others, plus your own commands (+). They run in the docked terminal and say how it went ("12 bien"). Settings →
+  Terminal.
+- **Memory by session:** click the memory in the status line to see what each session uses, and close the ones nobody has
+  used for 30 minutes. A session with a program running (a server, for example) is never offered.
+- **Undo a step:** the Files panel has a "Pasos" tab with each request to an agent, the files it changed and its diff.
+  Undo or redo it as one thing; what you changed afterwards is kept and, if it conflicts, nothing is touched. Only in
+  git repositories; nothing is written to yours. Settings → Agents.
+- **Compare agents** ("+" menu → "Comparar agentes…"): the same task done by two or three agents, each in its own
+  worktree, in a single tab with their tests, files, lines, time and cost. Keep one and the other copies are deleted.
+
 ## [0.9.0] — Vidrio, sesiones divididas y agentes más claros
 
 ### Added
