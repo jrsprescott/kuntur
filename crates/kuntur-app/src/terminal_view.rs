@@ -357,6 +357,29 @@ impl TerminalView {
         });
     }
 
+    /// Corre `line` en el prompt como si el usuario la hubiera escrito: queda como un bloque, con su
+    /// código de salida. En una terminal recién abierta espera a que el shell muestre su prompt.
+    pub fn run_line(&self, line: String) {
+        const PROMPT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+        const STEP: std::time::Duration = std::time::Duration::from_millis(100);
+        let pane = Arc::clone(&self.pane);
+        std::thread::spawn(move || {
+            let start = std::time::Instant::now();
+            // Un shell sin marcas (cmd, bash) nunca avisa: se le escribe igual al vencer la espera.
+            while pane.shell_state().phase != kuntur_term::ShellPhase::Input && start.elapsed() < PROMPT_WAIT {
+                std::thread::sleep(STEP);
+            }
+            if pane.write(line.as_bytes()).is_err() {
+                return;
+            }
+            // Que el shell alcance a dibujar lo escrito: de ahí se lee el comando del bloque.
+            std::thread::sleep(STEP * 2);
+            pane.mark_command_start();
+            // Si falla, el programa se cerró y no hay a quién avisar.
+            let _ = pane.write(b"\r");
+        });
+    }
+
     /// Pega texto sin Enter (respeta bracketed paste), tras `delay` si la terminal recién se abre.
     /// "Enviar a terminal" (F5b): el comando queda escrito para revisarlo; nunca se ejecuta solo.
     pub fn paste_text(&self, text: String, delay: std::time::Duration) {

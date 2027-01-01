@@ -533,7 +533,7 @@ impl Workspace {
 
     /// Cierra las pestañas que están dentro del worktree (sus shells tienen la carpeta abierta) y lo
     /// archiva sin ventana; el resultado sale en un aviso.
-    fn archive_worktree(&mut self, wt: WtInfo, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn archive_worktree(&mut self, wt: WtInfo, force: bool, window: &mut Window, cx: &mut Context<Self>) {
         let inside: Vec<u64> = self
             .wt
             .repos

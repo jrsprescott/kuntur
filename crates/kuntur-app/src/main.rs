@@ -4,6 +4,7 @@
 
 mod agent_icons;
 mod agent_resume;
+mod agent_steps;
 mod agent_teams;
 mod agent_words;
 mod agents_panel;
@@ -41,6 +42,7 @@ mod motion;
 mod notify;
 mod num;
 mod palette_actions;
+mod project_tasks;
 mod prompt_editor;
 mod recent_tabs;
 mod sandbox;
@@ -77,6 +79,13 @@ gpui_kit::assets::icon_assets!(
         Command,
         ChartColumn,
         ScrollText,
+        Play,
+        Hammer,
+        FlaskConical,
+        WandSparkles,
+        Undo2,
+        Redo2,
+        Columns3,
         Server,
         Pencil,
         Trash,

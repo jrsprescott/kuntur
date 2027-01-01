@@ -65,7 +65,14 @@ impl Workspace {
     }
 
     /// Pone `id` a un lado de `target` y la deja activa.
-    fn place_session(&mut self, id: u64, target: u64, side: Side, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn place_session(
+        &mut self,
+        id: u64,
+        target: u64,
+        side: Side,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.split.splits.place(id, target, side) {
             return;
         }
@@ -269,6 +276,16 @@ impl Workspace {
         let split = self.split.splits.of(active);
         let joined = split.is_none() && self.settings.tab_style == TabStyle::Joined;
         let gap = px(crate::motion::CARD_GAP);
+        if let Some(cards) = self.render_compare_cards(cx) {
+            return div()
+                .size_full()
+                .bg(self.colors.surface)
+                .pt(px(2.))
+                .px(gap)
+                .pb(gap)
+                .child(cards)
+                .into_any_element();
+        }
         let body = match split {
             None => self.render_terminals(active, None, cx),
             Some(_) if self.split.zoomed == Some(active) => self.render_pane(active, cx),
@@ -460,6 +477,9 @@ impl Workspace {
 
     /// Una pestaña para toda la división: "a | b". Cada nombre se usa como su propia pestaña.
     pub(super) fn render_split_tab(&self, panes: &[u64], cx: &mut Context<Self>) -> AnyElement {
+        if let Some(tab) = self.render_compare_tab(panes, cx) {
+            return tab;
+        }
         let c = &self.colors;
         let active = self.sessions.active_id().filter(|id| panes.contains(id));
         let lit: Hsla = rgb(self.tab_icon_of(active.unwrap_or(panes[0]), false).color).into();

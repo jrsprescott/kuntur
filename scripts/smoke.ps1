@@ -315,6 +315,16 @@ param(
     [string]$Fonts = '',
     [switch]$UsageTop,
     # 0.9.0: abre la página 'Agentes trabajando' (usar con -AgentEvents).
+    # Tarjeta de memoria por sesión abierta (0.10.0).
+    [switch]$Memory,
+    # Pasos de un agente en el repositorio inventado de -GitStatus (0.10.0), y los cambios del primero.
+    [switch]$Steps,
+    [switch]$StepDiff,
+    # Comparar agentes: 'form' (el cuadro) o 'run' (entera, con un agente inventado); usar con -GitStatus.
+    [ValidateSet('', 'form', 'run')]
+    [string]$Compare = '',
+    [switch]$CompareKeep,
+    [switch]$CompareTerminals,
     # Búsqueda en los chats (0.10.0) abierta con este texto, sobre un historial inventado.
     [string]$Chats = '',
     [switch]$Working,
@@ -456,6 +466,23 @@ if ($Fonts) { $smokeEnv.KUNTUR_SMOKE_FONTS = $Fonts }
 if ($Drag) { $smokeEnv.KUNTUR_SMOKE_DRAG = $Drag }
 if ($Split) { $smokeEnv.KUNTUR_SMOKE_SPLIT = $Split }
 if ($Working) { $smokeEnv.KUNTUR_SMOKE_WORKING = '1' }
+if ($Steps) {
+    $stepsRoot = Join-Path $env:TEMP 'kuntur-smoke-pasos'
+    if (Test-Path $stepsRoot) { Remove-Item $stepsRoot -Recurse -Force }
+    $smokeEnv.KUNTUR_SMOKE_STEPS = $stepsRoot
+}
+if ($StepDiff) { $smokeEnv.KUNTUR_SMOKE_STEP_DIFF = '1' }
+if ($Compare) {
+    $smokeEnv.KUNTUR_SMOKE_COMPARE = $Compare
+    $smokeEnv.KUNTUR_SMOKE_STEPS = Join-Path $env:TEMP 'kuntur-smoke-pasos'
+    # En lugar de los agentes, un programa que escribe un archivo y termina.
+    $fakeAgent = Join-Path $env:TEMP 'kuntur-smoke-agente.cmd'
+    [System.IO.File]::WriteAllText($fakeAgent, "@echo off`r`necho Trabajando en la tarea`r`nmkdir src 2>nul`r`n(echo const neto = 1;& echo module.exports = neto;)> src\%RANDOM%.js`r`necho Listo`r`n")
+    $smokeEnv.KUNTUR_SMOKE_COMPARE_AGENT = $fakeAgent
+}
+if ($CompareTerminals) { $smokeEnv.KUNTUR_SMOKE_COMPARE_TERMINALS = '1' }
+if ($CompareKeep) { $smokeEnv.KUNTUR_SMOKE_COMPARE_KEEP = '1' }
+if ($Memory) { $smokeEnv.KUNTUR_SMOKE_MEMORY = '1' }
 if ($Chats) {
     # Historial INVENTADO en una carpeta temporal: nunca el del usuario.
     $chatsHome = Join-Path ([IO.Path]::GetTempPath()) 'kuntur-smoke-chats'
@@ -585,6 +612,16 @@ if ($GitStatus) {
     $text = (1..17 | ForEach-Object { "linea $_" }) + (1..9 | ForEach-Object { "nueva $_" })
     [System.IO.File]::WriteAllText((Join-Path $shop 'pagos.js'), ($text -join "`n") + "`n")
     Set-SmokeLines (Join-Path $shop 'carrito.js') 3 'nuevo'
+    # Para los botones del proyecto (0.10.0).
+    [System.IO.File]::WriteAllText((Join-Path $shop 'package.json'), '{"scripts":{"dev":"node -v","build":"node -v","test":"node -v","lint":"node -v"}}')
+    if ($Compare) {
+        [System.IO.File]::WriteAllText((Join-Path $shop 'pnpm-lock.yaml'), '')
+        [System.IO.File]::WriteAllText((Join-Path $shop 'pruebas.js'), "console.log('Tests  12 passed (12)')")
+        [System.IO.File]::WriteAllText((Join-Path $shop 'package.json'), '{"scripts":{"dev":"node -v","test":"node pruebas.js"}}')
+        $scripted = @('package.json', 'pnpm-lock.yaml', 'pruebas.js')
+        Invoke-SmokeGit $shop (@('add') + $scripted)
+        Invoke-SmokeGit $shop (@('commit', '-q', '-m', 'scripts', '--') + $scripted)
+    }
     Invoke-SmokeGit $shop @('add', 'carrito.js')
     $api = Join-Path $gitRoot 'api-pagos'
     Invoke-SmokeGit $gitRoot @('init', '-q', $api)

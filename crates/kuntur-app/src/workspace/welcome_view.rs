@@ -364,7 +364,7 @@ impl Workspace {
     }
 
     /// Agentes instalados que se pueden abrir con un encargo ya escrito.
-    fn prompt_agents(&self) -> impl Iterator<Item = &AgentDef> {
+    pub(super) fn prompt_agents(&self) -> impl Iterator<Item = &AgentDef> {
         self.installed
             .iter()
             .filter(|id| prompt_args(id, "x").is_some())

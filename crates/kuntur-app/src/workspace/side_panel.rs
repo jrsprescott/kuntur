@@ -87,7 +87,7 @@ fn agent_row_tip(r: &AgentRow, now: u64) -> String {
 }
 
 /// Texto de una línea con elipsis.
-fn one_line(text: String) -> Div {
+pub(super) fn one_line(text: String) -> Div {
     div()
         .min_w_0()
         .whitespace_nowrap()
@@ -272,7 +272,10 @@ impl Workspace {
                 Section::Sessions => (self.sidebar_sessions(&query, &rows, cx), None),
                 Section::Agents => (
                     {
-                        let mut items = self.sidebar_agents(&query, &rows, cx);
+                        let mut items = self.sidebar_agents(&query, &self.rows_outside_compare(&rows), cx);
+                        if !searching {
+                            items.splice(0..0, self.compare_rows(cx));
+                        }
                         if !searching && let Some(card) = self.working_card(&rows, cx) {
                             items.insert(0, card);
                         }

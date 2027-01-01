@@ -53,6 +53,7 @@ fn action_icon(action: PaletteAction) -> IconName {
         A::LaunchAgent(_) | A::LaunchInWorktree(_) | A::InstallClaudeHooks | A::Working => IconName::Bot,
         A::SendSelectionToDock | A::SendSuggestion | A::SendLastOutputToAgent => IconName::ArrowRight,
         A::FindInOutput | A::SearchChats => IconName::Search,
+        A::CompareAgents => IconName::Columns3,
         A::CopyLastOutput => IconName::Copy,
         A::FoldAll(_) => IconName::ChevronsUpDown,
         A::Connections | A::NewConnection | A::Reconnect => IconName::Server,

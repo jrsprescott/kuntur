@@ -278,6 +278,7 @@ impl Workspace {
             .children(self.render_remote_banner(id, cx))
             // Fase 3: la nota de la sesión, plegada sobre la terminal.
             .children(self.render_session_note(id, cx))
+            .children(self.render_project_bar(id, cx))
             .child(main)
             .children(dock)
             // 0.9.0: soltar aquí una pestaña la pone al lado.

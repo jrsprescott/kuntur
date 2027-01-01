@@ -207,6 +207,7 @@ impl Workspace {
             // Mejoras 6 y 7 (2026-12): marcas de prompts y chat para reanudar.
             self.note_prompt_event(&ev, cx);
             self.note_resume_event(&ev);
+            self.note_step_event(&ev, cx);
             self.note_chat_title(&ev, cx);
             // Fase 2: guardarraíl de comandos peligrosos y lecturas de archivos con secretos.
             self.note_guard_event(&ev, cx);
@@ -473,7 +474,7 @@ impl Workspace {
                 .await;
             let _ = this.update_in(cx, |w, window, cx| match result {
                 Ok((plan, prep)) => {
-                    w.open_worktree_session(&plan, &agent.id, window, cx);
+                    w.open_worktree_session(&plan, &agent, window, cx);
                     w.finish_worktree_setup(&plan, &prep, window, cx);
                 }
                 Err(e) => w.show_notice(e, cx),
@@ -482,16 +483,18 @@ impl Workspace {
         .detach();
     }
 
-    fn open_worktree_session(&mut self, plan: &WorktreePlan, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(def) = self.catalog.get(agent).cloned() else {
-            return;
-        };
+    /// Abre una sesión en el worktree y lanza el agente ahí; devuelve la sesión.
+    pub(super) fn open_worktree_session(
+        &mut self,
+        plan: &WorktreePlan,
+        def: &kuntur_agents::AgentDef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
         self.exact.next_session_dir = Some(plan.path.clone());
         self.new_session(window, cx);
         self.exact.next_session_dir = None;
-        let Some(sid) = self.sessions.active_id() else {
-            return;
-        };
+        let sid = self.sessions.active_id()?;
         let name = plan
             .path
             .file_name()
@@ -500,12 +503,13 @@ impl Workspace {
         self.exact.worktrees.insert(sid, plan.path.clone());
         self.persist();
         // F10: con el MCP y las opciones del perfil de la sesión (la nueva toma el perfil inicial).
-        let line = self.agent_launch_line(sid, &def, ShellFlavor::from_program(None), cx);
+        let line = self.agent_launch_line(sid, def, ShellFlavor::from_program(None), cx);
         if let Some(view) = self.terminal(sid, false) {
             view.read(cx).send_line(line, NEW_TERMINAL_DELAY);
         }
         self.busy.insert((sid, false));
         self.show_notice(format!("Worktree en la rama {}", plan.branch), cx);
+        Some(sid)
     }
 
     /// Anota que la sesión `id` está en el worktree `path` (plantillas de sesión, Fase 2).
@@ -598,7 +602,12 @@ impl Workspace {
         out
     }
 
-    pub(super) fn small_button(&self, id: SharedString, label: &'static str, primary: bool) -> Stateful<Div> {
+    pub(super) fn small_button(
+        &self,
+        id: SharedString,
+        label: impl Into<SharedString>,
+        primary: bool,
+    ) -> Stateful<Div> {
         let c = &self.colors;
         let hover = c.hover;
         div()
@@ -625,7 +634,7 @@ impl Workspace {
                         .hover(move |s| s.bg(hover))
                 }
             })
-            .child(label)
+            .child(label.into())
     }
 
     /// El comando de un permiso o una sugerencia: bloque monoespaciado del color de la terminal.

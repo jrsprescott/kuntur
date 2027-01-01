@@ -12,6 +12,7 @@ mod background_view;
 mod block_menu_view;
 mod chat_search_view;
 mod close_confirm_view;
+mod compare_view;
 mod connections_view;
 mod control_view;
 mod ctrl_tab_view;
@@ -29,6 +30,7 @@ mod limits_view;
 mod local_ai_view;
 mod look_settings;
 mod mcp_view;
+mod memory_view;
 mod menu_keys;
 mod mobile_view;
 mod names_view;
@@ -36,6 +38,7 @@ mod overview_view;
 mod palette_actions_view;
 mod palette_view;
 mod preview_view;
+mod project_view;
 mod prompt_editor_view;
 mod prompt_marks_view;
 mod quicklook_view;
@@ -49,6 +52,7 @@ mod shell_menu_view;
 mod shortcuts_view;
 mod side_panel;
 mod split_view;
+mod steps_view;
 mod templates_view;
 mod title_bar;
 mod tmux_view;
@@ -87,7 +91,7 @@ use kuntur_usage::codex::Limits;
 use crate::agents_panel::AgentRow;
 use crate::command_palette::{PaletteAction, PaletteMode, PaletteState};
 use crate::dock::{DockState, is_toggle_key};
-use crate::monitor::{Sample, Sampler, ShellRef, SlowSample, home_dir, slow_sample};
+use crate::monitor::{Measure, Sample, Sampler, ShellRef, SlowSample, home_dir, slow_sample};
 use crate::sessions::{SessionList, next_default_name, short_title};
 use crate::terminal_view::{TerminalEvent, TerminalView};
 use crate::theme_bridge::{UiColors, apply_to_kit, palette_from};
@@ -212,6 +216,13 @@ pub struct Workspace {
     working: working_view::WorkingState,
     /// 0.10.0: buscar en los chats.
     chat_search: chat_search_view::ChatSearch,
+    /// 0.10.0: botones del proyecto y memoria por sesión.
+    project: project_view::ProjectState,
+    memory: memory_view::MemoryState,
+    /// 0.10.0: pasos de los agentes, para deshacerlos.
+    steps: steps_view::StepsState,
+    /// 0.10.0: la misma tarea hecha por varios agentes.
+    compare: compare_view::CompareState,
     /// Agentes de Claude Code en segundo plano (sin terminal).
     background: background_view::BackgroundAgents,
     /// Uso de hoy por agente, para la tarjeta del agente instalado (0.6.0).
@@ -391,6 +402,10 @@ impl Workspace {
             names: names_view::NamesState::default(),
             working: working_view::WorkingState::default(),
             chat_search: chat_search_view::ChatSearch::default(),
+            project: project_view::ProjectState::default(),
+            memory: memory_view::MemoryState::default(),
+            steps: steps_view::StepsState::default(),
+            compare: compare_view::CompareState::default(),
             background: background_view::BackgroundAgents::default(),
             welcome: welcome_view::WelcomeState::default(),
             resume: agent_resume_view::ResumeState::default(),
@@ -586,6 +601,7 @@ impl Workspace {
         this.smoke_templates(window, cx);
         this.smoke_inbox(window, cx);
         this.smoke_chat_search(window, cx);
+        this.memory.open = std::env::var_os("KUNTUR_SMOKE_MEMORY").is_some();
         Self::smoke_overview(after_commands, window, cx);
 
         // Prueba de humo: menú del clic derecho de la pestaña activa.
@@ -626,6 +642,8 @@ impl Workspace {
         }
         // Prueba de humo: estado de git con repositorios SINTÉTICOS (`KUNTUR_SMOKE_GIT`).
         this.smoke_git(cx);
+        Self::smoke_steps(window, cx);
+        Self::smoke_compare(window, cx);
         // Fase 2: PR inventados y acciones del worktree para las capturas.
         this.smoke_worktree();
         Self::smoke_wt_actions(window, cx);
@@ -739,7 +757,10 @@ impl Workspace {
             let mut sampler = Sampler::new();
             let mut last_slow: Option<std::time::Instant> = None;
             loop {
-                let Ok((shells, catalog)) = this.update(cx, |w, cx| (w.shell_pids(cx), Arc::clone(&w.catalog))) else {
+                let Ok((shells, catalog, measure)) = this.update(cx, |w, cx| {
+                    let measure = if w.memory.open { Measure::Sessions } else { Measure::Own };
+                    (w.shell_pids(cx), Arc::clone(&w.catalog), measure)
+                }) else {
                     break;
                 };
                 let slow = crate::idle::slow_due(last_slow.map(|t| t.elapsed()));
@@ -749,7 +770,7 @@ impl Workspace {
                 let (back, sample, slow) = cx
                     .background_executor()
                     .spawn(async move {
-                        let sample = sampler.sample(&shells, &catalog);
+                        let sample = sampler.sample(&shells, &catalog, measure);
                         (sampler, sample, slow.then(|| slow_sample(&catalog)))
                     })
                     .await;
@@ -794,6 +815,7 @@ impl Workspace {
         self.running = sample.agents;
         self.busy = sample.busy;
         self.ram = sample.ram;
+        self.memory_on_sample(sample.session_ram, cx);
         self.poll_exact(cx);
         self.sync_resume(cx);
         // Fase 2: la cola de prompts mira el estado exacto (OSC 7501) de esta lectura.
@@ -814,6 +836,9 @@ impl Workspace {
         self.note_recent_folder(cx);
         self.prune_welcome(cx);
         self.prune_names();
+        self.projects_on_sample(cx);
+        self.steps_on_sample(cx);
+        self.compare_on_sample(cx);
         self.git_on_sample(cx);
         self.inbox_on_sample(cx);
         self.wt_on_sample(cx);
@@ -1168,7 +1193,7 @@ impl Workspace {
     /// insignia.
     fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_visible_badge();
-        if self.usage.open || self.working.open {
+        if self.usage.open || self.working.open || self.compare_cards_shown() {
             window.focus(&self.focus, cx);
             return;
         }
@@ -1730,6 +1755,7 @@ impl Workspace {
             PaletteAction::Usage => self.toggle_usage(window, cx),
             PaletteAction::Working => self.toggle_working(window, cx),
             PaletteAction::SearchChats => self.open_chat_search(window, cx),
+            PaletteAction::CompareAgents => self.open_compare(window, cx),
             PaletteAction::ExportUsage => {
                 self.open_usage(window, cx);
                 self.export_usage(cx);
@@ -1872,17 +1898,23 @@ impl Workspace {
 
     // ── Teclado ─────────────────────────────────────────────────────────────
 
-    /// Atajos de Kuntur. Se capturan antes que la terminal: con Ctrl+Shift no chocan con el shell.
-    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // Fase 1: diálogo de cierre y ventanita de Ctrl+Tab (y los números de las pestañas).
-        if self.close_confirm_key(ev, window, cx)
+    /// Diálogos y campos que se quedan con el teclado. `true` si la tecla era para uno.
+    fn dialog_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.close_confirm_key(ev, window, cx)
             || self.ctrl_tab_key(ev, window, cx)
             || self.wt_confirm_key(ev, window, cx)
             || self.notes_key(ev, window, cx)
             || self.color_pick_key(ev, cx)
             || self.session_note_key(ev, window, cx)
+            || self.project_key(ev, window, cx)
+            || self.compare_key(ev, window, cx)
             || self.shortcuts_key(ev, window, cx)
-        {
+    }
+
+    /// Atajos de Kuntur. Se capturan antes que la terminal: con Ctrl+Shift no chocan con el shell.
+    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Fase 1: diálogo de cierre y ventanita de Ctrl+Tab (y los números de las pestañas).
+        if self.dialog_key(ev, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -2086,7 +2118,11 @@ impl Workspace {
             Some(r) => format!("{r}:{}", p.display()),
             None => kuntur_files::display_path(&p, self.home.as_deref()),
         });
-        let ram = crate::idle::ram_mb(self.ram).map(|mb| format!("Kuntur · {mb} MB"));
+        let ram = match self.memory_total() {
+            Some(total) => Some(format!("{} {total}", crate::i18n::t(crate::i18n::T::MemoryShort))),
+            None => crate::idle::ram_mb(self.ram).map(|mb| format!("Kuntur · {mb} MB")),
+        };
+        let text = c.text;
         let update = self.render_update_status(cx);
         h_flex()
             .h(px(STATUS_LINE))
@@ -2123,10 +2159,38 @@ impl Workspace {
                         .id("ram")
                         .flex_shrink_0()
                         .whitespace_nowrap()
-                        .tooltip(|window, cx| Tooltip::new("Memoria de trabajo de Kuntur").build(window, cx))
+                        .cursor_pointer()
+                        .hover(move |s| s.text_color(text))
+                        .tooltip(|window, cx| Tooltip::new(crate::i18n::t(crate::i18n::T::MemoryTip)).build(window, cx))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_memory(cx)))
                         .child(ram),
                 )
             })
+    }
+
+    /// Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
+    fn sync_terminal_keyboard(&self, cx: &mut Context<Self>) {
+        let keyboard_taken = self.palette.is_some()
+            || self.overview.is_some()
+            || self.connections.open
+            || self.mcp.open
+            || self.settings_panel.open
+            || self.inbox.open
+            || self.chat_search.open
+            || self.project.editing()
+            || self.compare_form_open()
+            || self.compare_cards_shown()
+            || self.close_confirm.is_open()
+            || self.wt.confirm_open()
+            || self.notes.editing()
+            || self.shortcuts.open
+            || self.session_notes.editing()
+            || self.color_pick.is_open();
+        if let Some(kb) = cx.try_global::<crate::terminal_view::TerminalKeyboard>()
+            && kb.blocked != keyboard_taken
+        {
+            cx.global_mut::<crate::terminal_view::TerminalKeyboard>().blocked = keyboard_taken;
+        }
     }
 }
 
@@ -2155,29 +2219,13 @@ impl Render for Workspace {
         let close_confirm = self.render_close_confirm(cx);
         let inbox = self.render_inbox(cx);
         let chat_search = self.render_chat_search(cx);
+        let memory = self.render_memory(cx);
+        let compare = self.render_compare_form(cx);
         let wt_confirm = self.render_wt_confirm(cx);
         let shortcuts = self.render_shortcuts(cx);
         let color_pick = self.render_color_pick(cx);
         self.sync_web_visibility(cx);
-        // Con un panel que se queda con el teclado, el texto por carácter no va a la terminal de atrás.
-        let keyboard_taken = self.palette.is_some()
-            || self.overview.is_some()
-            || self.connections.open
-            || self.mcp.open
-            || self.settings_panel.open
-            || self.inbox.open
-            || self.chat_search.open
-            || self.close_confirm.is_open()
-            || self.wt.confirm_open()
-            || self.notes.editing()
-            || self.shortcuts.open
-            || self.session_notes.editing()
-            || self.color_pick.is_open();
-        if let Some(kb) = cx.try_global::<crate::terminal_view::TerminalKeyboard>()
-            && kb.blocked != keyboard_taken
-        {
-            cx.global_mut::<crate::terminal_view::TerminalKeyboard>().blocked = keyboard_taken;
-        }
+        self.sync_terminal_keyboard(cx);
         v_flex()
             .relative()
             .size_full()
@@ -2262,6 +2310,8 @@ impl Render for Workspace {
             .children(palette)
             .children(inbox)
             .children(chat_search)
+            .children(memory)
+            .children(compare)
             .children(overview)
             .children(self.render_exact_overlay(cx))
             .children(connections)

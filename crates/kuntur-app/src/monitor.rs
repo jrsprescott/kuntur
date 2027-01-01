@@ -16,6 +16,15 @@ pub struct ShellRef {
     pub pid: u32,
 }
 
+/// Qué memoria se mide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Measure {
+    /// Solo la de Kuntur.
+    Own,
+    /// También la de cada sesión.
+    Sessions,
+}
+
 /// Resultado de una lectura.
 #[derive(Clone, Debug, Default)]
 pub struct Sample {
@@ -25,6 +34,8 @@ pub struct Sample {
     pub busy: HashSet<(u64, bool)>,
     /// Memoria de trabajo de Kuntur (bytes).
     pub ram: Option<u64>,
+    /// Memoria de cada sesión (sus shells y lo que corre adentro), si se pidió.
+    pub session_ram: Option<HashMap<u64, u64>>,
 }
 
 /// PIDs de todos los descendientes de `roots` (sin incluirlos). Ignora "hijos" que arrancaron
@@ -76,7 +87,7 @@ impl Sampler {
     }
 
     /// Lee procesos y memoria de las terminales `shells`, reconociendo los agentes de `catalog`.
-    pub fn sample(&mut self, shells: &[ShellRef], catalog: &Catalog) -> Sample {
+    pub fn sample(&mut self, shells: &[ShellRef], catalog: &Catalog, measure: Measure) -> Sample {
         let Some(sys) = self.sys.as_mut() else {
             return Sample::default();
         };
@@ -121,7 +132,24 @@ impl Sampler {
             })
             .collect();
         let busy = busy_shells(shells, &procs);
+        let session_ram = (measure == Measure::Sessions).then(|| {
+            let pids: Vec<Pid> = inside
+                .iter()
+                .copied()
+                .chain(roots.iter().map(|&p| Pid::from_u32(p)))
+                .collect();
+            let what = ProcessRefreshKind::nothing().with_memory();
+            sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), false, what);
+            let bytes = |pid: u32| sys.process(Pid::from_u32(pid)).map_or(0, sysinfo::Process::memory);
+            let mut by_session: HashMap<u64, u64> = HashMap::new();
+            for s in shells {
+                let tree: u64 = descendants(&[s.pid], &procs).into_iter().map(bytes).sum();
+                *by_session.entry(s.session).or_default() += tree + bytes(s.pid);
+            }
+            by_session
+        });
         Sample {
+            session_ram,
             agents,
             busy,
             ram: sys.process(self.own).map(sysinfo::Process::memory),
@@ -227,7 +255,8 @@ mod tests {
             docked: false,
             pid: std::process::id(),
         };
-        let sample = s.sample(&[me], &Catalog::builtin());
+        let sample = s.sample(&[me], &Catalog::builtin(), Measure::Sessions);
+        assert!(sample.session_ram.is_some_and(|m| m[&1] > 0));
         assert!(sample.ram.is_some_and(|b| b > 0));
         assert!(sample.agents.is_empty());
     }

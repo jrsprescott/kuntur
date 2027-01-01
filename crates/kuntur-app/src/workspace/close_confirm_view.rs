@@ -29,7 +29,7 @@ impl Workspace {
     /// programa en su terminal principal o en la acoplada: un proceso hijo del shell (lectura del
     /// monitor) o un comando corriendo según la integración del shell (OSC 133, como `Start-Sleep`,
     /// que no crea proceso). Nada nuevo se lee: es el estado que ya se tiene.
-    fn session_activity(&self, id: u64, cx: &App) -> Option<Activity> {
+    pub(super) fn session_activity(&self, id: u64, cx: &App) -> Option<Activity> {
         let running = |docked: bool| {
             self.busy.contains(&(id, docked))
                 || self

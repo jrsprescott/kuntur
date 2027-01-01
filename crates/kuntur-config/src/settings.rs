@@ -504,6 +504,10 @@ pub struct Settings {
     /// Ctrl+Tab por uso reciente (Fase 1): ventanita con las sesiones de la más reciente a la más
     /// vieja y, al cerrar la activa, volver a la usada antes. `false` = el orden de las pestañas.
     pub ctrl_tab_reciente: bool,
+    /// Botones del proyecto (ejecutar, compilar, probar…) sobre la terminal (0.10.0).
+    pub botones_proyecto: bool,
+    /// Guardar cada pedido a un agente como un paso que se puede deshacer (0.10.0).
+    pub deshacer_pasos: bool,
     /// Preguntar antes de cerrar una pestaña o la ventana con un agente o un programa en marcha.
     pub confirmar_cierre: bool,
     /// Guardar lo que se veía en cada terminal al cerrar y mostrarlo al reabrir (idea 20).
@@ -587,6 +591,17 @@ pub struct Settings {
     /// Plantillas de sesión (Fase 2).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub plantillas: Vec<SessionTemplate>,
+    /// Botones que el usuario agregó a sus proyectos (0.10.0).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub botones: Vec<ProjectButton>,
+}
+
+/// Un botón propio: el comando y la carpeta del proyecto donde aparece.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectButton {
+    pub carpeta: String,
+    pub comando: String,
 }
 
 impl Default for Settings {
@@ -619,6 +634,8 @@ impl Default for Settings {
             bienvenida: true,
             resume_agents: true,
             ctrl_tab_reciente: true,
+            botones_proyecto: true,
+            deshacer_pasos: true,
             confirmar_cierre: true,
             restaurar_pantalla: true,
             prompt_ctrl_enter: true,
@@ -647,6 +664,7 @@ impl Default for Settings {
             mcp_perfiles: Vec::new(),
             comandos: Vec::new(),
             plantillas: Vec::new(),
+            botones: Vec::new(),
         }
     }
 }

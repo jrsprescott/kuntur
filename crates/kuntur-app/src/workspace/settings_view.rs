@@ -52,6 +52,10 @@ pub(super) enum Row {
     Marquee,
     CtrlTabRecent,
     ConfirmClose,
+    /// Botones del proyecto (0.10.0).
+    ProjectButtons,
+    /// Pasos de los agentes (0.10.0).
+    AgentSteps,
     RestoreScreen,
     /// Fase 3: al cerrar la ventana, salir o seguir en la bandeja.
     CloseAction,
@@ -99,7 +103,7 @@ pub(super) enum Row {
 }
 
 impl Row {
-    const ALL: [Row; 56] = [
+    const ALL: [Row; 58] = [
         // Apariencia
         Row::Theme,
         Row::ThemeMode,
@@ -124,6 +128,8 @@ impl Row {
         Row::CtrlTabRecent,
         Row::ConfirmClose,
         Row::CloseAction,
+        Row::ProjectButtons,
+        Row::AgentSteps,
         Row::RestoreScreen,
         Row::Guard,
         Row::Sandbox,
@@ -215,6 +221,8 @@ impl Row {
             Row::Welcome => (T::Welcome, Some(T::WelcomeHint)),
             Row::ResumeAgents => (T::ResumeAgents, Some(T::ResumeAgentsHint)),
             Row::CtrlTabRecent => (T::CtrlTabRecent, Some(T::CtrlTabRecentHint)),
+            Row::AgentSteps => (T::StepSetting, Some(T::StepSettingHint)),
+            Row::ProjectButtons => (T::TaskSetting, Some(T::TaskSettingHint)),
             Row::ConfirmClose => (T::ConfirmClose, Some(T::ConfirmCloseHint)),
             Row::RestoreScreen => (T::RestoreScreen, Some(T::RestoreScreenHint)),
             Row::Guard => (T::Guard, Some(T::GuardHint)),
@@ -305,6 +313,7 @@ impl Section {
                 &[Row::InstallFonts],
                 &[Row::Welcome, Row::ResumeAgents],
                 &[Row::CtrlTabRecent, Row::ConfirmClose, Row::CloseAction],
+                &[Row::ProjectButtons],
                 &[Row::RestoreScreen],
                 &[Row::Guard],
                 &[Row::Sandbox, Row::SandboxMemory, Row::SandboxCpu],
@@ -321,7 +330,11 @@ impl Section {
             ],
             Section::Language => &[&[Row::Language]],
             Section::Templates => &[&[Row::Templates]],
-            Section::Agents => &[&[Row::TmuxCompat], &[Row::Mobile, Row::MobileIdle, Row::MobilePair]],
+            Section::Agents => &[
+                &[Row::AgentSteps],
+                &[Row::TmuxCompat],
+                &[Row::Mobile, Row::MobileIdle, Row::MobilePair],
+            ],
             Section::Editor => &[
                 &[Row::EditorAutosave, Row::EditorAutosaveDelay],
                 &[Row::EditorFormat, Row::EditorSecrets, Row::EditorPosition],
@@ -723,6 +736,23 @@ impl Workspace {
         }
     }
 
+    /// Los interruptores de Terminal que solo se guardan.
+    fn flip_terminal_switch(&mut self, row: Row) {
+        let s = &mut self.settings;
+        let value = match row {
+            Row::Welcome => &mut s.bienvenida,
+            Row::ResumeAgents => &mut s.resume_agents,
+            Row::CtrlTabRecent => &mut s.ctrl_tab_reciente,
+            Row::ProjectButtons => &mut s.botones_proyecto,
+            Row::AgentSteps => &mut s.deshacer_pasos,
+            Row::ConfirmClose => &mut s.confirmar_cierre,
+            Row::RestoreScreen => &mut s.restaurar_pantalla,
+            _ => return,
+        };
+        *value = !*value;
+        self.persist();
+    }
+
     /// Cambia el valor de una fila: `forward` = → (o Enter), si no ←.
     fn change_setting(&mut self, row: Row, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.row_disabled(row) {
@@ -779,26 +809,13 @@ impl Workspace {
             Row::Glass | Row::TabStyle | Row::FontPair | Row::UsagePlace | Row::Marquee => {
                 self.change_look(row, forward, cx);
             }
-            Row::Welcome => {
-                self.settings.bienvenida = !self.settings.bienvenida;
-                self.persist();
-            }
-            Row::ResumeAgents => {
-                self.settings.resume_agents = !self.settings.resume_agents;
-                self.persist();
-            }
-            Row::CtrlTabRecent => {
-                self.settings.ctrl_tab_reciente = !self.settings.ctrl_tab_reciente;
-                self.persist();
-            }
-            Row::ConfirmClose => {
-                self.settings.confirmar_cierre = !self.settings.confirmar_cierre;
-                self.persist();
-            }
-            Row::RestoreScreen => {
-                self.settings.restaurar_pantalla = !self.settings.restaurar_pantalla;
-                self.persist();
-            }
+            Row::Welcome
+            | Row::ResumeAgents
+            | Row::CtrlTabRecent
+            | Row::ProjectButtons
+            | Row::AgentSteps
+            | Row::ConfirmClose
+            | Row::RestoreScreen => self.flip_terminal_switch(row),
             Row::Guard => {
                 self.settings.guard = crate::keynav::cycle(&GUARD_MODES, self.settings.guard, forward);
                 self.persist();
@@ -1451,6 +1468,8 @@ impl Workspace {
             // Las ofertas se ven en la bienvenida: sin ella, apagado.
             Row::ResumeAgents => self.switch_row(row, self.settings.resume_agents, self.settings.bienvenida, cx),
             Row::CtrlTabRecent => self.switch_row(row, self.settings.ctrl_tab_reciente, true, cx),
+            Row::AgentSteps => self.switch_row(row, self.settings.deshacer_pasos, true, cx),
+            Row::ProjectButtons => self.switch_row(row, self.settings.botones_proyecto, true, cx),
             Row::ConfirmClose => self.switch_row(row, self.settings.confirmar_cierre, true, cx),
             Row::RestoreScreen => self.switch_row(row, self.settings.restaurar_pantalla, true, cx),
             Row::Guard => self.guard_row(row, cx),
