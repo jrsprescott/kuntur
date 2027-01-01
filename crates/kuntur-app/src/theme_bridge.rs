@@ -1,5 +1,7 @@
 //! Puente entre los temas de `kuntur-config` y los colores de GPUI / la paleta de la terminal.
 
+use std::sync::Arc;
+
 use gpui_kit::component::{Theme as KitTheme, ThemeMode};
 // Importes explícitos: el glob de gpui_kit trae su propia macro `test` y rompe `#[test]`.
 use gpui_kit::{App, Background, Hsla, Rgba, linear_color_stop, linear_gradient, solid_background};
@@ -265,6 +267,11 @@ pub fn apply_to_kit(t: &Theme, cx: &mut App) {
         k.popover_foreground = c.text;
         k.accent = c.hover;
         k.accent_foreground = c.text;
+        // El editor de código, con el fondo de la terminal (también en los números de línea).
+        let editor = &mut Arc::make_mut(&mut k.highlight_theme).style;
+        editor.editor_background = Some(c.terminal);
+        editor.editor_gutter_background = Some(c.terminal);
+        editor.editor_active_line = Some(c.hover);
     });
 }
 

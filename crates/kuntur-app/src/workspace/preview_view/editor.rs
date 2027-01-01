@@ -1161,7 +1161,6 @@ impl Workspace {
                     .font_family(self.mono_font.clone())
                     .text_size(size)
                     .text_color(self.colors.text)
-                    .bg(self.colors.terminal)
                     .h_full()
                     .bordered(false),
             )

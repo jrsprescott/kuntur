@@ -401,7 +401,6 @@ impl Workspace {
                         .font_family(self.mono_font.clone())
                         .text_size(size)
                         .text_color(c.text)
-                        .bg(c.terminal)
                         .aria_label(t(T::DbEditorHint))
                         .h_full()
                         .bordered(false),
