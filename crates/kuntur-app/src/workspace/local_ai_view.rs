@@ -251,8 +251,7 @@ impl Workspace {
                 view.read(cx).send_line(line, delay);
             }
             w.busy.insert((session, docked));
-            w.hide_usage();
-            w.hide_audit();
+            w.hide_views();
             w.sessions.activate(session);
             w.focus_active(window, cx);
         });

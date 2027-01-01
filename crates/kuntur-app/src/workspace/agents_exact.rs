@@ -387,8 +387,7 @@ impl Workspace {
             );
             return;
         }
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.sessions.activate(session);
         let existed = self.sessions.get(session).is_some_and(|e| e.value.dock.is_some());
         if let Some(e) = self.sessions.get_mut(session) {

@@ -59,8 +59,7 @@ impl Workspace {
             self.open_welcome(id, cx);
         }
         self.persist();
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.focus_active(window, cx);
         cx.notify();
     }

@@ -1,5 +1,5 @@
 //! Riel izquierdo: una columna fina de íconos, siempre visible, con las vistas de Kuntur (uso,
-//! auditoría, conexiones, MCP) arriba y la configuración abajo. Con el panel compacto lleva en medio
+//! auditoría, bases de datos, conexiones, MCP) arriba y la configuración abajo. Con el panel compacto lleva en medio
 //! los agentes (ver `side_panel.rs`).
 
 use super::*;
@@ -44,6 +44,10 @@ impl Workspace {
             .child(
                 rail_button(c, "audit", IconName::ScrollText, t(T::TipAudit), self.audit.open)
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_audit(window, cx))),
+            )
+            .child(
+                rail_button(c, "database", IconName::Database, t(T::TipDatabase), self.database.open)
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_database(window, cx))),
             )
             .child(
                 rail_button(

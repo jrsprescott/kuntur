@@ -204,6 +204,16 @@ impl KunturHighlighter {
     }
 }
 
+/// Colores de SQL para el editor de consultas de «Bases de datos».
+pub(in crate::workspace) fn sql_highlighter(
+    colors: SyntaxColors,
+) -> gpui_kit::component::input::InputHighlighterFactory {
+    Rc::new(move |_: &str| {
+        let lang = Lang::Builtin(kuntur_preview::Syntax::Sql);
+        Some(Box::new(KunturHighlighter::new(lang, colors)) as Box<dyn InputHighlighter>)
+    })
+}
+
 impl InputHighlighter for KunturHighlighter {
     fn language(&self) -> SharedString {
         "kuntur".into()
@@ -1150,6 +1160,8 @@ impl Workspace {
                 Editor::new(&ed.state)
                     .font_family(self.mono_font.clone())
                     .text_size(size)
+                    .text_color(self.colors.text)
+                    .bg(self.colors.terminal)
                     .h_full()
                     .bordered(false),
             )

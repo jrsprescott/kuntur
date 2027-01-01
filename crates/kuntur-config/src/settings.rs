@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::connections::ConnectionConfig;
+use crate::databases::DatabaseConfig;
 use crate::mcp::{McpProfileConfig, McpServerConfig, ShortcutCommand};
 use crate::theme::ThemeId;
 
@@ -478,6 +479,9 @@ pub struct Settings {
     pub agents: Vec<AgentConfig>,
     /// Conexiones SSH guardadas (gestor de conexiones, F6).
     pub connections: Vec<ConnectionConfig>,
+    /// Bases de datos guardadas.
+    #[serde(rename = "bases_de_datos", skip_serializing_if = "Vec::is_empty")]
+    pub databases: Vec<DatabaseConfig>,
     /// Catálogo de servidores MCP (F10).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mcp: Vec<McpServerConfig>,
@@ -539,6 +543,7 @@ impl Default for Settings {
             sessions: Vec::new(),
             agents: Vec::new(),
             connections: Vec::new(),
+            databases: Vec::new(),
             mcp: Vec::new(),
             mcp_perfiles: Vec::new(),
             comandos: Vec::new(),

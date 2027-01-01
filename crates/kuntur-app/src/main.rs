@@ -12,6 +12,7 @@ mod closed_tabs;
 mod command_palette;
 mod connections;
 mod control;
+mod databases;
 mod density;
 mod diff_comments;
 mod dock;

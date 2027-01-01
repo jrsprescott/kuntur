@@ -13,6 +13,7 @@ mod close_confirm_view;
 mod connections_view;
 mod control_view;
 mod ctrl_tab_view;
+mod database_view;
 mod diff_notes_view;
 mod dock_view;
 mod files_panel;
@@ -85,6 +86,7 @@ use crate::theme_bridge::{UiColors, apply_to_kit, palette_from};
 use agents_exact::ExactAgents;
 use audit_view::AuditState;
 use connections_view::{ConnectionsState, RemoteTab};
+use database_view::DatabaseState;
 use dock_view::DockDrag;
 use files_panel::FilesState;
 use local_ai_view::LocalAiState;
@@ -206,6 +208,7 @@ pub struct Workspace {
     usage: UsageState,
     /// Vista "Auditoría" (también ocupa el área central).
     audit: AuditState,
+    database: DatabaseState,
     /// Gestor de conexiones SSH (panel flotante, F6).
     connections: ConnectionsState,
     /// Vista previa de archivos (F8): divide la zona central cuando tiene pestañas.
@@ -357,6 +360,7 @@ impl Workspace {
             files: FilesState::new(cx),
             usage: UsageState::default(),
             audit: AuditState::new(cx),
+            database: DatabaseState::new(cx),
             connections: ConnectionsState::default(),
             preview: PreviewState::default(),
             web_servers: Vec::new(),
@@ -616,6 +620,9 @@ impl Workspace {
             this.open_audit(window, cx);
         }
 
+        // Prueba de humo: bases de datos INVENTADAS.
+        this.smoke_database(window, cx);
+
         // Prueba de humo: "clic" en el agente instalado con ese id (como el usuario), a los 4 s.
         if let Ok(id) = std::env::var("KUNTUR_SMOKE_LAUNCH") {
             this.config_path = None;
@@ -874,7 +881,7 @@ impl Workspace {
 
     /// ¿Se está viendo la pestaña? Activa, sin otra vista encima y con la ventana enfocada.
     fn session_visible(&self, id: u64) -> bool {
-        self.window_active && !self.usage.open && !self.audit.open && self.sessions.active_id() == Some(id)
+        self.window_active && !self.view_open() && self.sessions.active_id() == Some(id)
     }
 
     /// Compara la lectura nueva con la anterior: insignia en la pestaña y aviso para cada agente que
@@ -973,8 +980,7 @@ impl Workspace {
         }
         // Hasta la próxima lectura, la terminal cuenta como ocupada (un segundo clic no escribe encima).
         self.busy.insert((session, docked));
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.sessions.activate(session);
         self.focus_active(window, cx);
         cx.notify();
@@ -1067,8 +1073,7 @@ impl Workspace {
     fn new_session_with(&mut self, shell: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.add_session(None, shell, None, window, cx);
         self.persist();
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.focus_active(window, cx);
     }
 
@@ -1105,12 +1110,24 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Activa una sesión y la muestra: si la vista de uso o de auditoría estaba abierta, vuelve a la
+    /// ¿Hay una vista (uso, auditoría o bases de datos) en lugar de la terminal?
+    fn view_open(&self) -> bool {
+        self.usage.open || self.audit.open || self.database.open
+    }
+
+    /// Vuelve a la terminal: oculta la vista abierta y suelta lo que tenía en memoria.
+    fn hide_views(&mut self) {
+        self.hide_usage();
+        self.hide_audit();
+        self.hide_database();
+    }
+
+    /// Activa una sesión y la muestra: si había una vista (uso, auditoría…) abierta, vuelve a la
     /// terminal (también al hacer clic en la pestaña que ya estaba activa).
     fn activate(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let was_usage = std::mem::take(&mut self.usage.open);
-        let was_audit = std::mem::take(&mut self.audit.open);
-        if self.sessions.activate(id) || was_usage || was_audit {
+        let was_open = self.view_open();
+        self.hide_views();
+        if self.sessions.activate(id) || was_open {
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -1128,6 +1145,10 @@ impl Workspace {
         }
         if self.audit.open {
             window.focus(&self.audit.search_focus, cx);
+            return;
+        }
+        if self.database.open {
+            self.focus_database(window, cx);
             return;
         }
         if let Some(view) = self.sessions.active_id().and_then(|id| self.focus_target(id)) {
@@ -1620,6 +1641,7 @@ impl Workspace {
                 self.edit_prices(cx);
             }
             PaletteAction::Audit => self.toggle_audit(window, cx),
+            PaletteAction::Database => self.toggle_database(window, cx),
             PaletteAction::ExportAudit => {
                 self.open_audit(window, cx);
                 self.export_audit(cx);
@@ -1684,6 +1706,7 @@ impl Workspace {
             PaletteAction::PanelFiles => self.files_open(),
             PaletteAction::Usage => self.usage.open,
             PaletteAction::Audit => self.audit.open,
+            PaletteAction::Database => self.database.open,
             PaletteAction::ToggleDock => self.dock_open(),
             _ => false,
         }
@@ -1738,8 +1761,7 @@ impl Workspace {
     }
 
     fn cycle(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         if forward {
             self.sessions.next();
         } else {
@@ -1811,7 +1833,9 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if self.audit.open && self.on_audit_key(ev, window, cx) {
+        if (self.database.open && self.on_database_key(ev, window, cx))
+            || (self.audit.open && self.on_audit_key(ev, window, cx))
+        {
             cx.stop_propagation();
             return;
         }
@@ -1893,6 +1917,7 @@ impl Workspace {
             (true, "i") => self.toggle_inbox(window, cx),
             (true, "u") => self.toggle_usage(window, cx),
             (true, "a") => self.toggle_audit(window, cx),
+            (true, "d") => self.toggle_database(window, cx),
             (true, "o") => self.toggle_connections(window, cx),
             (true, "m") => self.toggle_mcp(window, cx),
             (true, "r") => self.reconnect_active(cx),
@@ -1904,8 +1929,7 @@ impl Workspace {
             (false, d) if d.len() == 1 && ('1'..='9').contains(&d.chars().next().unwrap_or('0')) => {
                 let n = d.parse::<usize>().unwrap_or(1);
                 if self.sessions.activate_index(n - 1) {
-                    self.hide_usage();
-                    self.hide_audit();
+                    self.hide_views();
                     self.focus_active(window, cx);
                     cx.notify();
                 }
@@ -2136,6 +2160,8 @@ impl Render for Workspace {
                                     this.child(self.render_usage(cx))
                                 } else if self.audit.open {
                                     this.child(self.render_audit(window, cx))
+                                } else if self.database.open {
+                                    this.child(self.render_database(cx))
                                 } else {
                                     let terminals = self.render_terminals(cx);
                                     this.child(self.render_with_preview(terminals, cx))

@@ -49,6 +49,8 @@ valley from above, you see every session at a glance and what each agent is doin
 - **SSH and SFTP** (`russh`): saved connections, `known_hosts` check, the Windows ssh-agent, passwords only in the
   Windows Credential Manager; remote tabs with a docked channel on the same connection; remote file tree with
   upload (drag and drop from Explorer), download and a transfer queue. Local and remote are never mixed.
+- **Databases:** SQL Server, PostgreSQL, MySQL / MariaDB and SQLite: tables, columns, a SQL editor, results and row
+  detail. Each connection is read-only or read and write. Passwords only in the Windows Credential Manager.
 - **Preview and diff:** paths and URLs in the output are clickable; Markdown, images, SVG, colored diffs, PDF and
   HTML (WebView2) in a split view that reloads on change.
 - **Shell integration:** OSC 133 **foldable command blocks** (each command in its own box with ✓/✗, duration and
@@ -126,6 +128,7 @@ The first build takes several minutes (GPUI and SQLite). To build the MSI you al
 | Ctrl+` (Ctrl+Ñ on Spanish keyboards) | Show/hide the docked terminal |
 | Ctrl+Shift+U | Agent usage (← → period, Ctrl+S export CSV) |
 | Ctrl+Shift+A | Audit (type to search, ← → period, ↑ ↓ agent, Ctrl+S export CSV) |
+| Ctrl+Shift+D | Databases (Ctrl+Enter or F5 run, Esc cancel, ↑ ↓ row, Ctrl+C copy row) |
 | Ctrl+Shift+O | SSH connections (↑ ↓ select, Enter connect, F2 edit, Del delete, Ctrl+N new) |
 | Ctrl+Shift+R | Reconnect a remote tab |
 | Ctrl+= / Ctrl+− / Ctrl+0 | Font size |

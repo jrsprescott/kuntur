@@ -168,8 +168,7 @@ impl Workspace {
         self.add_session(name, None, None, window, cx);
         self.sandbox.next = None;
         let session = self.sessions.active_id().filter(|&id| self.is_isolated(id))?;
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.persist();
         Some(session)
     }

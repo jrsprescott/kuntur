@@ -403,8 +403,7 @@ impl Workspace {
             );
             return;
         }
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.sessions.activate(session);
         let existed = self.sessions.get(session).is_some_and(|e| e.value.dock.is_some());
         if let Some(e) = self.sessions.get_mut(session) {
@@ -451,8 +450,7 @@ impl Workspace {
             return false;
         };
         view.read(cx).paste_text(text, Duration::ZERO);
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.sessions.activate(session);
         if let Some(e) = self.sessions.get_mut(session) {
             e.value

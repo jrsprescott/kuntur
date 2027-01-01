@@ -508,8 +508,7 @@ impl Workspace {
                 .dock_state
                 .set_focus(if docked { Slot::Dock } else { Slot::Main });
         }
-        self.hide_usage();
-        self.hide_audit();
+        self.hide_views();
         self.sessions.activate(session);
         self.focus_active(window, cx);
     }

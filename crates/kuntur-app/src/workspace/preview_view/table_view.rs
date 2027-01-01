@@ -47,7 +47,7 @@ fn widths(t: &Table) -> Vec<usize> {
 }
 
 /// Texto de una celda en una línea (los saltos de línea se ven como `⏎`).
-fn one_line(s: &str) -> String {
+pub(in crate::workspace) fn one_line(s: &str) -> String {
     s.replace("\r\n", "⏎").replace('\n', "⏎")
 }
 

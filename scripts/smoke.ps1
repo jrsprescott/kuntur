@@ -144,6 +144,8 @@ param(
     # Abre "Auditoría" con datos SINTÉTICOS (nunca los registros reales), con búsqueda inicial opcional.
     [switch]$Audit,
     [string]$AuditQuery = '',
+    # Abre «Bases de datos»: ruta de una base SQLite INVENTADA (muestra su tabla «pedidos») o 'form'.
+    [string]$Database = '',
     # Fase 2: con -Audit, agrega comandos con secretos FALSOS (se ven ocultos) y avisos del guardarraíl.
     [switch]$Secrets,
     # Insignias de alerta de prueba en las pestañas no activas (nunca muestra notificaciones de Windows).
@@ -424,6 +426,7 @@ if ($ShellMenu) { $smokeEnv.KUNTUR_SMOKE_SHELL_MENU = '1' }
 if ($Panel) { $smokeEnv.KUNTUR_SMOKE_PANEL = $Panel }
 if ($Collapsed) { $smokeEnv.KUNTUR_SMOKE_COLLAPSED = $Collapsed }
 if ($Usage) { $smokeEnv.KUNTUR_SMOKE_USAGE = $Usage }
+if ($Database) { $smokeEnv.KUNTUR_SMOKE_DATABASE = $(if ($Database -eq 'form') { $Database } else { (Resolve-Path $Database).Path }) }
 if ($Audit -or $AuditQuery) { $smokeEnv.KUNTUR_SMOKE_AUDIT = $(if ($AuditQuery) { $AuditQuery } else { ' ' }) }
 if ($Secrets) { $smokeEnv.KUNTUR_SMOKE_SECRETS = '1' }
 if ($Badges) { $smokeEnv.KUNTUR_SMOKE_BADGES = '1' }

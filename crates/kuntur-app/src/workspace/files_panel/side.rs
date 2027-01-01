@@ -102,8 +102,8 @@ impl Workspace {
         let Some(id) = self.sessions.active_id() else {
             return;
         };
-        // Uso y auditoría ocupan toda la ventana: se vuelve a la terminal con el panel abierto.
-        let hidden = self.usage.open || self.audit.open;
+        // Uso, auditoría y bases de datos ocupan toda la ventana: se vuelve a la terminal con el panel abierto.
+        let hidden = self.view_open();
         if hidden {
             self.activate(id, window, cx);
         }
@@ -327,13 +327,13 @@ impl Workspace {
         self.files.git.marks.as_ref().map_or(0, |m| m.len())
     }
 
-    /// Panel y riel de la derecha; nada con la vista de uso o de auditoría, que usan todo el ancho.
+    /// Panel y riel de la derecha; nada con las vistas que usan todo el ancho.
     pub(in crate::workspace) fn render_files_side(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if self.usage.open || self.audit.open {
+        if self.view_open() {
             return None;
         }
         let c = &self.colors;

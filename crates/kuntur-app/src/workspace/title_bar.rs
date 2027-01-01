@@ -285,7 +285,7 @@ impl Workspace {
                     c,
                     crate::i18n::t(crate::i18n::T::TipDock),
                 )
-                .when(self.dock_open() && !self.usage.open && !self.audit.open, |this| {
+                .when(self.dock_open() && !self.view_open(), |this| {
                     this.bg(c.surface_2).text_color(c.text)
                 })
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_dock(window, cx))),

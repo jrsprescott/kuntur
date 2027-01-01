@@ -5,7 +5,15 @@ uses [Semantic Versioning](https://semver.org/). Development happened in phases 
 
 ## [Unreleased]
 
+## [0.8.0] — Bases de datos, nueva distribución de paneles y uso de agentes
+
 ### Added
+- **Databases** (Ctrl+Shift+D, or the rail): connect to **SQL Server, PostgreSQL, MySQL / MariaDB** and **SQLite** files,
+  with saved connections, tables and their columns, a SQL editor (Ctrl+Enter or F5 runs it, Esc cancels), results and a
+  detail of the selected row. Each connection is read-only or read and write (create tables, insert, update, delete);
+  dropping something, or an update or delete without `WHERE`, asks first. Passwords are only kept in the Windows
+  Credential Manager. SQL Server also accepts the Windows user. Results show up to 1,000 rows; each run uses its own
+  connection, so a transaction must include its `COMMIT`.
 - **Ctrl+Shift+click on a link** opens it outside Kuntur: a URL in the browser, a file selected in File Explorer (it is
   never run) and a folder in File Explorer. It also works when the program in the terminal captures the mouse.
 - **Usage limit alerts:** Kuntur warns once at 80% and once at 95% of the 5-hour and weekly limits of Claude Code

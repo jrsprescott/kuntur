@@ -187,8 +187,8 @@ impl Workspace {
     }
 
     pub(super) fn open_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.hide_views();
         self.usage.open = true;
-        self.hide_audit();
         self.usage.notice = None;
         window.focus(&self.focus, cx);
         if self.usage.load.is_none() {

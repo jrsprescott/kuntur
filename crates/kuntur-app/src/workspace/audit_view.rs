@@ -117,8 +117,8 @@ impl Workspace {
     }
 
     pub(super) fn open_audit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.hide_views();
         self.audit.open = true;
-        self.hide_usage();
         self.audit.notice = None;
         window.focus(&self.audit.search_focus, cx);
         if self.audit.load.is_none() {

@@ -31,6 +31,8 @@ mod remote;
 mod secret_mask;
 mod table_view;
 mod versions;
+pub(super) use editor::sql_highlighter;
+pub(super) use table_view::one_line;
 pub(super) use versions::prune_history;
 
 const TAB_BAR: f32 = 32.0;
@@ -1234,8 +1236,7 @@ impl Workspace {
         };
         // Nada de Kuntur que deba dibujarse encima del visor web: vistas centrales (uso, auditoría),
         // paleta, menú de enlaces, gestor de conexiones (F6) e instalador de ganchos (F5b).
-        let want = !self.usage.open
-            && !self.audit.open
+        let want = !self.view_open()
             && !self.connections.open
             && !self.mcp.open
             && !self.exact.installer_open()

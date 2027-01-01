@@ -33,6 +33,7 @@ pub enum PaletteAction {
     /// Vuelve a leer los agentes extra de `config.toml` y busca los instalados.
     RefreshAgents,
     Audit,
+    Database,
     ExportAudit,
     /// Abre el agente n de `PaletteState::agents` en la sesión activa.
     LaunchAgent(usize),
@@ -99,7 +100,7 @@ const fn item(action: PaletteAction, label: &'static str, shortcut: Option<&'sta
 }
 
 /// Las acciones fijas, en el orden en que se muestran (después van las de abrir cada agente instalado).
-pub static ITEMS: [PaletteItem; 49] = [
+pub static ITEMS: [PaletteItem; 50] = [
     item(PaletteAction::NewSession, "Nueva sesión", Some("Ctrl+Shift+T")),
     item(
         PaletteAction::Overview,
@@ -137,6 +138,7 @@ pub static ITEMS: [PaletteItem; 49] = [
     item(PaletteAction::ExportUsage, "Uso de agentes: exportar CSV", None),
     item(PaletteAction::EditPrices, "Uso de agentes: editar precios", None),
     item(PaletteAction::Audit, "Auditoría de comandos", Some("Ctrl+Shift+A")),
+    item(PaletteAction::Database, "Bases de datos", Some("Ctrl+Shift+D")),
     item(PaletteAction::ExportAudit, "Auditoría: exportar CSV", None),
     item(PaletteAction::RefreshAgents, "Agentes: actualizar instalados", None),
     item(

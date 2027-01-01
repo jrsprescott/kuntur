@@ -18,18 +18,20 @@ pub trait SecretStore: Send + Sync {
 #[cfg(windows)]
 #[derive(Debug)]
 pub struct WindowsCredentials {
+    service: &'static str,
     store: std::sync::Arc<keyring_core::CredentialStore>,
 }
 
 #[cfg(windows)]
 impl WindowsCredentials {
-    pub fn new() -> anyhow::Result<Self> {
+    /// `service` es el nombre con el que aparecen en Windows.
+    pub fn new(service: &'static str) -> anyhow::Result<Self> {
         let store: std::sync::Arc<keyring_core::CredentialStore> = windows_native_keyring_store::Store::new()?;
-        Ok(Self { store })
+        Ok(Self { service, store })
     }
 
     fn entry(&self, account: &str) -> Option<keyring_core::Entry> {
-        keyring_core::Entry::new_in_store(&self.store, SERVICE, account).ok()
+        keyring_core::Entry::new_in_store(&self.store, self.service, account).ok()
     }
 }
 
@@ -112,10 +114,17 @@ impl SecretStore for MemorySecrets {
 
 /// El de Windows si se puede abrir; si no, uno en memoria (no se recuerda nada entre arranques).
 pub fn system_store() -> std::sync::Arc<dyn SecretStore> {
+    system_store_for(SERVICE)
+}
+
+/// Como [`system_store`], para los secretos de otra parte de Kuntur.
+pub fn system_store_for(service: &'static str) -> std::sync::Arc<dyn SecretStore> {
     #[cfg(windows)]
-    if let Ok(w) = WindowsCredentials::new() {
+    if let Ok(w) = WindowsCredentials::new(service) {
         return std::sync::Arc::new(w);
     }
+    #[cfg(not(windows))]
+    let _ = service;
     std::sync::Arc::new(MemorySecrets::new())
 }
 
